@@ -1,0 +1,89 @@
+name: Export C7 Game
+on:
+  workflow_dispatch:
+    inputs:
+      debug-build:
+        type: boolean
+        description: Checked for debug build, unchecked for release
+        default: true
+      folder-suffix:
+        description: Will be added to $EXPORT_NAME for folder name
+        required: false
+      include-username:
+        type: boolean
+        description: Append your GitHub username to the folder name
+        default: true
+      include-datetime:
+        type: boolean
+        description: Append ISO8601 date/time to folder name
+        default: true
+  pull_request:
+    branches:
+    - 'Development'
+    # Add any long-lived branches that need CI here.
+  push:
+    branches:
+    - 'Development'
+    # Add any long-lived branches that need CI here.
+
+
+env:
+  GODOT_VERSION: 4.7.2
+  EXPORT_NAME: OpenCiv3
+  PROJECT_DIR: C7
+
+jobs:
+  Export-C7-Linux:
+    runs-on: ubuntu-latest
+    env:
+      DEBUG_BUILD: ${{ github.event_name != 'workflow_dispatch' || inputs.debug-build }}
+      FOLDER_SUFFIX: ${{ github.event.inputs.folder-suffix || 'automated_build' }}
+      INCLUDE_USERNAME: ${{ inputs.include-username }}
+      INCLUDE_DATETIME: ${{ inputs.include-datetime }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        lfs: true
+        submodules: true
+    - name: Install standard Godot and the Linux export template
+      shell: bash
+      run: |
+        set -euo pipefail
+        version="${GODOT_VERSION}.stable"
+        url="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+        archive="Godot_v${GODOT_VERSION}-stable"
+        curl --fail --location --retry 3 "$url/${archive}_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
+        unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+        curl --fail --location --retry 3 "$url/${archive}_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+        config=release
+        if [[ "$DEBUG_BUILD" == true ]]; then config=debug; fi
+        template_dir="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/$version"
+        template="linux_${config}.x86_64"
+        mkdir -p "$template_dir"
+        unzip -j "$RUNNER_TEMP/templates.tpz" "templates/$template" -d "$template_dir"
+        chmod +x "$template_dir/$template"
+        echo "GODOT_BIN=$RUNNER_TEMP/${archive}_linux.x86_64" >> "$GITHUB_ENV"
+        echo "EXPORT_CONFIG=$config" >> "$GITHUB_ENV"
+    - name: Import Python project and export the Linux build
+      shell: bash
+      run: |
+        set -euo pipefail
+        folder="${EXPORT_NAME}${FOLDER_SUFFIX}"
+        if [[ "$INCLUDE_USERNAME" == true ]]; then folder+="-${GITHUB_ACTOR}"; fi
+        if [[ "$INCLUDE_DATETIME" == true ]]; then folder+="$(date -u +-%Y-%m-%dT%H-%M)"; fi
+        echo "FOLDER_NAME=$folder" >> "$GITHUB_ENV"
+        python3 scripts/setup_py4godot.py
+        python3 .github/scripts/generate_asset_credits.py "$PROJECT_DIR"
+        scripts/run-godot.sh --headless --import
+        mkdir -p "build/$folder"
+        scripts/run-godot.sh --headless "--export-$EXPORT_CONFIG" "Linux/X11" "$PWD/build/$folder/$EXPORT_NAME.x86_64"
+        python3 scripts/stage-python-export.py "build/$folder"
+        pack_check_dir=$(mktemp -d "$RUNNER_TEMP/openciv3-pack-check.XXXXXX")
+        "$GODOT_BIN" --headless --path "$pack_check_dir" --script "$PWD/scripts/check-linux-pack.gd" -- "$PWD/build/$folder/$EXPORT_NAME.pck"
+        tar -C build -czf "build/$folder.tgz" -- "$folder"
+    - name: Upload Linux artifact
+      uses: actions/upload-artifact@v4
+      with:
+        path: build/${{ env.FOLDER_NAME }}.tgz
+        name: ${{ env.FOLDER_NAME }}-Linux-x86_64
+        if-no-files-found: error

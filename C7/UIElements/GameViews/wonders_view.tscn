@@ -1,0 +1,12 @@
+[gd_scene load_steps=2 format=3 uid="uid://c1xgkp0gw7t6s"]
+
+[ext_resource type="PackedScene" path="res://UIElements/GameViews/report_view.tscn" id="base"]
+
+[node name="WondersView" instance=ExtResource("base")]
+
+[node name="Background" parent="." index="0"]
+textureConfigKey = "screens.wonders.background"
+
+[node name="Title" parent="Background" index="0"]
+visible = true
+text = "WONDERS OF THE WORLD"

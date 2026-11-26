@@ -1,0 +1,2007 @@
+{
+  "advisors": {
+    "dialog_box": "Art/Advisors/dialogbox.pcx",
+    "science": {
+      "background": {
+        "ancient": {"path": "Art/Advisors/science_ancient.pcx", "shadows": false, "transparent_color_indexes": []},
+        "middle": {"path": "Art/Advisors/science_middle.pcx", "shadows": false, "transparent_color_indexes": []},
+        "industrial": {"path": "Art/Advisors/science_industrial_new.pcx", "shadows": false, "transparent_color_indexes": []},
+        "modern": {"path": "Art/Advisors/science_modern.pcx", "shadows": false, "transparent_color_indexes": []}
+      },
+      "navigation": {
+        "button": {
+          "normal": {
+            "path": "Art/Tech Chooser/scienceNAV.pcx",
+            "crop_region": [0, 1, 129, 33]
+          },
+          "hover": {
+            "path": "Art/Tech Chooser/scienceNAV.pcx",
+            "crop_region": [0, 35, 129, 33]
+          },
+          "pressed": {
+            "path": "Art/Tech Chooser/scienceNAV.pcx",
+            "crop_region": [0, 69, 129, 33]
+          }
+        },
+        "arrow_previous": {
+          "path": "Art/Tech Chooser/scienceNAV.pcx",
+          "crop_region": [0, 103, 44, 9]
+        },
+        "arrow_next": {
+          "path": "Art/Tech Chooser/scienceNAV.pcx",
+          "crop_region": [46, 103, 44, 9]
+        }
+      }
+    },
+    "military": {
+      "background": "Art/Advisors/military.pcx"
+    },
+    "domestic": {
+      "background": {
+        "path": "Art/Advisors/domestic.pcx",
+        "shadows": false
+      },
+      "button": {
+        "normal": {
+          "path": "Art/Advisors/domesticBUTTON.pcx",
+          "crop_region": [1, 1, 145, 24]
+        },
+        "hover": {
+          "path": "Art/Advisors/domesticBUTTON.pcx",
+          "crop_region": [1, 26, 145, 24]
+        },
+        "pressed": {
+          "path": "Art/Advisors/domesticBUTTON.pcx",
+          "crop_region": [1, 52, 145, 24]
+        }
+      },
+      "minus": {
+        "normal": {
+          "path": "Art/Advisors/domestic_plusminus.pcx",
+          "crop_region": [0, 0, 13, 9],
+          "shadows": false
+        },
+        "hover": {
+          "path": "Art/Advisors/domestic_plusminus.pcx",
+          "crop_region": [12, 0, 13, 9],
+          "shadows": false
+        },
+        "pressed": {
+          "path": "Art/Advisors/domestic_plusminus.pcx",
+          "crop_region": [24, 0, 13, 9],
+          "shadows": false
+        }
+      },
+      "plus": {
+        "normal": {
+          "path": "Art/Advisors/domestic_plusminus.pcx",
+          "crop_region": [0, 8, 13, 14],
+          "shadows": false
+        },
+        "hover": {
+          "path": "Art/Advisors/domestic_plusminus.pcx",
+          "crop_region": [12, 8, 13, 14],
+          "shadows": false
+        },
+        "pressed": {
+          "path": "Art/Advisors/domestic_plusminus.pcx",
+          "crop_region": [24, 8, 13, 14],
+          "shadows": false
+        }
+      }
+    },
+    "trade": {
+      "background": "Art/Advisors/trade.pcx"
+    },
+    "foreign": {
+      "background": "Art/Advisors/foreign.pcx",
+      "navigation": {
+        "treaties": {
+          "path": "Art/Advisors/foreignTAB.pcx",
+          "crop_region": [1, 1, 223, 236]
+        },
+        "trades": {
+          "path": "Art/Advisors/foreignTAB.pcx",
+          "crop_region": [225, 1, 223, 236]
+        },
+        "details": {
+          "path": "Art/Advisors/foreignTAB.pcx",
+          "crop_region": [449, 1, 223, 236]
+        }
+      }
+    },
+    "culture": {
+      "background": "Art/Advisors/culture.pcx"
+    }
+  },
+  "screens": {
+    "preferences": {
+      "background": {"path": "Art/Advisors/wonders_background.pcx", "shadows": false, "transparent_color_indexes": []}
+    },
+    "wonders": {
+      "background": {"path": "Art/Advisors/wonders_background.pcx", "shadows": false, "transparent_color_indexes": []}
+    },
+    "standing": {
+      "victory_status": {
+        "background": {"path": "Art/histograph-win5_final.pcx", "shadows": false, "transparent_color_indexes": []}
+      },
+      "histogram": {
+        "background": "Art/histograph-top5_final.pcx"
+      }
+    },
+    "space_race": {
+      "background": {"path": "Art/SpaceShip/SHIPbackground.pcx", "shadows": false, "transparent_color_indexes": []}
+    },
+    "palace": {
+      "background": {"path": "Art/PalaceView/bkgr.pcx", "shadows": false, "transparent_color_indexes": []}
+    },
+    "demographics": {
+      "background": {"path": "Art/Advisors/demographics.pcx", "shadows": false, "transparent_color_indexes": []}
+    }
+  },
+  "ui": {
+    "button": {
+      "inactive": {
+        "path": "Art/buttonsFINAL.pcx",
+        "crop_region": [1, 1, 20, 20],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/buttonsFINAL.pcx",
+        "crop_region": [22, 1, 20, 20],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/buttonsFINAL.pcx",
+        "crop_region": [43, 1, 20, 20],
+        "shadows": false
+      }
+    },
+    "checkbox": {
+      "inactive": {
+        "path": "Art/3checkboxes-USE.pcx",
+        "crop_region": [1, 1, 15, 15],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/3checkboxes-USE.pcx",
+        "crop_region": [17, 1, 15, 15],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/3checkboxes-USE.pcx",
+        "crop_region": [33, 1, 15, 15],
+        "shadows": false
+      }
+    },
+    "confirm": {
+      "normal": {
+        "path": "Art/X-o_ALLstates-sprite.pcx",
+        "crop_region": [1, 1, 19, 19],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/X-o_ALLstates-sprite.pcx",
+        "crop_region": [37, 1, 19, 19],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/X-o_ALLstates-sprite.pcx",
+        "crop_region": [73, 1, 19, 19],
+        "shadows": false
+      }
+    },
+    "cancel": {
+      "normal": {
+        "path": "Art/X-o_ALLstates-sprite.pcx",
+        "crop_region": [21, 1, 15, 19],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/X-o_ALLstates-sprite.pcx",
+        "crop_region": [57, 1, 15, 19],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/X-o_ALLstates-sprite.pcx",
+        "crop_region": [93, 1, 15, 19],
+        "shadows": false
+      }
+    },
+    "console": {
+      "normal": {
+        "path": "Art/interface/consoleButtons.pcx",
+        "crop_region": [1, 1, 16, 16]
+      },
+      "hover": {
+        "path": "Art/interface/consoleButtons.pcx",
+        "crop_region": [17, 1, 16, 16]
+      },
+      "pressed": {
+        "path": "Art/interface/consoleButtons.pcx",
+        "crop_region": [33, 1, 16, 16]
+      }
+    },
+    "exit": {
+      "normal": {
+        "path": "Art/exitBox-backgroundStates.pcx",
+        "crop_region": [0, 0, 72, 48]
+      },
+      "hover": {
+        "path": "Art/exitBox-backgroundStates.pcx",
+        "crop_region": [72, 0, 72, 48]
+      },
+      "pressed": {
+        "path": "Art/exitBox-backgroundStates.pcx",
+        "crop_region": [144, 0, 72, 48]
+      }
+    },
+    "cursor": {
+      "bombard_deny": {
+        "path": "Art/Cursor.pcx",
+        "crop_region": [166, 1, 32, 32]
+      },
+      "bombard": {
+        "path": "Art/Cursor.pcx",
+        "crop_region": [199, 1, 32, 32]
+      }
+    },
+    "unit_control": {
+      "unit_hold": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [0, 0, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [0, 0, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [0, 0, 32, 32]
+        }
+      },
+      "unit_wait": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [32, 0, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [32, 0, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [32, 0, 32, 32]
+        }
+      },
+      "unit_fortify": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [64, 0, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [64, 0, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [64, 0, 32, 32]
+        }
+      },
+      "unit_disband": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [96, 0, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [96, 0, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [96, 0, 32, 32]
+        }
+      },
+      "unit_goto": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [128, 0, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [128, 0, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [128, 0, 32, 32]
+        }
+      },
+      "unit_explore": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [160, 0, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [160, 0, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [160, 0, 32, 32]
+        }
+      },
+      "unit_load": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [224, 0, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [224, 0, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [224, 0, 32, 32]
+        }
+      },
+      "unit_unload": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [0, 32, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [0, 32, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [0, 32, 32, 32]
+        }
+      },
+      "unit_bombard": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [96, 32, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [96, 32, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [96, 32, 32, 32]
+        }
+      },
+      "unit_build_city": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [160, 64, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [160, 64, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [160, 64, 32, 32]
+        }
+      },
+      "unit_build_road": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [192, 64, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [192, 64, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [192, 64, 32, 32]
+        }
+      },
+      "unit_build_railroad": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [224, 64, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [224, 64, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [224, 64, 32, 32]
+        }
+      },
+      "unit_build_fortress": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [0, 96, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [0, 96, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [0, 96, 32, 32]
+        }
+      },
+      "unit_build_mine": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [32, 96, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [32, 96, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [32, 96, 32, 32]
+        }
+      },
+      "unit_irrigate": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [64, 96, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [64, 96, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [64, 96, 32, 32]
+        }
+      },
+      "unit_clear_forest": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [96, 96, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [96, 96, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [96, 96, 32, 32]
+        }
+      },
+      "unit_clear_wetlands": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [128, 96, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [128, 96, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [128, 96, 32, 32]
+        }
+      },
+      "unit_plant_forest": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [160, 96, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [160, 96, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [160, 96, 32, 32]
+        }
+      },
+      "unit_clear_damage": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [192, 96, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [192, 96, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [192, 96, 32, 32]
+        }
+      },
+      "unit_automate": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [224, 96, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [224, 96, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [224, 96, 32, 32]
+        }
+      },
+      "unit_build_airfield": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [32, 128, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [32, 128, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [32, 128, 32, 32]
+        }
+      },
+      "unit_build_radar_tower": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [64, 128, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [64, 128, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [64, 128, 32, 32]
+        }
+      },
+      "unit_build_outpost": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [96, 128, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [96, 128, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [96, 128, 32, 32]
+        }
+      },
+      "unit_build_barricade": {
+        "normal": {
+          "path": "Art/interface/NormButtons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [128, 128, 32, 32]
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [128, 128, 32, 32]
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.PCX",
+          "alpha": "Art/interface/ButtonAlpha.pcx",
+          "crop_region": [128, 128, 32, 32]
+        }
+      },
+      "movement_indicators": {
+        "path": "Art/interface/MovementLED.PCX",
+        "crop_region": [0, 0, 36, 8]
+      }
+    }
+  },
+  "terrain": {
+    "base": {
+      "layout": "terrain",
+      "shadows": false,
+      "extra_data": {
+        "triple_sheets": [
+          "Art/Terrain/xtgc.pcx",
+          "Art/Terrain/xpgc.pcx",
+          "Art/Terrain/xdgc.pcx",
+          "Art/Terrain/xdpc.pcx",
+          "Art/Terrain/xdgp.pcx",
+          "Art/Terrain/xggc.pcx",
+          "Art/Terrain/wCSO.pcx",
+          "Art/Terrain/wSSS.pcx",
+          "Art/Terrain/wOOO.pcx"
+        ]
+      }
+    },
+    "mountain": {
+      "base": "Art/Terrain/Mountains.pcx",
+      "jungle": "Art/Terrain/mountain jungles.pcx",
+      "snow": "Art/Terrain/Mountains-snow.pcx",
+      "forest": "Art/Terrain/mountain forests.pcx"
+    },
+    "hill": {
+      "base": "Art/Terrain/xhills.pcx",
+      "forest": "Art/Terrain/hill forests.pcx",
+      "jungle": "Art/Terrain/hill jungle.pcx"
+    },
+    "volcano": {
+      "base": "Art/Terrain/Volcanos.pcx",
+      "forest": "Art/Terrain/Volcanos forests.pcx",
+      "jungle": "Art/Terrain/Volcanos jungles.pcx"
+    },
+    "barbarian_camp": {
+      "path": "Art/Terrain/TerrainBuildings.pcx",
+      "crop_region": [256, 0, 128, 64],
+      "shadows": false
+    },
+    "marsh": {
+      "large": {
+        "path": "Art/Terrain/marsh.pcx",
+        "crop_region": [0, 0, 512, 176],
+        "shadows": false
+      },
+      "small": {
+        "path": "Art/Terrain/marsh.pcx",
+        "crop_region": [0, 176, 640, 176],
+        "shadows": false
+      }
+    },
+    "river": "Art/Terrain/mtnRivers.pcx",
+    "river_delta": "Art/Terrain/deltaRivers.pcx",
+    "tnt": "Art/Terrain/tnt.pcx",
+    "jungle": {
+      "large": {
+        "path": "Art/Terrain/grassland forests.pcx",
+        "crop_region": [0, 0, 512, 176],
+        "shadows": false
+      },
+      "small": {
+        "path": "Art/Terrain/grassland forests.pcx",
+        "crop_region": [0, 176, 768, 176],
+        "shadows": false
+      }
+    },
+    "forest": {
+      "large": {
+        "path": "Art/Terrain/grassland forests.pcx",
+        "crop_region": [0, 352, 512, 176],
+        "shadows": false
+      },
+      "small": {
+        "path": "Art/Terrain/grassland forests.pcx",
+        "crop_region": [0, 528, 640, 176],
+        "shadows": false
+      },
+      "plains": {
+        "large": {
+          "path": "Art/Terrain/plains forests.pcx",
+          "crop_region": [0, 352, 512, 176],
+          "shadows": false
+        },
+        "small": {
+          "path": "Art/Terrain/plains forests.pcx",
+          "crop_region": [0, 528, 640, 176],
+          "shadows": false
+        }
+      },
+      "tundra": {
+        "large": {
+          "path": "Art/Terrain/tundra forests.pcx",
+          "crop_region": [0, 352, 512, 176],
+          "shadows": false
+        },
+        "small": {
+          "path": "Art/Terrain/tundra forests.pcx",
+          "crop_region": [0, 528, 640, 176],
+          "shadows": false
+        }
+      }
+    },
+    "pine": {
+      "forest": {
+        "path": "Art/Terrain/grassland forests.pcx",
+        "crop_region": [0, 704, 768, 176],
+        "shadows": false
+      },
+      "plains": {
+        "path": "Art/Terrain/plains forests.pcx",
+        "crop_region": [0, 704, 768, 176],
+        "shadows": false
+      },
+      "tundra": {
+        "path": "Art/Terrain/tundra forests.pcx",
+        "crop_region": [0, 704, 768, 176],
+        "shadows": false
+      }
+    },
+    "fog_of_war": {
+      "path": "Art/Terrain/FogOfWar.pcx",
+      "pure_alpha": true
+    }
+  },
+  "resources": {
+    "large": {
+      "layout": "resource",
+      "extra_data": {
+        "path": "Art/resources.pcx"
+      },
+      "shadows": false
+    },
+    "small": {
+      "layout": "luxury",
+      "extra_data": {
+        "path": "Art/city screen/luxuryicons_small.pcx"
+      },
+      "shadows": false
+    }
+  },
+  "credits": {
+    "background": "Art/Credits/credits_background.pcx"
+  },
+  "icons": {
+    "science": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [34, 2, 30, 30],
+      "shadows": false
+    },
+    "beaker": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [34, 2, 29, 29]
+    },
+    "good_gold": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [64, 2, 29, 29]
+    },
+    "commerce": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [67, 1, 21, 30]
+    },
+    "wasted_gold": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [95, 2, 30, 30]
+    },
+    "good_shield": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [129, 5, 22, 22]
+    },
+    "shield": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [133, 1, 16, 30]
+    },
+    "wasted_shield": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [160, 5, 22, 22]
+    },
+    "full_food": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [191, 7, 20, 20]
+    },
+    "food": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [195, 1, 21, 30]
+    },
+    "eaten_food": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [223, 7, 20, 20]
+    },
+    "empty_shield": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [253, 5, 22, 22]
+    },
+    "empty_food": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [284, 7, 20, 20]
+    },
+    "no_food": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [315, 7, 20, 20]
+    },
+    "luxury": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [376, 2, 30, 30],
+      "shadows": false
+    },
+    "happy_face": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [373, 2, 29, 29]
+    },
+    "effect_smiley_face": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [373, 1, 30, 30]
+    },
+    "effect_shield": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [404, 1, 30, 30]
+    },
+    "effect_good_gold": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [435, 1, 30, 30]
+    },
+    "effect_beaker": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [497, 1, 30, 30]
+    },
+    "effect_wasted_gold": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [528, 1, 30, 30]
+    },
+    "content_face": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [591, 2, 29, 29]
+    },
+    "treasury": {
+      "path": "Art/city screen/CityIcons.pcx",
+      "crop_region": [746, 2, 29, 29]
+    },
+    "plus": {
+      "path": "Art/Advisors/domestic_icons_aux.pcx",
+      "crop_region": [75, 1, 22, 22],
+      "shadows": false
+    },
+    "minus": {
+      "path": "Art/Advisors/domestic_icons_aux.pcx",
+      "crop_region": [51, 1, 22, 22],
+      "shadows": false
+    },
+    "maintenance": {
+      "path": "Art/Advisors/domestic_icons_aux.pcx",
+      "crop_region": [1, 1, 19, 34]
+    },
+    "capital_star": {
+      "path": "Art/Cities/city icons.pcx",
+      "crop_region": [20, 1, 18, 18]
+    }
+  },
+  "city_screen": {
+    "background": "Art/city screen/background.pcx",
+    "buttons": {
+      "close": {
+        "normal": {
+          "path": "Art/city screen/cityMgmtButtons.pcx",
+          "crop_region": [155, 1, 38, 48]
+        },
+        "hover": {
+          "path": "Art/city screen/cityMgmtButtons.pcx",
+          "crop_region": [155, 50, 38, 48]
+        },
+        "pressed": {
+          "path": "Art/city screen/cityMgmtButtons.pcx",
+          "crop_region": [155, 99, 38, 48]
+        }
+      },
+      "previous": {
+        "normal": {
+          "path": "Art/city screen/cityMgmtButtons.pcx",
+          "crop_region": [1, 1, 48, 48]
+        },
+        "hover": {
+          "path": "Art/city screen/cityMgmtButtons.pcx",
+          "crop_region": [1, 50, 48, 48]
+        },
+        "pressed": {
+          "path": "Art/city screen/cityMgmtButtons.pcx",
+          "crop_region": [1, 99, 48, 48]
+        }
+      },
+      "next": {
+        "normal": {
+          "path": "Art/city screen/cityMgmtButtons.pcx",
+          "crop_region": [42, 1, 48, 48]
+        },
+        "hover": {
+          "path": "Art/city screen/cityMgmtButtons.pcx",
+          "crop_region": [42, 50, 48, 48]
+        },
+        "pressed": {
+          "path": "Art/city screen/cityMgmtButtons.pcx",
+          "crop_region": [42, 99, 48, 48]
+        }
+      },
+      "production": {
+        "normal": {
+          "path": "Art/city screen/ProdButton.pcx",
+          "crop_region": [1, 0, 114, 95]
+        },
+        "hover": {
+          "path": "Art/city screen/ProdButton.pcx",
+          "crop_region": [116, 0, 115, 95]
+        },
+        "pressed": {
+          "path": "Art/city screen/ProdButton.pcx",
+          "crop_region": [231, 0, 115, 95]
+        }
+      }
+    },
+    "production_queue": "Art/city screen/ProductionQueueBox.pcx"
+  },
+  "world_setup": {
+    "background": "Art/WorldSetup/background.pcx",
+    "pangaea80": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.pcx",
+        "crop_region": [1, 1, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.pcx",
+        "crop_region": [1, 1, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.pcx",
+        "crop_region": [1, 1, 75, 50],
+        "shadows": false
+      }
+    },
+    "continents80": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.pcx",
+        "crop_region": [77, 1, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.pcx",
+        "crop_region": [77, 1, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.pcx",
+        "crop_region": [77, 1, 75, 50],
+        "shadows": false
+      }
+    },
+    "archipelago80": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.pcx",
+        "crop_region": [153, 1, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.pcx",
+        "crop_region": [153, 1, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.pcx",
+        "crop_region": [153, 1, 75, 50],
+        "shadows": false
+      }
+    },
+    "pangaea70": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.pcx",
+        "crop_region": [229, 1, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.pcx",
+        "crop_region": [229, 1, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.pcx",
+        "crop_region": [229, 1, 75, 50],
+        "shadows": false
+      }
+    },
+    "continents70": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.pcx",
+        "crop_region": [305, 1, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.pcx",
+        "crop_region": [305, 1, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.pcx",
+        "crop_region": [305, 1, 75, 50],
+        "shadows": false
+      }
+    },
+    "archipelago70": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.pcx",
+        "crop_region": [381, 1, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.pcx",
+        "crop_region": [381, 1, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.pcx",
+        "crop_region": [381, 1, 75, 50],
+        "shadows": false
+      }
+    },
+    "pangaea60": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.pcx",
+        "crop_region": [457, 1, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.pcx",
+        "crop_region": [457, 1, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.pcx",
+        "crop_region": [457, 1, 75, 50],
+        "shadows": false
+      }
+    },
+    "continents60": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.pcx",
+        "crop_region": [533, 1, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.pcx",
+        "crop_region": [533, 1, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.pcx",
+        "crop_region": [533, 1, 75, 50],
+        "shadows": false
+      }
+    },
+    "archipelago60": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.pcx",
+        "crop_region": [609, 1, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.pcx",
+        "crop_region": [609, 1, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.pcx",
+        "crop_region": [609, 1, 75, 50],
+        "shadows": false
+      }
+    },
+    "arid": {
+      "normal": {
+        "path": "Art/WorldSetup/climate.pcx",
+        "crop_region": [1, 339, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/CLIMTEMPAGERollovers.pcx",
+        "crop_region": [1, 1, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/CLIMTEMPAGEDepress.pcx",
+        "crop_region": [1, 1, 75, 50],
+        "shadows": false
+      }
+    },
+    "normal": {
+      "normal": {
+        "path": "Art/WorldSetup/climate.pcx",
+        "crop_region": [77, 339, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/CLIMTEMPAGERollovers.pcx",
+        "crop_region": [77, 1, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/CLIMTEMPAGEDepress.pcx",
+        "crop_region": [77, 1, 75, 50],
+        "shadows": false
+      }
+    },
+    "wet": {
+      "normal": {
+        "path": "Art/WorldSetup/climate.pcx",
+        "crop_region": [153, 339, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/CLIMTEMPAGERollovers.pcx",
+        "crop_region": [153, 1, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/CLIMTEMPAGEDepress.pcx",
+        "crop_region": [153, 1, 75, 50],
+        "shadows": false
+      }
+    },
+    "warm": {
+      "normal": {
+        "path": "Art/WorldSetup/temperature.pcx",
+        "crop_region": [1, 339, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/CLIMTEMPAGERollovers.pcx",
+        "crop_region": [1, 124, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/CLIMTEMPAGEDepress.pcx",
+        "crop_region": [1, 124, 75, 50],
+        "shadows": false
+      }
+    },
+    "temperate": {
+      "normal": {
+        "path": "Art/WorldSetup/temperature.pcx",
+        "crop_region": [77, 339, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/CLIMTEMPAGERollovers.pcx",
+        "crop_region": [77, 124, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/CLIMTEMPAGEDepress.pcx",
+        "crop_region": [77, 124, 75, 50],
+        "shadows": false
+      }
+    },
+    "cool": {
+      "normal": {
+        "path": "Art/WorldSetup/temperature.pcx",
+        "crop_region": [153, 339, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/CLIMTEMPAGERollovers.pcx",
+        "crop_region": [153, 124, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/CLIMTEMPAGEDepress.pcx",
+        "crop_region": [153, 124, 75, 50],
+        "shadows": false
+      }
+    },
+    "billion3": {
+      "normal": {
+        "path": "Art/WorldSetup/age.pcx",
+        "crop_region": [1, 339, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/CLIMTEMPAGERollovers.pcx",
+        "crop_region": [1, 281, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/CLIMTEMPAGEDepress.pcx",
+        "crop_region": [1, 281, 75, 50],
+        "shadows": false
+      }
+    },
+    "billion4": {
+      "normal": {
+        "path": "Art/WorldSetup/age.pcx",
+        "crop_region": [77, 339, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/CLIMTEMPAGERollovers.pcx",
+        "crop_region": [77, 281, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/CLIMTEMPAGEDepress.pcx",
+        "crop_region": [77, 281, 75, 50],
+        "shadows": false
+      }
+    },
+    "billion5": {
+      "normal": {
+        "path": "Art/WorldSetup/age.pcx",
+        "crop_region": [153, 339, 75, 50],
+        "shadows": false
+      },
+      "hover": {
+        "path": "Art/WorldSetup/CLIMTEMPAGERollovers.pcx",
+        "crop_region": [153, 281, 75, 50],
+        "shadows": false
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/CLIMTEMPAGEDepress.pcx",
+        "crop_region": [153, 281, 75, 50],
+        "shadows": false
+      }
+    },
+    "large": {
+      "pangaea80": {
+        "path": "Art/WorldSetup/landmassWaterlarge.pcx",
+        "crop_region": [1, 1, 300, 200],
+        "shadows": false
+      },
+      "pangaea70": {
+        "path": "Art/WorldSetup/landmassWaterlarge.pcx",
+        "crop_region": [1, 276, 300, 200],
+        "shadows": false
+      },
+      "pangaea60": {
+        "path": "Art/WorldSetup/landmassWaterlarge.pcx",
+        "crop_region": [1, 551, 300, 200],
+        "shadows": false
+      },
+      "continents80": {
+        "path": "Art/WorldSetup/landmassWaterlarge.pcx",
+        "crop_region": [302, 1, 300, 200],
+        "shadows": false
+      },
+      "continents70": {
+        "path": "Art/WorldSetup/landmassWaterlarge.pcx",
+        "crop_region": [302, 276, 300, 200],
+        "shadows": false
+      },
+      "continents60": {
+        "path": "Art/WorldSetup/landmassWaterlarge.pcx",
+        "crop_region": [302, 551, 300, 200],
+        "shadows": false
+      },
+      "archipelago80": {
+        "path": "Art/WorldSetup/landmassWaterlarge.pcx",
+        "crop_region": [603, 1, 300, 200],
+        "shadows": false
+      },
+      "archipelago70": {
+        "path": "Art/WorldSetup/landmassWaterlarge.pcx",
+        "crop_region": [603, 276, 300, 200],
+        "shadows": false
+      },
+      "archipelago60": {
+        "path": "Art/WorldSetup/landmassWaterlarge.pcx",
+        "crop_region": [603, 551, 300, 200],
+        "shadows": false
+      },
+      "arid": {
+        "path": "Art/WorldSetup/climate.pcx",
+        "crop_region": [1, 1, 300, 200],
+        "shadows": false
+      },
+      "normal": {
+        "path": "Art/WorldSetup/climate.pcx",
+        "crop_region": [302, 1, 300, 200],
+        "shadows": false
+      },
+      "wet": {
+        "path": "Art/WorldSetup/climate.pcx",
+        "crop_region": [603, 1, 300, 200],
+        "shadows": false
+      },
+      "warm": {
+        "path": "Art/WorldSetup/temperature.pcx",
+        "crop_region": [1, 1, 300, 200],
+        "shadows": false
+      },
+      "temperate": {
+        "path": "Art/WorldSetup/temperature.pcx",
+        "crop_region": [302, 1, 300, 200],
+        "shadows": false
+      },
+      "cool": {
+        "path": "Art/WorldSetup/temperature.pcx",
+        "crop_region": [603, 1, 300, 200],
+        "shadows": false
+      },
+      "billion3": {
+        "path": "Art/WorldSetup/age.pcx",
+        "crop_region": [1, 1, 300, 200],
+        "shadows": false
+      },
+      "billion4": {
+        "path": "Art/WorldSetup/age.pcx",
+        "crop_region": [302, 1, 300, 200],
+        "shadows": false
+      },
+      "billion5": {
+        "path": "Art/WorldSetup/age.pcx",
+        "crop_region": [603, 1, 300, 200],
+        "shadows": false
+      }
+    }
+  },
+  "player_setup": {
+    "background": "Art/PlayerSetup/playerSetup.pcx"
+  },
+  "diplomacy": {
+    "deal": "Art/Diplomacy/counter.pcx",
+    "offer": "Art/Diplomacy/talk_offer.pcx"
+  },
+  "upper_left_navigation": {
+    "menu": {
+      "normal": {
+        "path": "Art/interface/menuButtons.pcx",
+        "alpha": "Art/interface/menuButtonsAlpha.pcx",
+        "crop_region": [0, 1, 35, 29]
+      },
+      "hover": {
+        "path": "Art/interface/menuButtons.pcx",
+        "alpha": "Art/interface/menuButtonsAlpha.pcx",
+        "alpha_row_offset": 60,
+        "crop_region": [0, 61, 35, 29]
+      },
+      "pressed": {
+        "path": "Art/interface/menuButtons.pcx",
+        "alpha": "Art/interface/menuButtonsAlpha.pcx",
+        "alpha_row_offset": 120,
+        "crop_region": [0, 121, 35, 29]
+      }
+    },
+    "civilopedia": {
+      "normal": {
+        "path": "Art/interface/menuButtons.pcx",
+        "alpha": "Art/interface/menuButtonsAlpha.pcx",
+        "crop_region": [36, 1, 35, 29]
+      },
+      "hover": {
+        "path": "Art/interface/menuButtons.pcx",
+        "alpha": "Art/interface/menuButtonsAlpha.pcx",
+        "alpha_row_offset": 60,
+        "crop_region": [36, 61, 35, 29]
+      },
+      "pressed": {
+        "path": "Art/interface/menuButtons.pcx",
+        "alpha": "Art/interface/menuButtonsAlpha.pcx",
+        "alpha_row_offset": 120,
+        "crop_region": [36, 121, 35, 29]
+      }
+    },
+    "advisor": {
+      "normal": {
+        "path": "Art/interface/menuButtons.pcx",
+        "alpha": "Art/interface/menuButtonsAlpha.pcx",
+        "crop_region": [73, 1, 35, 29]
+      },
+      "hover": {
+        "path": "Art/interface/menuButtons.pcx",
+        "alpha": "Art/interface/menuButtonsAlpha.pcx",
+        "alpha_row_offset": 60,
+        "crop_region": [73, 61, 35, 29]
+      },
+      "pressed": {
+        "path": "Art/interface/menuButtons.pcx",
+        "alpha": "Art/interface/menuButtonsAlpha.pcx",
+        "alpha_row_offset": 120,
+        "crop_region": [73, 121, 35, 29]
+      }
+    }
+  },
+  "lower_right_infobox": {
+    "box": {
+      "path": "Art/interface/box right color.pcx",
+      "alpha": "Art/interface/box right alpha.pcx"
+    },
+    "next_turn": {
+      "off": {
+        "path": "Art/interface/nextturn states color.pcx",
+        "alpha": "Art/interface/nextturn states alpha.pcx",
+        "crop_region": [0, 0, 47, 28]
+      },
+      "on": {
+        "path": "Art/interface/nextturn states color.pcx",
+        "alpha": "Art/interface/nextturn states alpha.pcx",
+        "crop_region": [47, 0, 47, 28]
+      },
+      "blink": {
+        "path": "Art/interface/nextturn states color.pcx",
+        "alpha": "Art/interface/nextturn states alpha.pcx",
+        "crop_region": [94, 0, 47, 28]
+      }
+    }
+  },
+  "lower_left_infobox": {
+    "box": {
+      "path": "Art/interface/box left color.pcx",
+      "alpha": "Art/interface/box left alpha.pcx"
+    }
+  },
+  "transport_infobox": {
+    "box": {
+      "path": "Art/interface/box trans color.pcx",
+      "alpha": "Art/interface/box trans alpha.pcx"
+    }
+  },
+  "tileinfo": {
+    "box": {
+      "path": "Art/TileInfo.pcx"
+    }
+  },
+  "popup_background": {
+    "top_left": {
+      "path": "Art/popupborders.pcx",
+      "crop_region": [251, 1, 61, 44]
+    },
+    "top_center": {
+      "path": "Art/popupborders.pcx",
+      "crop_region": [313, 1, 61, 44]
+    },
+    "top_right": {
+      "path": "Art/popupborders.pcx",
+      "crop_region": [375, 1, 61, 44]
+    },
+    "middle_left": {
+      "path": "Art/popupborders.pcx",
+      "crop_region": [251, 46, 61, 44]
+    },
+    "middle_center": {
+      "path": "Art/popupborders.pcx",
+      "crop_region": [313, 46, 61, 44]
+    },
+    "middle_right": {
+      "path": "Art/popupborders.pcx",
+      "crop_region": [375, 46, 61, 44]
+    },
+    "bottom_left": {
+      "path": "Art/popupborders.pcx",
+      "crop_region": [251, 91, 61, 44]
+    },
+    "bottom_center": {
+      "path": "Art/popupborders.pcx",
+      "crop_region": [313, 91, 61, 44]
+    },
+    "bottom_right": {
+      "path": "Art/popupborders.pcx",
+      "crop_region": [375, 91, 61, 44]
+    }
+  },
+  "animations": {
+    "cursor": {
+      "path": "Art/Animations/Cursor/Cursor.flc"
+    },
+    "disorder": {
+      "path": "Art/Animations/Disorder/DisorderDefault.flc"
+    }
+  },
+  "terrain_improvements": {
+    "installations": {
+      "path": "Art/Terrain/x_airfields and detect.pcx",
+      "shadows": false
+    },
+    "mine": {
+      "path": "Art/Terrain/TerrainBuildings.pcx",
+      "crop_region": [256, 64, 128, 64],
+      "shadows": false
+    },
+    "fortress": {
+      "path": "Art/Terrain/TerrainBuildings.pcx",
+      "crop_region": [0, 0, 128, 64],
+      "shadows": false
+    },
+    "barricade": {
+      "path": "Art/Terrain/TerrainBuildings.pcx",
+      "crop_region": [384, 0, 128, 64],
+      "shadows": false
+    },
+    "irrigation": {
+      "grass": "Art/Terrain/irrigation.pcx",
+      "desert": "Art/Terrain/irrigation DESETT.pcx",
+      "plains": "Art/Terrain/irrigation PLAINS.pcx",
+      "tundra": "Art/Terrain/irrigation TUNDRA.pcx"
+    },
+    "railroad": "Art/Terrain/railroads.pcx",
+    "road": "Art/Terrain/roads.pcx",
+    "ruins": "Art/Cities/DESTROY.PCX",
+    "pollution": "Art/Terrain/pollution.pcx",
+    "craters": "Art/Terrain/craters.pcx"
+  },
+  "civ_colors": {
+    "color_0": {
+      "path": "Art/Units/Palettes/ntp00.pcx"
+    },
+    "color_1": {
+      "path": "Art/Units/Palettes/ntp01.pcx"
+    },
+    "color_2": {
+      "path": "Art/Units/Palettes/ntp02.pcx"
+    },
+    "color_3": {
+      "path": "Art/Units/Palettes/ntp03.pcx"
+    },
+    "color_4": {
+      "path": "Art/Units/Palettes/ntp04.pcx"
+    },
+    "color_5": {
+      "path": "Art/Units/Palettes/ntp05.pcx"
+    },
+    "color_6": {
+      "path": "Art/Units/Palettes/ntp06.pcx"
+    },
+    "color_7": {
+      "path": "Art/Units/Palettes/ntp07.pcx"
+    },
+    "color_8": {
+      "path": "Art/Units/Palettes/ntp08.pcx"
+    },
+    "color_9": {
+      "path": "Art/Units/Palettes/ntp09.pcx"
+    },
+    "color_10": {
+      "path": "Art/Units/Palettes/ntp10.pcx"
+    },
+    "color_11": {
+      "path": "Art/Units/Palettes/ntp11.pcx"
+    },
+    "color_12": {
+      "path": "Art/Units/Palettes/ntp12.pcx"
+    },
+    "color_13": {
+      "path": "Art/Units/Palettes/ntp13.pcx"
+    },
+    "color_14": {
+      "path": "Art/Units/Palettes/ntp14.pcx"
+    },
+    "color_15": {
+      "path": "Art/Units/Palettes/ntp15.pcx"
+    },
+    "color_16": {
+      "path": "Art/Units/Palettes/ntp16.pcx"
+    },
+    "color_17": {
+      "path": "Art/Units/Palettes/ntp17.pcx"
+    },
+    "color_18": {
+      "path": "Art/Units/Palettes/ntp18.pcx"
+    },
+    "color_19": {
+      "path": "Art/Units/Palettes/ntp19.pcx"
+    },
+    "color_20": {
+      "path": "Art/Units/Palettes/ntp20.pcx"
+    },
+    "color_21": {
+      "path": "Art/Units/Palettes/ntp21.pcx"
+    },
+    "color_22": {
+      "path": "Art/Units/Palettes/ntp22.pcx"
+    },
+    "color_23": {
+      "path": "Art/Units/Palettes/ntp23.pcx"
+    },
+    "color_24": {
+      "path": "Art/Units/Palettes/ntp24.pcx"
+    },
+    "color_25": {
+      "path": "Art/Units/Palettes/ntp25.pcx"
+    },
+    "color_26": {
+      "path": "Art/Units/Palettes/ntp26.pcx"
+    },
+    "color_27": {
+      "path": "Art/Units/Palettes/ntp27.pcx"
+    },
+    "color_28": {
+      "path": "Art/Units/Palettes/ntp28.pcx"
+    },
+    "color_29": {
+      "path": "Art/Units/Palettes/ntp29.pcx"
+    },
+    "color_30": {
+      "path": "Art/Units/Palettes/ntp30.pcx"
+    },
+    "color_31": {
+      "path": "Art/Units/Palettes/ntp31.pcx"
+    }
+  },
+  "unit_icons": {
+    "layout": "unit",
+    "extra_data": {
+      "path": "Art/Units/units_32.pcx"
+    }
+  },
+  "building_icons": {
+    "small": {
+      "layout": "building_small",
+      "extra_data": {
+        "path": "Art/city screen/buildings-small.pcx"
+      }
+    },
+    "large": {
+      "layout": "building_large",
+      "extra_data": {
+        "path": "Art/city screen/buildings-large.pcx"
+      }
+    }
+  },
+  "tech_boxes": {
+    "known": {
+      "ancient": {
+        "small": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [1, 1, 106, 82]
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [1, 84, 163, 82]
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [1, 167, 163, 106]
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [1, 274, 188, 82]
+        }
+      },
+      "middle": {
+        "small": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [1, 357, 106, 82]
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [1, 440, 163, 82]
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [1, 523, 163, 106]
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [1, 630, 188, 82]
+        }
+      },
+      "industrial": {
+        "small": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [1, 713, 106, 82]
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [1, 796, 163, 82]
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [1, 879, 163, 106]
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [1, 986, 188, 82]
+        }
+      },
+      "modern": {
+        "small": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [1, 1069, 106, 82]
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [1, 1152, 163, 82]
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [1, 1235, 163, 106]
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [1, 1342, 188, 82]
+        }
+      }
+    },
+    "in_progress": {
+      "ancient": {
+        "small": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [190, 1, 106, 82]
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [190, 84, 163, 82]
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [190, 167, 163, 106]
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [190, 274, 188, 82]
+        }
+      },
+      "middle": {
+        "small": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [190, 357, 106, 82]
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [190, 440, 163, 82]
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [190, 523, 163, 106]
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [190, 630, 188, 82]
+        }
+      },
+      "industrial": {
+        "small": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [190, 713, 106, 82]
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [190, 796, 163, 82]
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [190, 879, 163, 106]
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [190, 986, 188, 82]
+        }
+      },
+      "modern": {
+        "small": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [190, 1069, 106, 82]
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [190, 1152, 163, 82]
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [190, 1235, 163, 106]
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [190, 1342, 188, 82]
+        }
+      }
+    },
+    "possible": {
+      "ancient": {
+        "small": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [379, 1, 106, 82]
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [379, 84, 163, 82]
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [379, 167, 163, 106]
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [379, 274, 188, 82]
+        }
+      },
+      "middle": {
+        "small": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [379, 357, 106, 82]
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [379, 440, 163, 82]
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [379, 523, 163, 106]
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [379, 630, 188, 82]
+        }
+      },
+      "industrial": {
+        "small": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [379, 713, 106, 82]
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [379, 796, 163, 82]
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [379, 879, 163, 106]
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [379, 986, 188, 82]
+        }
+      },
+      "modern": {
+        "small": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [379, 1069, 106, 82]
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [379, 1152, 163, 82]
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [379, 1235, 163, 106]
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [379, 1342, 188, 82]
+        }
+      }
+    },
+    "blocked": {
+      "ancient": {
+        "small": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [568, 1, 106, 82]
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [568, 84, 163, 82]
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [568, 167, 163, 106]
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [568, 274, 188, 82]
+        }
+      },
+      "middle": {
+        "small": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [568, 357, 106, 82]
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [568, 440, 163, 82]
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [568, 523, 163, 106]
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [568, 630, 188, 82]
+        }
+      },
+      "industrial": {
+        "small": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [568, 713, 106, 82]
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [568, 796, 163, 82]
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [568, 879, 163, 106]
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [568, 986, 188, 82]
+        }
+      },
+      "modern": {
+        "small": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [568, 1069, 106, 82]
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [568, 1152, 163, 82]
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [568, 1235, 163, 106]
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.pcx",
+          "crop_region": [568, 1342, 188, 82]
+        }
+      }
+    },
+    "non_required": "Art/Advisors/non_required.pcx"
+  },
+  "cities": {
+    "layout": "city", "shadows": false,
+    "extra_data": {"path": "Art/Cities/rMIDEAST.pcx", "wallsPath": "Art/Cities/MIDEASTWALL.pcx"}
+  },
+  "advisor_heads": {
+    "layout": "advisor", "shadows": false,
+    "extra_data": {
+      "domestic_path": "Art/SmallHeads/popupDOMESTIC.pcx",
+      "trade_path": "Art/SmallHeads/popupTRADE.pcx",
+      "military_path": "Art/SmallHeads/popupMILITARY.pcx",
+      "foreign_path": "Art/SmallHeads/popupFOREIGN.pcx",
+      "culture_path": "Art/SmallHeads/popupCULTURE.pcx",
+      "science_path": "Art/SmallHeads/popupSCIENCE.pcx"
+    }
+  },
+  "popheads": {"layout": "citizen", "extra_data": {"path": "Art/SmallHeads/popHeads.pcx"}},
+  "borders": {
+    "layout": "border", "extra_data": {"path": "Art/Terrain/Territory.pcx"},
+    "transparent_color_indexes": [1, 254, 255]
+  },
+  "leader_heads": {"layout": "leader", "shadows": false, "transparent_color_indexes": [255]},
+  "tech_icons": {"small": {"layout": "technology"}}
+}

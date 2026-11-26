@@ -1,0 +1,75 @@
+"""Aircraft basing and relocation on the Conquests map."""
+from dataclasses import dataclass
+
+from .game_state import GameState
+from strategy.grid import distance
+from .pathfinding import EPSILON
+from .unit_entry import can_carry, free_capacity, transported_units
+from .unit_missions import clear_unit_missions
+from .unit_rules import UnitDomain, UnitOrder
+from .units import Unit
+from .visibility import update_visibility
+from .worker_jobs import cancel_worker_job
+from .world import Overlay, Tile
+
+
+@dataclass(frozen=True)
+class AirBase:
+    name: str
+    carrier: int | None = None
+
+
+def can_rebase(game: GameState, unit: Unit) -> bool:
+    kind = game.scenario.rules.units[unit.prototype]
+    return (kind.domain == UnitDomain.AIR and bool(kind.orders & UnitOrder.REBASE)
+            and kind.operational_range > 0 and unit.movement_remaining > EPSILON)
+
+
+def rebase_destination(game: GameState, unit: Unit, tile: Tile) -> AirBase | None:
+    point = (tile.x, tile.y)
+    origin = game.world.tile_at(unit.x, unit.y)
+    if origin is None or point == (unit.x, unit.y) or not can_rebase(game, unit):
+        return None
+    kind = game.scenario.rules.units[unit.prototype]
+    if distance(game.world, origin, tile) > 3 * kind.operational_range:
+        return None
+    city = next((city for city in game.cities if (city.x, city.y) == point), None)
+    if city is not None:
+        return AirBase(city.name) if city.owner == unit.owner else None
+    if point not in game.visibility[unit.owner].visible:
+        return None
+    occupants = [other for other in game.units if (other.x, other.y) == point and other.hit_points > 0]
+    if any(other.owner != unit.owner for other in occupants):
+        return None
+    claim = game.ownership.get(point)
+    territory = next((city.owner for city in game.cities if city.id == claim), None)
+    field_owner = tile.installation_owner if tile.installation_owner is not None else territory
+    if tile.overlays & Overlay.AIRFIELD and field_owner == unit.owner and territory in (None, unit.owner):
+        return AirBase('airfield')
+    if any(other.transported_by == unit.id for other in game.units):
+        return None
+    for carrier in sorted(occupants, key=lambda other: other.id):
+        carrier_kind = game.scenario.rules.units[carrier.prototype]
+        if (carrier.transported_by is None and can_carry(carrier_kind, kind)
+                and carrier_kind.orders & UnitOrder.UNLOAD and free_capacity(game, carrier) > 0):
+            return AirBase(carrier.name, carrier.id)
+    return None
+
+
+def rebase_aircraft(game: GameState, unit: Unit, tile: Tile) -> AirBase:
+    base = rebase_destination(game, unit, tile)
+    if base is None:
+        raise ValueError('Choose a friendly air base within rebase range')
+    clear_unit_missions(game, unit)
+    cancel_worker_job(unit)
+    passengers = transported_units(game, unit)
+    for moved in (unit, *passengers):
+        moved.previous_x, moved.previous_y = tile.x, tile.y
+        moved.x, moved.y = tile.x, tile.y
+        moved.facing_override = None
+    unit.transported_by = base.carrier
+    unit.fortified = base.carrier is not None
+    unit.movement_remaining = 0.0
+    update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership,
+                      game.visibility, only_owner=unit.owner)
+    return base

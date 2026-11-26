@@ -1,0 +1,27 @@
+# Normalize source files to Unix line endings.
+*.py text eol=lf
+*.gd text eol=lf
+*.godot text eol=lf
+*.tscn text eol=lf
+*.tres text eol=lf
+*.import text eol=lf
+*.shader text eol=lf
+*.gdshader text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.cfg text eol=lf
+*.ini text eol=lf
+*.example text eol=lf
+*.sh text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+LICENSE text eol=lf
+
+# Media and archives should not be normalized.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.zip binary
+*.c7py binary

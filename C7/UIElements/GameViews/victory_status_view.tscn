@@ -1,0 +1,55 @@
+[gd_scene load_steps=4 format=3 uid="uid://cqon8tavnjvay"]
+
+[ext_resource type="Script" path="res://UIElements/GameViews/VictoryStatusView.py" id="1_m5w0r"]
+[ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="2_xkj2y"]
+
+[ext_resource type="Script" path="res://UIElements/Civ3TextureButton.py" id="close"]
+
+[node name="VictoryStatusView" type="CenterContainer"]
+mouse_filter = 0
+script = ExtResource("1_m5w0r")
+
+[node name="VictoryStatusBG" type="TextureRect" parent="."]
+layout_mode = 2
+script = ExtResource("2_xkj2y")
+textureConfigKey = "screens.standing.victory_status.background"
+metadata/_custom_type_script = "uid://doqipc4rnaotx"
+
+[node name="GridHeader" type="GridContainer" parent="VictoryStatusBG"]
+layout_mode = 2
+offset_left = 160.0
+offset_top = 100.0
+offset_right = 931.0
+offset_bottom = 125.0
+theme_override_constants/h_separation = 16
+theme_override_constants/v_separation = 6
+columns = 3
+
+[node name="Grid" type="GridContainer" parent="VictoryStatusBG"]
+layout_mode = 2
+offset_left = 160.0
+offset_top = 125.0
+offset_right = 931.0
+offset_bottom = 650.0
+theme_override_constants/h_separation = 16
+theme_override_constants/v_separation = 6
+columns = 6
+
+[node name="Title" type="Label" parent="VictoryStatusBG"]
+offset_left = 350.0
+offset_top = 25.0
+offset_right = 700.0
+offset_bottom = 65.0
+theme_override_colors/font_color = Color(0, 0, 0, 1)
+theme_override_font_sizes/font_size = 28
+text = "VICTORY STATUS"
+
+[node name="Close" type="TextureButton" parent="VictoryStatusBG"]
+offset_left = 952.0
+offset_top = 720.0
+offset_right = 1024.0
+offset_bottom = 768.0
+script = ExtResource("close")
+textureConfigKey = "ui.exit"
+
+[connection signal="pressed" from="VictoryStatusBG/Close" to="." method="close_report"]

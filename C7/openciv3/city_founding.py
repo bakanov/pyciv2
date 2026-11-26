@@ -1,0 +1,77 @@
+"""Settler founding and city-center terrain callbacks."""
+from dataclasses import replace
+from random import Random
+
+from .building_rules import BuildingEffect
+from .cities import City, CityBuilding, Resident
+from .citizen_allocation import allocate_citizens
+from .citizen_moods import recalculate_moods
+from .city_culture import refresh_ownership
+from .city_roads import connect_city_roads
+from .corruption import corruption_levels
+from .game_state import GameState
+from civ3_ai.production_ai import choose_production, worker_production_types
+from .rules import FoliageAction
+from .unit_lifecycle import remove_unit
+from .unit_rules import UnitOrder
+from .units import Unit
+from .world import Overlay
+
+
+def can_found_city(game: GameState, settler: Unit) -> bool:
+    if (settler.transported_by is not None or not any(unit is settler for unit in game.units)
+            or game.players[settler.owner].defeated):
+        return False
+    if not game.scenario.rules.units[settler.prototype].orders & UnitOrder.BUILD_CITY:
+        return False
+    tile = game.world.tile_at(settler.x, settler.y)
+    if tile is None or not game.scenario.rules.terrains[tile.overlay_terrain].allow_cities or tile.overlays & Overlay.BARBARIAN_CAMP:
+        return False
+    centers = {(city.x, city.y) for city in game.cities}
+    return (tile.x, tile.y) not in centers and not any((neighbor.x, neighbor.y) in centers for neighbor in game.world.neighbors(tile))
+
+
+def found_city(game: GameState, settler: Unit, name: str, *, rng: Random) -> City:
+    if not can_found_city(game, settler):
+        raise ValueError('Settler cannot found a city here')
+    if not name.strip():
+        raise ValueError('City name cannot be empty')
+    rules = game.scenario.rules
+    citizen = next((index for index, kind in enumerate(rules.citizens) if kind.default_citizen), None)
+    if citizen is None:
+        raise ValueError('City founding needs a default citizen type')
+    tile = game.world.tile_at(settler.x, settler.y)
+    assert tile is not None
+    first = not any(city.owner == settler.owner for city in game.cities)
+    city = City(game.allocate_city_id(), settler.owner, name, tile.x, tile.y,
+                first, False, 1, 1, False, None, culture={settler.owner: 0})
+    city.residents.append(Resident(citizen, settler.owner, city.id))
+    if first:
+        palace = next((index for index, building in enumerate(rules.buildings)
+                       if building.effects & BuildingEffect.CENTER_OF_EMPIRE), None)
+        if palace is not None:
+            city.buildings.append(CityBuilding(palace, settler.owner, game.year))
+    game.cities.append(city)
+    # Preserve transport overlays for the tech-gated connection callback.
+    foliage = rules.terrains[tile.overlay_terrain].worker_job in (
+        FoliageAction.PLANT_FOREST, FoliageAction.CLEAR_FOREST, FoliageAction.CLEAR_WETLANDS,
+    )
+    cleared = replace(tile, overlay_terrain=tile.base_terrain if foliage else tile.overlay_terrain,
+                      overlays=tile.overlays & (Overlay.ROAD | Overlay.RAILROAD), ruin=0, installation_owner=None)
+    game.world = replace(game.world, tiles=tuple(cleared if other == tile else other for other in game.world.tiles))
+    game.world = connect_city_roads(game.world, (city,), game.players, rules)
+    game.scenario.world = game.world
+    # A new center can have been worked by another city of the same owner.
+    for other in game.cities:
+        for resident in other.residents:
+            if resident.tile_worked == (city.x, city.y):
+                resident.tile_worked = None
+    refresh_ownership(game)
+    allocate_citizens(game.scenario, game.cities, game.players, game.ownership)
+    workers = worker_production_types(game)
+    corruption = corruption_levels(game)[city.id]
+    recalculate_moods(game, city, corruption, enter_disorder=None)
+    choose_production(game, city, corruption, rng=rng,
+                      worker_types=workers).apply(city)
+    remove_unit(game, settler)
+    return city

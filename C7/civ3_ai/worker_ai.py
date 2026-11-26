@@ -1,0 +1,146 @@
+"""Worker destination selection, improvement scoring, and persistent routes.
+
+Known strategic and luxury resources are handled first. Legal improvements are
+scored from their actual terrain-yield changes, government penalties, network
+value, and worker duration. Execution may work en route, preserves unfinished
+paths across turns, and delegates every terrain mutation to worker rules.
+"""
+from dataclasses import dataclass, replace
+from random import Random
+
+from openciv3.game_state import GameState
+from strategy.grid import distance
+from openciv3.hydrology import Hydrology, is_water, river_edges
+from openciv3.pathfinding import EPSILON, UnitPath, find_path
+from openciv3.rules import ResourceKind, WorkerScore
+from openciv3.trade_network import TradeNetwork
+from openciv3.unit_movement import MoveResult, MoveStatus, move_unit
+from openciv3.units import Unit
+from openciv3.worker_jobs import JobCompletion, assign_worker_job
+from openciv3.worker_rules import can_work, improvement_for, improvement_yield, order_key
+from openciv3.world import Overlay, Tile
+from openciv3.yields import tile_assignment_score, tile_yield
+
+DEFAULT_SCORES = {
+    'ClearWetlands': WorkerScore.CLEAR_WETLANDS,
+    'BuildRailroad': WorkerScore.RAILROAD,
+    'ClearForest': WorkerScore.CLEAR_FOREST,
+    'Irrigate': WorkerScore.YIELD_IMPROVEMENT,
+    'BuildMine': WorkerScore.YIELD_IMPROVEMENT,
+    'BuildRoad': WorkerScore.ROAD,
+}
+
+
+@dataclass(frozen=True)
+class WorkerPlan:
+    path: UnitPath
+    job: int
+
+
+@dataclass(frozen=True)
+class WorkerStep:
+    plan: WorkerPlan | None
+    movement: MoveResult | None = None
+    started_job: int | None = None
+    completion: JobCompletion | None = None
+
+
+def important_resource(game: GameState, owner: int, tile: Tile) -> bool:
+    if tile.resource < 0:
+        return False
+    resource = game.scenario.rules.resources[tile.resource]
+    return resource.kind in (ResourceKind.LUXURY, ResourceKind.STRATEGIC) and (
+        resource.prerequisite < 0 or resource.prerequisite in game.players[owner].known_technologies)
+
+
+def improvement_score(game: GameState, owner: int, tile: Tile, job: int) -> int:
+    rules = game.scenario.rules
+    worker_job = rules.worker_jobs[job]
+    key = order_key(worker_job)
+    score = worker_job.ai_score or DEFAULT_SCORES.get(key, WorkerScore.DEFAULT)
+    if score is WorkerScore.DEFAULT:
+        return 0
+    if score is WorkerScore.CLEAR_WETLANDS:
+        return 3
+    if score is WorkerScore.RAILROAD:
+        return 10
+    if score is WorkerScore.CLEAR_FOREST:
+        return 0 if (tile.x, tile.y) in game.cleared_forests else 2
+    penalty = rules.governments[game.players[owner].government].tile_penalty
+    terrain = rules.terrains[tile.overlay_terrain]
+    improvement = improvement_for(worker_job)
+    if penalty and (tile.overlay_terrain, improvement) in ((2, Overlay.IRRIGATION), (1, Overlay.MINE)):
+        return 0
+    value = improvement_yield(terrain, improvement)
+    resource_bonus = 20 if score is WorkerScore.ROAD and important_resource(game, owner, tile) else 0
+    return value.food * 5 + value.shields * 3 + value.commerce + resource_bonus
+
+
+def choose_improvement(game: GameState, unit: Unit, tile: Tile, *,
+                       network: TradeNetwork | None = None, hydro: Hydrology | None = None) -> int | None:
+    if is_water(tile):
+        return None
+    rules = game.scenario.rules
+    available = [index for index in range(len(rules.worker_jobs)) if can_work(game, unit, index, tile, network=network, hydro=hydro)]
+    claim = game.ownership.get((tile.x, tile.y))
+    if not any(city.id == claim and city.owner == unit.owner for city in game.cities):
+        return next((index for index in available if improvement_for(rules.worker_jobs[index]) == Overlay.ROAD), None)
+    positive = [index for index in available if improvement_score(game, unit.owner, tile, index) > 0]
+    return max(positive, key=lambda index: (improvement_score(game, unit.owner, tile, index),
+        -rules.worker_jobs[index].turns_to_complete), default=None)
+
+
+def plan_worker(game: GameState, unit: Unit) -> WorkerPlan | None:
+    origin = game.world.tile_at(unit.x, unit.y)
+    if origin is None:
+        raise ValueError('Worker is outside the map')
+    cities = [city for city in game.cities if city.owner == unit.owner]
+    city_ids = {city.id for city in cities}
+    high = {resident.tile_worked for city in cities for resident in city.residents if resident.tile_worked is not None}
+    low: set[tuple[int, int]] = set()
+    for tile in game.world.tiles:
+        point = (tile.x, tile.y)
+        if game.ownership.get(point) in city_ids:
+            (high if important_resource(game, unit.owner, tile) else low).add(point)
+    network, hydro = TradeNetwork(game, owner=unit.owner), Hydrology.from_world(game.world)
+    player = game.players[unit.owner]
+    def priority(tile: Tile) -> tuple[int, float]:
+        value = tile_yield(tile, player, game.scenario.civilizations[unit.owner], game.scenario.rules,
+                           river=bool(river_edges(game.world, tile)))
+        score = tile_assignment_score(value, game.scenario.rules.food_per_citizen)
+        return distance(game.world, origin, tile), -score
+    for points in (high, low):
+        for tile in sorted((tile for tile in game.world.tiles if (tile.x, tile.y) in points), key=priority):
+            job = choose_improvement(game, unit, tile, network=network, hydro=hydro)
+            if job is not None:
+                path = find_path(game, unit, tile)
+                if path.reachable:
+                    return WorkerPlan(path, job)
+    return None
+
+
+def advance_worker_plan(game: GameState, unit: Unit, plan: WorkerPlan, *,
+                        rng: Random | None, work_en_route: bool = True) -> WorkerStep:
+    if not any(other is unit for other in game.units):
+        return WorkerStep(None)
+    if unit.movement_remaining <= EPSILON:
+        return WorkerStep(plan)
+    tile = game.world.tile_at(unit.x, unit.y)
+    assert tile is not None
+    at_target = (tile.x, tile.y) == plan.path.destination
+    job = plan.job if at_target else None
+    if not at_target and work_en_route:
+        job = choose_improvement(game, unit, tile)
+    if job is not None:
+        if not can_work(game, unit, job):
+            return WorkerStep(None)
+        completion = assign_worker_job(game, unit, job)
+        return WorkerStep(plan, started_job=job, completion=completion)
+    if not plan.path.reachable or not plan.path.steps:
+        return WorkerStep(None)
+    movement = move_unit(game, unit, game.world.tile_at(*plan.path.steps[0]), rng=rng)
+    if movement.status == MoveStatus.EXHAUSTED:
+        return WorkerStep(plan, movement)
+    if movement.status != MoveStatus.MOVED or movement.combat is not None:
+        return WorkerStep(None, movement)
+    return WorkerStep(replace(plan, path=replace(plan.path, steps=plan.path.steps[1:])), movement)

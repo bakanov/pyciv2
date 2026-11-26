@@ -1,0 +1,44 @@
+[
+  {
+    "seed": 0,
+    "ocean": 60,
+    "sha": "90e7d4c43923c1db5883dc6867585c07f98299560e414f68efa667a10fb2ca14",
+    "river_tiles": 447,
+    "flood_plains": 41
+  },
+  {
+    "seed": 0,
+    "ocean": 70,
+    "sha": "5650bf7188a2cce425113f8af22b0e6497611d39fb41fd1078c475cd02d1b07b",
+    "river_tiles": 401,
+    "flood_plains": 37
+  },
+  {
+    "seed": 0,
+    "ocean": 80,
+    "sha": "88413d1b8f88963dc5c04d97121bc57cea0fead4063d4ee1504a43e6d8ad6d6a",
+    "river_tiles": 150,
+    "flood_plains": 13
+  },
+  {
+    "seed": 2147483647,
+    "ocean": 60,
+    "sha": "7b24305655e470e20b958c1389dfd5cb58e4a0864283a809bf95ffbbfa31f7ea",
+    "river_tiles": 423,
+    "flood_plains": 44
+  },
+  {
+    "seed": 2147483647,
+    "ocean": 70,
+    "sha": "6846787cfe5e35b796aae3adf84037c4a882a4622637f981b69883098f242cb1",
+    "river_tiles": 358,
+    "flood_plains": 36
+  },
+  {
+    "seed": 2147483647,
+    "ocean": 80,
+    "sha": "e532d8ac5461fac156b2edbee601b1cd0fa3d707599f661d32a9d9791d3013ec",
+    "river_tiles": 167,
+    "flood_plains": 16
+  }
+]

@@ -1,0 +1,11 @@
+{
+  "ambience.oriole": "Sounds/Ambience Sfx/Oriole.wav",
+  "buttons.button_1": "Sounds/Button1.wav",
+  "buttons.button_ok": "Sounds/Button OK.wav",
+  "buttons.button_cancel": "Sounds/ButtonCancelX .wav",
+  "extra.warrior.victory": "Sounds/QualeWarriorVictory.wav",
+  "menu.main_menu_1": "Sounds/Menu/Menu1.mp3",
+  "popups.advisor": "Sounds/PopupAdvisor.wav",
+  "popups.console": "Sounds/PopupConsole.wav",
+  "popups.info": "Sounds/PopupInfo.wav"
+}

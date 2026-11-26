@@ -1,0 +1,87 @@
+"""Unit turn boundaries, resting, and terrain/building-dependent recovery."""
+from .building_effects import effective_buildings
+from .building_rules import BuildingEffect as E
+from .game_state import GameState
+from .global_rules import HealingRates as HealingRates
+from .unit_rules import UnitDomain
+from .units import Unit
+
+
+def max_hit_points(game: GameState, unit: Unit) -> int:
+    rules = game.scenario.rules
+    return rules.experience_levels[unit.experience].base_hit_points + rules.units[unit.prototype].hp_bonus
+
+
+def healing_rate(game: GameState, unit: Unit, rates: HealingRates | None = None) -> int:
+    rules = game.scenario.rules
+    if rates is None:
+        rates = rules.global_rules[0].healing_rates if rules.global_rules else HealingRates()
+    known = game.players[unit.owner].known_technologies
+    kind = rules.units[unit.prototype]
+    city = next((city for city in game.cities if (city.x, city.y) == (unit.x, unit.y)), None)
+    if city is not None and city.owner == unit.owner:
+        repair = {UnitDomain.LAND: E.VETERAN_GROUND_UNITS,
+                  UnitDomain.SEA: E.VETERAN_SEA_UNITS,
+                  UnitDomain.AIR: E.VETERAN_AIR_UNITS}[kind.domain]
+        for item in effective_buildings(city, game.cities, game.players, game.world, rules):
+            building = rules.buildings[item.building]
+            if building.effects & repair and building.rendered_obsolete_by not in known:
+                return max(0, max_hit_points(game, unit) - unit.hit_points)
+        return rates.city
+    if kind.domain == UnitDomain.SEA:
+        return 0
+    claim = game.ownership.get((unit.x, unit.y))
+    if claim is None:
+        return rates.neutral
+    territory = next(city.owner for city in game.cities if city.id == claim)
+    if territory == unit.owner:
+        return rates.friendly
+    for city in game.cities:
+        if city.owner != unit.owner:
+            continue
+        for item in city.buildings:
+            building = rules.buildings[item.building]
+            if building.effects & E.ALLOWS_ENEMY_TERRITORY_HEALING and building.rendered_obsolete_by not in known:
+                return max(rates.neutral, rates.hostile)
+    return rates.hostile
+
+
+def skip_unit_turn(game: GameState, unit: Unit) -> None:
+    unit.skipped_with_full_movement |= unit.movement_remaining >= game.scenario.rules.units[unit.prototype].movement
+    unit.movement_remaining = 0.0
+
+
+def fortify_unit(unit: Unit) -> None:
+    unit.fortified = True
+
+
+def wake_unit(unit: Unit) -> None:
+    unit.fortified = False
+
+
+def begin_unit_turn(game: GameState, unit: Unit, *, skip: bool = False,
+                    rates: HealingRates | None = None) -> int:
+    """Heal eligible resting units, reset movement/bombardment, return HP gained.
+
+    A forced skipped turn grants no healing. Explicitly skipping with all moves
+    preserves resting eligibility; skipping after moving does not.
+    """
+    movement = game.scenario.rules.units[unit.prototype].movement
+    healed = 0
+    if not skip and (unit.movement_remaining >= movement or unit.skipped_with_full_movement):
+        maximum = max_hit_points(game, unit)
+        if unit.hit_points < maximum:
+            healed = min(maximum - unit.hit_points, healing_rate(game, unit, rates))
+            unit.hit_points += healed
+        unit.hit_points = min(unit.hit_points, maximum)
+    unit.skipped_with_full_movement = False
+    unit.movement_remaining = 0.0 if skip else float(movement)
+    unit.defensive_bombards_remaining = 1
+    return healed
+
+
+def begin_player_unit_turn(game: GameState, owner: int, *, skip: bool = False,
+                           rates: HealingRates | None = None) -> int:
+    """Reset one player's units; the turn coordinator decides first-turn skipping."""
+    return sum(begin_unit_turn(game, unit, skip=skip, rates=rates)
+               for unit in game.units if unit.owner == owner)

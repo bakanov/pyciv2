@@ -1,0 +1,66 @@
+"""Standalone unit rules and art replacements, formerly a Lua modifier."""
+from copy import deepcopy
+from pathlib import Path
+
+from .media import Json, read_object
+
+def _load_unit_art() -> dict[str, str]:
+    path = Path(__file__).resolve().parents[1] / 'GameModes/standalone/unit-art.json'
+    result: dict[str, str] = {}
+    for unit, art in read_object(path).items():
+        if not isinstance(art, str):
+            raise ValueError(f'Invalid standalone art directory for {unit}')
+        result[unit] = art
+    return result
+
+
+UNIT_ART = _load_unit_art()
+
+
+def replacement_art(name: str) -> str:
+    try:
+        return UNIT_ART[name]
+    except KeyError as error:
+        raise ValueError(f'No standalone art replacement for unit: {name}') from error
+
+
+def standalone_ruleset(base: dict[str, Json]) -> dict[str, Json]:
+    """Copy a base ruleset, retaining supported units and removing dead upgrades."""
+    result = deepcopy(base)
+    prototypes = result.get('unitPrototypes')
+    if not isinstance(prototypes, list):
+        raise ValueError('Ruleset must define a unitPrototypes array')
+    supported: list[Json] = []
+    for prototype in prototypes:
+        if not isinstance(prototype, dict) or not isinstance(prototype.get('name'), str):
+            raise ValueError('Each unit prototype must have a name')
+        name = prototype['name']
+        assert isinstance(name, str)
+        replacement = UNIT_ART.get(name)
+        if replacement is None:
+            continue
+        art = prototype.get('art')
+        if not isinstance(art, dict):
+            raise ValueError(f'Missing art definition for {name}')
+        main = art.get('mainArt')
+        pedia = art.get('pediaArt')
+        if not isinstance(main, dict) or not isinstance(pedia, dict):
+            raise ValueError(f'Incomplete art definition for {name}')
+        main['defaultName'] = replacement
+        pedia['large'] = 'art/civilopedia/icons/units/unit_large.png'
+        pedia['small'] = 'art/civilopedia/icons/units/unit_small.png'
+        upgrades = prototype.get('upgradesTo', [])
+        if not isinstance(upgrades, list) or any(not isinstance(target, str) for target in upgrades):
+            raise ValueError(f'Invalid upgrade list for {name}')
+        prototype['upgradesTo'] = [
+            target for target in upgrades if isinstance(target, str) and target in UNIT_ART
+        ]
+        supported.append(prototype)
+    result['unitPrototypes'] = supported
+    return result
+
+
+def load_ruleset(project: Path, *, standalone: bool = False) -> dict[str, Json]:
+    """Load the packaged JSON rules without executing a Lua interpreter."""
+    rules = read_object(project / 'GameModes/civ3/ruleset.json')
+    return standalone_ruleset(rules) if standalone else rules

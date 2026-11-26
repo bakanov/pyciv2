@@ -1,0 +1,19 @@
+[gd_scene load_steps=4 format=3 uid="uid://d0qk1h4jvf3i1"]
+
+[ext_resource type="Script" path="res://UIElements/Advisors/AdvisorReport.py" id="1_plxsm"]
+[ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="2_plxsm"]
+
+[ext_resource type="PackedScene" path="res://UIElements/Advisors/advisor_report_panel.tscn" id="panel"]
+
+[node name="MilitaryAdvisor" type="CenterContainer"]
+script = ExtResource("1_plxsm")
+metadata/advisor = "Military"
+
+[node name="MilitaryAdvisorBG" type="TextureRect" parent="."]
+layout_mode = 2
+script = ExtResource("2_plxsm")
+metadata/_custom_type_script = "uid://doqipc4rnaotx"
+textureConfigKey = "advisors.military.background"
+
+[node name="ReportPanel" parent="MilitaryAdvisorBG" instance=ExtResource("panel")]
+unique_name_in_owner = true

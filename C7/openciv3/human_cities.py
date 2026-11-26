@@ -1,0 +1,124 @@
+"""Human city production commands with turn and ownership validation."""
+from dataclasses import dataclass
+from typing import Literal
+
+from .cities import City, Resident
+from .city_lifecycle import CityDestruction, destroy_city
+from .city_economy import city_production, production_turns
+from .corruption import corruption_levels
+from .production_cost import city_building_cost, unit_cost
+from .citizen_orders import CitizenAssignment, assignments, assign_citizen
+from .hydrology import Hydrology
+from .inflows import Inflow, WealthRule
+from .hurry_production import HurryQuote, hurry_quote, hurry_production
+from .production_eligibility import can_build, can_train
+from .trade_network import TradeNetwork
+from .turn_controller import TurnController
+
+
+@dataclass(frozen=True)
+class CityRequest:
+    city: int
+    turn: int
+
+
+@dataclass(frozen=True)
+class ProductionOption:
+    kind: Literal['unit', 'building', 'wealth']
+    index: int
+    name: str
+
+
+@dataclass
+class HumanCities:
+    controller: TurnController
+
+    def city(self, request: CityRequest) -> City:
+        game = self.controller.game
+        turn = self.controller.human_turn
+        city = next((city for city in game.cities if city.id == request.city), None)
+        if (turn is None or turn.defeated or turn.turn != request.turn or game.turn != request.turn
+                or game.players[game.human_player].has_played_current_turn
+                or city is None or city.owner != game.human_player or city.size <= 0):
+            raise ValueError('City management requires an owned city during your current turn')
+        return city
+
+    def open(self, x: int, y: int) -> CityRequest:
+        game = self.controller.game
+        tile = game.world.tile_at(x, y)
+        city = next((city for city in game.cities if tile is not None and (city.x, city.y) == (tile.x, tile.y)), None)
+        if city is None:
+            raise ValueError('No city on this tile')
+        request = CityRequest(city.id, game.turn)
+        self.city(request)
+        return request
+
+    def options(self, request: CityRequest) -> tuple[ProductionOption, ...]:
+        city = self.city(request)
+        game = self.controller.game
+        network = TradeNetwork(game, owner=city.owner)
+        hydro = Hydrology.from_world(game.world)
+        units = tuple(ProductionOption('unit', index, unit.name)
+                      for index, unit in enumerate(game.scenario.rules.units)
+                      if can_train(game, city, index, network=network))
+        buildings = tuple(ProductionOption('building', index, building.name)
+                          for index, building in enumerate(game.scenario.rules.buildings)
+                          if can_build(game, city, index, network=network, hydro=hydro))
+        if game.scenario.rules.global_rules[0].wealth is WealthRule.UNAVAILABLE:
+            return (*units, *buildings)
+        return (*units, *buildings, ProductionOption('wealth', -1, Inflow.WEALTH.value))
+
+    def production_labels(self, request: CityRequest,
+                          options: tuple[ProductionOption, ...]) -> tuple[str, ...]:
+        city = self.city(request)
+        game = self.controller.game
+        rules = game.scenario.rules
+        player = game.players[city.owner]
+        difficulty = game.scenario.difficulties[game.difficulty]
+        useful = city_production(game, city, corruption_levels(game)[city.id]).useful
+        labels: list[str] = []
+        for option in options:
+            name = option.name
+            if option.kind == 'unit':
+                unit = rules.units[option.index]
+                attack = f'{unit.attack} ({unit.bombard_strength})' if unit.bombard_strength else str(unit.attack)
+                name = f'{name} [{attack}/{unit.defense}/{unit.movement}]'
+                cost = unit_cost(unit, player.human, difficulty)
+            elif option.kind == 'building':
+                cost = city_building_cost(game, city, rules.buildings[option.index])
+            else:
+                labels.append(f'{name} · converts production to gold' if rules.global_rules[0].wealth is WealthRule.COMMERCE else name)
+                continue
+            turns = production_turns(cost, city.shields_stored, useful)
+            estimate = 'stalled' if turns is None else f'{turns} turn' if turns == 1 else f'{turns} turns'
+            labels.append(f'{name} · {cost} shields · {estimate}')
+        return tuple(labels)
+
+    def choose(self, request: CityRequest, option: ProductionOption) -> None:
+        city = self.city(request)
+        # Recompute eligibility: resources, advances, and competing wonders can
+        # change while a dialog is open. Invalid choices never alter production.
+        if option not in self.options(request):
+            raise ValueError('This item can no longer be produced in this city')
+        if option.kind == 'unit':
+            city.select_unit(option.index)
+        elif option.kind == 'building':
+            city.select_building(option.index)
+        else:
+            city.select_inflow(Inflow.WEALTH)
+
+    def abandon(self, request: CityRequest) -> CityDestruction:
+        city = self.city(request)
+        return destroy_city(self.controller.game, city)
+
+    def hurry_cost(self, request: CityRequest) -> HurryQuote:
+        return hurry_quote(self.controller.game, self.city(request))
+
+    def hurry(self, request: CityRequest, quote: HurryQuote) -> None:
+        hurry_production(self.controller.game, self.city(request), quote)
+
+    def citizen_choices(self, request: CityRequest, resident: Resident) -> tuple[CitizenAssignment, ...]:
+        return assignments(self.controller.game, self.city(request), resident)
+
+    def assign_resident(self, request: CityRequest, resident: Resident, choice: CitizenAssignment) -> None:
+        assign_citizen(self.controller.game, self.city(request), resident, choice)

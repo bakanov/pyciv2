@@ -1,0 +1,295 @@
+[gd_scene load_steps=13 format=3 uid="uid://gnt0y3og7nk6"]
+
+[ext_resource type="Script" path="res://UIElements/MainMenu/MainMenu.py" id="1_akneh"]
+[ext_resource type="Texture2D" uid="uid://s55xvcaini8h" path="res://title-screen.png" id="2_erxyj"]
+[ext_resource type="FontFile" uid="uid://b1xkj8g82jbx5" path="res://Fonts/NotoSans-BoldItalic.ttf" id="3_x68dx"]
+[ext_resource type="Texture2D" uid="uid://ovwv08a53d7k" path="res://title.png" id="4_brea7"]
+[ext_resource type="PackedScene" uid="uid://bvncm1bgcii5e" path="res://UIElements/civ3_file_dialog.tscn" id="5_rw2g7"]
+[ext_resource type="Script" path="res://UIElements/MainMenu/Civ3MenuButton.py" id="6_civ3btn"]
+[ext_resource type="PackedScene" uid="uid://dovuaki161yfi" path="res://UIElements/preferences.tscn" id="6_prefs"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_vbij8"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_e20w6"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gmerc"]
+
+[sub_resource type="Theme" id="Theme_brea7"]
+default_font_size = 12
+
+[sub_resource type="LabelSettings" id="LabelSettings_brea7"]
+font_size = 10
+font_color = Color(0, 0, 0, 1)
+shadow_color = Color(1, 1, 1, 0.533333)
+
+[node name="MainMenu" type="Node"]
+script = ExtResource("1_akneh")
+
+[node name="Control" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+size_flags_vertical = 3
+
+[node name="Background" type="TextureRect" parent="Control"]
+layout_mode = 1
+anchors_preset = 13
+anchor_left = 0.5
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -419.669
+offset_right = 419.669
+grow_horizontal = 2
+grow_vertical = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+texture = ExtResource("2_erxyj")
+expand_mode = 3
+stretch_mode = 4
+
+[node name="RichTextLabel" type="RichTextLabel" parent="Control/Background"]
+layout_mode = 0
+offset_left = 24.0
+offset_top = 98.0
+offset_right = 400.0
+offset_bottom = 158.0
+theme_override_colors/default_color = Color(1, 0.25098, 0, 1)
+theme_override_fonts/normal_font = ExtResource("3_x68dx")
+theme_override_font_sizes/normal_font_size = 18
+text = "v0.3 Dutch 2"
+horizontal_alignment = 2
+deselect_on_focus_loss_enabled = false
+drag_and_drop_selection_enabled = false
+
+[node name="Title" type="Sprite2D" parent="Control/Background"]
+position = Vector2(249.669, 72)
+scale = Vector2(0.757862, 0.757862)
+texture = ExtResource("4_brea7")
+
+[node name="TextureRect" type="ColorRect" parent="Control/Background"]
+visible = false
+clip_children = 2
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.2
+anchor_top = 0.25
+anchor_right = 0.4
+anchor_bottom = 0.6
+color = Color(0, 0, 0, 0.4)
+
+[node name="PanelContainer" type="PanelContainer" parent="Control/Background"]
+layout_mode = 2
+offset_left = 177.868
+offset_top = 172.0
+offset_right = 177.868
+offset_bottom = 172.0
+
+[node name="MarginContainer" type="MarginContainer" parent="Control/Background/PanelContainer"]
+layout_mode = 2
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 10
+
+[node name="NoCiv3Options" type="VBoxContainer" parent="Control/Background/PanelContainer/MarginContainer"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 15
+
+[node name="NoCiv3Prompt" type="Label" parent="Control/Background/PanelContainer/MarginContainer/NoCiv3Options"]
+custom_minimum_size = Vector2(200, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0, 0, 0, 1)
+theme_override_font_sizes/font_size = 12
+text = "Choose your Civilization III installation directory to play with its game files."
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="SetCiv3Home" type="Button" parent="Control/Background/PanelContainer/MarginContainer/NoCiv3Options"]
+custom_minimum_size = Vector2(320, 60)
+layout_mode = 2
+theme_override_constants/h_separation = 50
+theme_override_font_sizes/font_size = 24
+theme_override_styles/hover = SubResource("StyleBoxFlat_vbij8")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_e20w6")
+theme_override_styles/normal = SubResource("StyleBoxFlat_gmerc")
+text = "Locate Civilization III files"
+
+[node name="UseStandaloneMode" type="Button" parent="Control/Background/PanelContainer/MarginContainer/NoCiv3Options"]
+custom_minimum_size = Vector2(320, 60)
+layout_mode = 2
+theme_override_constants/h_separation = 50
+theme_override_font_sizes/font_size = 24
+theme_override_styles/hover = SubResource("StyleBoxFlat_vbij8")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_e20w6")
+theme_override_styles/normal = SubResource("StyleBoxFlat_gmerc")
+text = "Play in standalone mode"
+
+[node name="Label" type="Label" parent="Control/Background/PanelContainer/MarginContainer/NoCiv3Options/UseStandaloneMode"]
+layout_mode = 0
+offset_top = 42.0
+offset_right = 314.0
+offset_bottom = 62.0
+theme_override_font_sizes/font_size = 11
+text = "Notice: standalone mode makes use of AI placeholder art"
+horizontal_alignment = 1
+
+[node name="MainMenuContainer" type="VBoxContainer" parent="Control/Background/PanelContainer/MarginContainer"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 15
+
+[node name="NewGame" type="BaseButton" parent="Control/Background/PanelContainer/MarginContainer/MainMenuContainer"]
+layout_mode = 2
+script = ExtResource("6_civ3btn")
+Text = "New Game"
+
+[node name="QuickStart" type="BaseButton" parent="Control/Background/PanelContainer/MarginContainer/MainMenuContainer"]
+layout_mode = 2
+script = ExtResource("6_civ3btn")
+Text = "Quick Start"
+
+[node name="Tutorial" type="BaseButton" parent="Control/Background/PanelContainer/MarginContainer/MainMenuContainer"]
+visible = false
+layout_mode = 2
+script = ExtResource("6_civ3btn")
+Text = "Tutorial"
+
+[node name="LoadGame" type="BaseButton" parent="Control/Background/PanelContainer/MarginContainer/MainMenuContainer"]
+layout_mode = 2
+script = ExtResource("6_civ3btn")
+Text = "Load Game"
+
+[node name="LoadScenario" type="BaseButton" parent="Control/Background/PanelContainer/MarginContainer/MainMenuContainer"]
+layout_mode = 2
+script = ExtResource("6_civ3btn")
+Text = "Load Scenario"
+
+[node name="HallOfFame" type="BaseButton" parent="Control/Background/PanelContainer/MarginContainer/MainMenuContainer"]
+visible = false
+layout_mode = 2
+script = ExtResource("6_civ3btn")
+Text = "Hall of Fame"
+
+[node name="ToggleGraphics" type="BaseButton" parent="Control/Background/PanelContainer/MarginContainer/MainMenuContainer"]
+layout_mode = 2
+script = ExtResource("6_civ3btn")
+Text = "Use OpenCiv3 Graphics"
+
+[node name="Preferences" type="BaseButton" parent="Control/Background/PanelContainer/MarginContainer/MainMenuContainer"]
+layout_mode = 2
+script = ExtResource("6_civ3btn")
+Text = "Preferences"
+
+[node name="Credits" type="BaseButton" parent="Control/Background/PanelContainer/MarginContainer/MainMenuContainer"]
+layout_mode = 2
+script = ExtResource("6_civ3btn")
+Text = "Credits"
+
+[node name="Exit" type="BaseButton" parent="Control/Background/PanelContainer/MarginContainer/MainMenuContainer"]
+layout_mode = 2
+script = ExtResource("6_civ3btn")
+Text = "Exit"
+
+[node name="MarginContainer" type="MarginContainer" parent="Control/Background"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -320.0
+offset_bottom = 302.0
+grow_horizontal = 0
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 20
+
+[node name="PanelContainer2" type="PanelContainer" parent="Control/Background/MarginContainer"]
+layout_mode = 2
+
+[node name="MarginContainer" type="MarginContainer" parent="Control/Background/MarginContainer/PanelContainer2"]
+layout_mode = 2
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 10
+
+[node name="RightSidebar" type="VBoxContainer" parent="Control/Background/MarginContainer/PanelContainer2/MarginContainer"]
+layout_mode = 2
+theme = SubResource("Theme_brea7")
+
+[node name="GameIntro" type="RichTextLabel" parent="Control/Background/MarginContainer/PanelContainer2/MarginContainer/RightSidebar"]
+layout_mode = 2
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 1)
+bbcode_enabled = true
+text = "[b]OpenCiv3[/b] is an open-source, moddable reimagining of [i]Civilization III[/i] for Linux. The fan community builds it with Godot and Python.
+
+The project expands modding options, fixes longstanding issues, and updates the graphics.
+
+"
+fit_content = true
+
+[node name="WebsiteLink" type="LinkButton" parent="Control/Background/MarginContainer/PanelContainer2/MarginContainer/RightSidebar"]
+layout_direction = 3
+layout_mode = 2
+theme_override_colors/font_color = Color(0.627451, 0, 0, 1)
+text = "Learn more at OpenCiv3.org"
+underline = 1
+uri = "https://openciv3.org"
+
+[node name="RichTextLabel2" type="Label" parent="Control/Background"]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -48.0
+grow_horizontal = 2
+grow_vertical = 0
+text = "OpenCiv3 0.3 \"Dutch 2\" © OpenCiv3 contributors
+OpenCiv3 is not affiliated with civfanatics.com, Firaxis Games, BreakAway Games,
+Hasbro Interactive, Infogrames Interactive, Atari Interactive, or Take-Two Interactive Software.
+All trademarks are property of their respective owners."
+label_settings = SubResource("LabelSettings_brea7")
+horizontal_alignment = 1
+vertical_alignment = 2
+autowrap_mode = 3
+
+[node name="SetCiv3HomeDialog" type="FileDialog" parent="."]
+mode = 3
+title = "Open a Directory"
+initial_position = 1
+size = Vector2i(357, 450)
+ok_button_text = "Select Current Folder"
+file_mode = 2
+access = 2
+
+[node name="LoadDialog" parent="." instance=ExtResource("5_rw2g7")]
+visible = false
+
+[node name="LoadError" type="AcceptDialog" parent="."]
+title = "Unable to Load Game"
+size = Vector2i(600, 200)
+dialog_autowrap = true
+
+[node name="LoadScenarioDialog" parent="." instance=ExtResource("5_rw2g7")]
+visible = false
+
+[node name="Preferences" parent="." instance=ExtResource("6_prefs")]
+visible = false
+
+[connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/NoCiv3Options/SetCiv3Home" to="." method="locate_media"]
+[connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/NoCiv3Options/UseStandaloneMode" to="." method="use_standalone"]
+[connection signal="dir_selected" from="SetCiv3HomeDialog" to="." method="select_directory"]
+[connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/MainMenuContainer/NewGame" to="." method="new_game"]
+[connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/MainMenuContainer/QuickStart" to="." method="quick_start"]
+[connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/MainMenuContainer/Tutorial" to="." method="quick_start"]
+[connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/MainMenuContainer/LoadGame" to="." method="open_saves"]
+[connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/MainMenuContainer/LoadScenario" to="." method="open_scenarios"]
+[connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/MainMenuContainer/HallOfFame" to="." method="click"]
+[connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/MainMenuContainer/ToggleGraphics" to="." method="toggle_media"]
+[connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/MainMenuContainer/Preferences" to="." method="preferences"]
+[connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/MainMenuContainer/Credits" to="." method="credits"]
+[connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/MainMenuContainer/Exit" to="." method="quit_game"]

@@ -1,0 +1,66 @@
+# Local tools, downloaded runtimes, and virtual environments
+.tools/
+.venv/
+venv/
+C7/addons/py4godot/
+
+# Python caches and test output
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Godot caches and local exports
+.godot/
+.import/
+C7/.godot/
+C7/Exports/
+Exports/
+build/
+export.cfg
+*.tmp
+
+# Local configuration and saves
+C7.ini
+C7/Saves/
+Saves/
+*.c7py
+*.log
+log.txt
+
+# Commercial Civilization III content: keep it outside the repository
+*.amb
+*.bic
+*.biq
+*.bix
+*.flc
+*.pcx
+*.sav
+
+# Other generated or platform-specific files
+.DS_Store
+*.swp
+*.*~
+.vscode/
+.idea/
+.vs/
+[Dd]ebug/
+[Rr]elease/
+[Rr]eleases/
+[Bb]in/
+[Oo]bj/
+mono_crash.*.json
+mono_crash.*.blob
+
+# Generated at build time
+/C7/Text/asset_credits.md
+
+# The Linux export preset contains no credentials and is required for CI.
+!C7/export_presets.cfg
+
+# Local agent/contributor notes
+/doc/agent/
+/doc/design/
+/AGENTS.md

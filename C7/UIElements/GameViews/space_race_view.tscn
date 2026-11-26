@@ -1,0 +1,19 @@
+[gd_scene load_steps=2 format=3 uid="uid://bwe87nwkg01n1"]
+
+[ext_resource type="PackedScene" path="res://UIElements/GameViews/report_view.tscn" id="base"]
+
+[node name="SpaceRaceView" instance=ExtResource("base")]
+
+[node name="Background" parent="." index="0"]
+textureConfigKey = "screens.space_race.background"
+
+
+[node name="Launch" type="Button" parent="Background" index="3"]
+offset_left = 425.0
+offset_top = 683.0
+offset_right = 599.0
+offset_bottom = 723.0
+disabled = true
+text = "Launch Spaceship"
+
+[connection signal="pressed" from="Background/Launch" to="." method="request_spaceship_launch"]

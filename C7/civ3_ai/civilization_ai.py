@@ -1,0 +1,305 @@
+"""Top-level nonhuman policy and persistent unit-plan dispatcher.
+
+The decision order is strategy, research, optional trade, unit plans, and finally
+budget adjustment. Every action goes through the ordinary rules engine. Plans
+are serializable and advance in bounded steps; invalid plans are discarded and
+combat or blockage returns control to the dispatcher. A human trade proposal
+freezes the session as an event rather than blocking on frontend input.
+"""
+from dataclasses import dataclass, field
+from enum import Enum
+from random import Random
+
+from openciv3.air_missions import AirBase, can_rebase, rebase_aircraft, rebase_destination
+from openciv3.bombardment import BombardKind, BombardResult, bombard_target, can_bombard, fire_bombardment
+from .combat_ai import CombatPlan, advance_combat_plan, plan_camp_attack, plan_combat
+from .defender_ai import DefensePlan, advance_defense_plan, defend_in_place, plan_city_defense
+from .explorer_ai import ExplorationPlan, advance_exploration_plan, plan_exploration
+from .economic_ai import adjust_sliders
+from openciv3.game_state import GameState
+from strategy.grid import distance
+from openciv3.pathfinding import EPSILON
+from openciv3.research import pick_ai_research
+from .settler_ai import SettlerStatus, advance_settler, play_escort, recruit_escort
+from .strategic_ai import StrategyUpdate, reevaluate_priorities
+from openciv3.trading import TradeDeal, execute_deal, propose_resource_trade, propose_technology_trade
+from openciv3.turn_phases import end_player_movement
+from openciv3.unit_missions import plan_settler
+from openciv3.unit_movement import MoveResult
+from openciv3.unit_entry import can_defend_on_land
+from openciv3.scenario_model import REGICIDE_MODES
+from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder
+from openciv3.unit_turns import skip_unit_turn
+from openciv3.units import Unit
+from .worker_ai import WorkerPlan, advance_worker_plan, plan_worker
+from openciv3.worker_rules import is_worker_prototype
+from openciv3.world import Tile
+
+
+class MissionTask(Enum):
+    SETTLER = 'settler'
+    ESCORT = 'escort'
+
+
+UnitPlan = CombatPlan | DefensePlan | ExplorationPlan | WorkerPlan | MissionTask
+
+
+@dataclass(frozen=True)
+class AIUnitTurn:
+    unit: int
+    moves: tuple[MoveResult, ...]
+    bombing: BombardResult | None = None
+    rebase: AirBase | None = None
+
+
+@dataclass(frozen=True)
+class AITradePause:
+    offer: TradeDeal
+
+
+@dataclass
+class _TradeSession:
+    game: GameState
+    owner: int
+    turn: int
+    rng: Random
+    next_recipient: int = 0
+    pending: AITradePause | None = None
+    automated_human: bool = False
+
+
+def _play_aircraft(game: GameState, unit: Unit, rng: Random) -> AIUnitTurn:
+    prototype = game.scenario.rules.units[unit.prototype]
+    origin = game.world.tile_at(unit.x, unit.y)
+    assert origin is not None
+    if prototype.orders & UnitOrder.BOMBING and can_bombard(game, unit):
+        opponents = {player.civilization for player in game.players
+                     if game.diplomacy.at_war(unit.owner, player.civilization)}
+        points = {(city.x, city.y) for city in game.cities if city.owner in opponents}
+        points.update((enemy.x, enemy.y) for enemy in game.units
+                      if enemy.owner in opponents and enemy.transported_by is None)
+        visible = game.visibility[unit.owner].visible
+        targets = [tile for point in points & visible if (tile := game.world.tile_at(*point)) is not None]
+        candidates = []
+        for tile in targets:
+            target = bombard_target(game, unit, tile, require_war=True)
+            if target is not None:
+                priority = target.kind != BombardKind.UNIT, distance(game.world, origin, tile), tile.y, tile.x
+                candidates.append((priority, tile))
+        if candidates:
+            _, tile = min(candidates, key=lambda candidate: candidate[0])
+            result = fire_bombardment(game, unit, tile, rng, require_war=True)
+            return AIUnitTurn(unit.id, (), bombing=result)
+        if targets and can_rebase(game, unit):
+            base = _forward_airbase(game, unit, origin, targets)
+            if base is not None:
+                return AIUnitTurn(unit.id, (), rebase=rebase_aircraft(game, unit, base))
+    skip_unit_turn(game, unit)
+    return AIUnitTurn(unit.id, ())
+
+
+def _forward_airbase(game: GameState, unit: Unit, origin: Tile, targets: list[Tile]) -> Tile | None:
+    radius = game.scenario.rules.units[unit.prototype].bombardment_range
+
+    def score(base: Tile) -> tuple[int, int]:
+        distances = [distance(game.world, base, target) for target in targets]
+        return sum(0 < gap <= radius for gap in distances), -min(distances)
+
+    current = score(origin)
+    bases = [tile for city in game.cities if city.owner == unit.owner
+             and (tile := game.world.tile_at(city.x, city.y)) is not None
+             and rebase_destination(game, unit, tile) is not None]
+    best = max(bases, key=lambda base: (score(base), -distance(game.world, origin, base), -base.y, -base.x),
+               default=None)
+    return best if best is not None and score(best) > current else None
+
+
+@dataclass
+class CivilizationAI:
+    plans: dict[int, UnitPlan] = field(default_factory=dict)
+    strategy_updates: dict[int, StrategyUpdate] = field(default_factory=dict)
+    _trade_session: _TradeSession | None = field(default=None, init=False, repr=False)
+
+    @property
+    def pending_trade(self) -> AITradePause | None:
+        return self._trade_session.pending if self._trade_session is not None else None
+
+    def play_turn(self, game: GameState, owner: int, *, rng: Random,
+                  automated_human: bool = False) -> tuple[AIUnitTurn, ...] | AITradePause:
+        """Run a turn, returning a human offer when diplomacy needs a response."""
+        if self._trade_session is not None:
+            raise ValueError('Respond to the pending trade before starting another AI turn')
+        player = game.players[owner]
+        if ((player.human and not automated_human) or player.barbarian or not player.included
+                or player.defeated or player.has_played_current_turn):
+            raise ValueError('AI turn requires an active civilization with an unfinished phase')
+        update = reevaluate_priorities(game, player, rng=rng, automated_human=automated_human)
+        if update is not None:
+            self.strategy_updates[owner] = update
+        pick_ai_research(game, player, automated_human=automated_human)
+        if rng.randrange(100) < 25:
+            self._trade_session = _TradeSession(game, owner, game.turn, rng, automated_human=automated_human)
+            return self._continue_trading()
+        return self._finish_turn(game, owner, rng, automated_human=automated_human)
+
+    def _finish_turn(self, game: GameState, owner: int, rng: Random,
+                     *, automated_human: bool = False) -> tuple[AIUnitTurn, ...]:
+        reports = self.play_movement(game, owner, rng=rng, automated_human=automated_human)
+        adjust_sliders(game, game.players[owner], automated_human=automated_human)
+        return reports
+
+    def _continue_trading(self) -> tuple[AIUnitTurn, ...] | AITradePause:
+        session = self._trade_session
+        assert session is not None
+        while session.next_recipient < len(session.game.players):
+            other = session.next_recipient
+            session.next_recipient += 1
+            offer = propose_technology_trade(session.game, session.owner, other)
+            if offer is None:
+                offer = propose_resource_trade(session.game, session.owner, other)
+            if offer is None:
+                continue
+            if session.game.players[other].human and other != session.owner:
+                session.pending = AITradePause(offer)
+                return session.pending
+            execute_deal(session.game, offer)
+        self._trade_session = None
+        return self._finish_turn(session.game, session.owner, session.rng,
+                                 automated_human=session.automated_human)
+
+    def respond_to_trade(self, game: GameState, *, accept: bool) -> tuple[AIUnitTurn, ...] | AITradePause:
+        session = self._trade_session
+        if session is None or session.pending is None:
+            raise ValueError('No human trade offer is pending')
+        if session.game is not game or session.turn != game.turn or game.players[session.owner].has_played_current_turn:
+            raise ValueError('Trade response belongs to a different game or turn')
+        if accept:
+            execute_deal(game, session.pending.offer)
+        session.pending = None
+        return self._continue_trading()
+
+    def _clear(self, game: GameState, unit: Unit) -> None:
+        self.plans.pop(unit.id, None)
+        unit.defender_destination = None
+        game.visibility[unit.owner].exploration_targets.pop(unit.id, None)
+
+    def choose_plan(self, game: GameState, unit: Unit) -> UnitPlan:
+        kind = game.scenario.rules.units[unit.prototype]
+        if game.scenario.options.victory_flags & REGICIDE_MODES and kind.abilities & UnitAbility.KING:
+            return plan_city_defense(game, unit, 2**31 - 1) or defend_in_place(unit)
+        if kind.orders & UnitOrder.BUILD_CITY:
+            if unit.settler_mission is None:
+                plan_settler(game, unit)
+            return MissionTask.SETTLER
+        if is_worker_prototype(kind):
+            return plan_worker(game, unit) or defend_in_place(unit)
+        if any((city.x, city.y) == (unit.x, unit.y) for city in game.cities) and can_defend_on_land(game, unit) and not any(
+                other is not unit and other.owner == unit.owner and (other.x, other.y) == (unit.x, unit.y) and can_defend_on_land(game, other) for other in game.units):
+            return defend_in_place(unit)
+        camp_attack = plan_camp_attack(game, unit)
+        if camp_attack is not None:
+            return camp_attack
+        if kind.name == 'Catapult':
+            return defend_in_place(unit)
+        if unit.escorting is not None or recruit_escort(game, unit) is not None:
+            return MissionTask.ESCORT
+        war = any(player.included and not player.barbarian and not player.defeated
+                  and game.diplomacy.at_war(unit.owner, player.civilization) for player in game.players)
+        if war:
+            defense = plan_city_defense(game, unit, 3 if kind.attack >= kind.defense else 2**31 - 1)
+            if defense is not None:
+                return defense
+            combat = plan_combat(game, unit)
+            if combat is not None:
+                return combat
+        else:
+            land = kind.domain == UnitDomain.LAND
+            explorers = sum(isinstance(self.plans.get(other.id), ExplorationPlan)
+                and (game.scenario.rules.units[other.prototype].domain == UnitDomain.LAND) == land
+                for other in game.units if other.owner == unit.owner)
+            if explorers < (10 if land else 4):
+                exploration = plan_exploration(game, unit)
+                if exploration is not None:
+                    return exploration
+        return plan_city_defense(game, unit, 2**31 - 1) or defend_in_place(unit)
+
+    def _step(self, game: GameState, unit: Unit, plan: UnitPlan, rng: Random) -> tuple[UnitPlan | None, tuple[MoveResult, ...]]:
+        if isinstance(plan, CombatPlan):
+            combat = advance_combat_plan(game, unit, plan, rng=rng)
+            return combat.plan, () if combat.movement is None else (combat.movement,)
+        if isinstance(plan, DefensePlan):
+            defense = advance_defense_plan(game, unit, plan, rng=rng)
+            return defense.plan, () if defense.movement is None else (defense.movement,)
+        if isinstance(plan, ExplorationPlan):
+            exploration = advance_exploration_plan(game, unit, plan, rng=rng)
+            return exploration.plan, () if exploration.movement is None else (exploration.movement,)
+        if isinstance(plan, WorkerPlan):
+            worker = advance_worker_plan(game, unit, plan, rng=rng)
+            return worker.plan, () if worker.movement is None else (worker.movement,)
+        if plan == MissionTask.SETTLER:
+            settler = advance_settler(game, unit, rng=rng)
+            done = settler.status in (SettlerStatus.REPLAN, SettlerStatus.FOUNDED, SettlerStatus.REMOVED)
+            return None if done else plan, () if settler.movement is None else (settler.movement,)
+        moves = play_escort(game, unit, rng=rng)
+        return plan if unit.escorting is not None else None, moves
+
+    def play_movement(self, game: GameState, owner: int, *, rng: Random,
+                      automated_human: bool = False) -> tuple[AIUnitTurn, ...]:
+        if self._trade_session is not None:
+            raise ValueError('Respond to the pending trade before movement')
+        player = game.players[owner]
+        if (player.human and not automated_human) or player.barbarian or not player.included or player.defeated:
+            raise ValueError('Civilization movement requires an active nonhuman civilization')
+        if player.has_played_current_turn:
+            raise ValueError('Civilization movement phase already ended')
+        live = {unit.id for unit in game.units if unit.transported_by is None}
+        self.plans = {index: plan for index, plan in self.plans.items() if index in live}
+        units = [unit for unit in game.units if unit.owner == owner and (
+            unit.transported_by is None or game.scenario.rules.units[unit.prototype].domain == UnitDomain.AIR)]
+        # Establish settler missions before escort selection; actually apply the
+        # intended ordering that the legacy unassigned OrderBy call did not apply.
+        for unit in units:
+            if (unit.transported_by is None and unit.settler_mission is None
+                    and game.scenario.rules.units[unit.prototype].orders & UnitOrder.BUILD_CITY):
+                plan_settler(game, unit)
+        waiting = {(unit.x, unit.y) for unit in units if unit.settler_mission is not None
+                   and unit.settler_mission.goal == 'build_city' and unit.settler_mission.escort is None}
+        for unit in units:
+            if unit.transported_by is None and (unit.x, unit.y) in waiting:
+                unit.fortified = False
+                self._clear(game, unit)
+        def order(unit: Unit) -> int:
+            kind = game.scenario.rules.units[unit.prototype]
+            return 1 if kind.orders & UnitOrder.BUILD_CITY else 2 if is_worker_prototype(kind) else 0
+        reports: list[AIUnitTurn] = []
+        for unit in sorted(units, key=order):
+            if not any(other is unit for other in game.units):
+                continue
+            if game.scenario.rules.units[unit.prototype].domain == UnitDomain.AIR:
+                self._clear(game, unit)
+                if unit.movement_remaining > EPSILON:
+                    reports.append(_play_aircraft(game, unit, rng))
+                continue
+            if unit.fortified or unit.transported_by is not None:
+                continue
+            moves: list[MoveResult] = []
+            for _ in range(2):
+                plan = self.plans.get(unit.id) or self.choose_plan(game, unit)
+                self.plans[unit.id] = plan
+                while unit.movement_remaining > EPSILON and not unit.fortified and unit.transported_by is None:
+                    before = (unit.x, unit.y, unit.movement_remaining, unit.worker_job, unit.fortified)
+                    remaining, step_moves = self._step(game, unit, plan, rng)
+                    moves.extend(step_moves)
+                    if remaining is None or unit.transported_by is not None:
+                        self._clear(game, unit)
+                        break
+                    plan = remaining
+                    self.plans[unit.id] = plan
+                    if before == (unit.x, unit.y, unit.movement_remaining, unit.worker_job, unit.fortified):
+                        self._clear(game, unit)
+                        break
+                if not any(other is unit for other in game.units) or unit.fortified or unit.id in self.plans:
+                    break
+            reports.append(AIUnitTurn(unit.id, tuple(moves)))
+        end_player_movement(game, owner, rng=rng)
+        return tuple(reports)

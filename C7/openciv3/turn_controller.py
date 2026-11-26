@@ -1,0 +1,140 @@
+"""Resumable player/round sequencing for a future Godot gameplay controller.
+
+Each advance processes at most one AI player or one economic round, allowing
+UI callers to render updates between phases and show victory declarations.
+"""
+from dataclasses import dataclass, field, replace
+from random import Random
+
+from civ3_ai.barbarian_ai import BarbarianTurn, play_barbarian_turn
+from civ3_ai.civilization_ai import AITradePause, AIUnitTurn, CivilizationAI
+from .diplomacy_actions import WarDeclaration
+from .game_state import GameState
+from .deal_lifecycle import expire_deals
+from .turn_phases import MovementEnd, PlayerRound, advance_economic_round, end_player_movement
+from .victory import VictoryResult, check_victory, launch_spaceship
+
+
+@dataclass(frozen=True)
+class HumanTurn:
+    owner: int
+    turn: int
+    defeated: bool
+
+
+@dataclass(frozen=True)
+class CivilizationMoved:
+    owner: int
+    units: tuple[AIUnitTurn, ...]
+    declaration: WarDeclaration | None = None
+
+
+@dataclass(frozen=True)
+class BarbariansMoved:
+    units: tuple[BarbarianTurn, ...]
+
+
+@dataclass(frozen=True)
+class RoundAdvanced:
+    turn: int
+    year: int
+    players: tuple[PlayerRound, ...]
+    victory: VictoryResult | None = None
+
+
+TurnEvent = HumanTurn | CivilizationMoved | BarbariansMoved | RoundAdvanced | AITradePause
+
+
+@dataclass
+class TurnController:
+    game: GameState
+    rng: Random
+    ai: CivilizationAI = field(default_factory=CivilizationAI)
+    _human_turn: HumanTurn | None = field(default=None, init=False)
+    _pending_declaration: WarDeclaration | None = field(default=None, init=False, repr=False)
+
+    @property
+    def human_turn(self) -> HumanTurn | None:
+        turn = self._human_turn
+        if turn is not None and self.game.players[turn.owner].defeated != turn.defeated:
+            turn = replace(turn, defeated=self.game.players[turn.owner].defeated)
+            self._human_turn = turn
+        return turn
+
+    def advance(self) -> TurnEvent:
+        game = self.game
+        human = game.players[game.human_player]
+        if not human.human or not human.included:
+            raise ValueError('Turn controller requires an included human player')
+        pending = self.ai.pending_trade
+        if pending is not None:
+            return pending
+        waiting = self.human_turn
+        if waiting is not None:
+            if waiting.turn != game.turn or human.has_played_current_turn:
+                raise ValueError('Human turn changed outside the controller')
+            return waiting
+        # Match legacy order: human, civilizations in list order, barbarians.
+        ordered = sorted(game.players_in_order(), key=lambda player: (player.barbarian, not player.human))
+        for player in ordered:
+            if not player.included or player.has_played_current_turn:
+                continue
+            if player.defeated and player.civilization != game.human_player:
+                continue
+            if game.turn == 0 and (player.barbarian or player.skip_first_turn):
+                continue
+            if not player.barbarian:
+                expire_deals(game, player.civilization)
+            if player.civilization == game.human_player:
+                self._human_turn = HumanTurn(player.civilization, game.turn, player.defeated)
+                return self._human_turn
+            if player.barbarian:
+                return BarbariansMoved(play_barbarian_turn(game, rng=self.rng))
+            previous = self.ai.strategy_updates.get(player.civilization)
+            result = self.ai.play_turn(game, player.civilization, rng=self.rng)
+            update = self.ai.strategy_updates.get(player.civilization)
+            declaration = update.declaration if update is not None and update is not previous else None
+            if isinstance(result, AITradePause):
+                self._pending_declaration = declaration
+                return result
+            return CivilizationMoved(player.civilization, result, declaration)
+        reports = advance_economic_round(game, rng=self.rng)
+        return RoundAdvanced(game.turn, game.year, reports, check_victory(game))
+
+    def launch_human_spaceship(self, *, turn: int) -> VictoryResult:
+        waiting = self.human_turn
+        if waiting is None or waiting.turn != turn or self.game.turn != turn:
+            raise ValueError('A spaceship can only launch during your turn')
+        return launch_spaceship(self.game, waiting.owner)
+
+    def end_human_turn(self, *, turn: int) -> MovementEnd:
+        """Require the presented turn token so duplicate UI commands cannot skip turns."""
+        waiting = self._human_turn
+        if waiting is None or turn != waiting.turn or turn != self.game.turn:
+            raise ValueError('No matching human turn is waiting to end')
+        completed = end_player_movement(self.game, waiting.owner, rng=self.rng)
+        self._human_turn = None
+        return completed
+
+    def autoplay_human_turn(self, *, turn: int) -> tuple[AIUnitTurn, ...]:
+        """Let the decision engine finish the active human phase explicitly."""
+        waiting = self._human_turn
+        if waiting is None or waiting.defeated or turn != waiting.turn or turn != self.game.turn:
+            raise ValueError('No matching human turn is waiting for automation')
+        result = self.ai.play_turn(self.game, waiting.owner, rng=self.rng, automated_human=True)
+        if isinstance(result, AITradePause):
+            raise RuntimeError('Automated human produced an unexpected trade pause')
+        self._human_turn = None
+        return result
+
+    def respond_to_trade(self, *, accept: bool) -> CivilizationMoved | AITradePause:
+        pending = self.ai.pending_trade
+        if pending is None:
+            raise ValueError('No human trade offer is pending')
+        owner = pending.offer.proposer
+        result = self.ai.respond_to_trade(self.game, accept=accept)
+        if isinstance(result, AITradePause):
+            return result
+        declaration = self._pending_declaration
+        self._pending_declaration = None
+        return CivilizationMoved(owner, result, declaration)

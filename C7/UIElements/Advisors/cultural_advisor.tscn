@@ -1,0 +1,19 @@
+[gd_scene load_steps=4 format=3 uid="uid://cla8cx1cxecu2"]
+
+[ext_resource type="Script" path="res://UIElements/Advisors/AdvisorReport.py" id="1_c1awi"]
+[ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="1_mght3"]
+
+[ext_resource type="PackedScene" path="res://UIElements/Advisors/advisor_report_panel.tscn" id="panel"]
+
+[node name="CulturalAdvisor" type="CenterContainer"]
+script = ExtResource("1_c1awi")
+metadata/advisor = "Culture"
+
+[node name="CulturalAdvisorBG" type="TextureRect" parent="."]
+layout_mode = 2
+script = ExtResource("1_mght3")
+metadata/_custom_type_script = "uid://doqipc4rnaotx"
+textureConfigKey = "advisors.culture.background"
+
+[node name="ReportPanel" parent="CulturalAdvisorBG" instance=ExtResource("panel")]
+unique_name_in_owner = true

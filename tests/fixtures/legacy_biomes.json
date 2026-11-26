@@ -1,0 +1,128 @@
+[
+  {
+    "seed": 0,
+    "temperature": "Cool",
+    "climate": "Arid",
+    "sha": "2ccc4d3965b8bc4feaecbbd6cb275f00b8a75d1d28d6c891b5dd41ada70fefa4",
+    "regions_sha": "0c2f2d5727c9a4d416d24576962a226f4a27ada62b705d0d9258853ca0350ca9"
+  },
+  {
+    "seed": 0,
+    "temperature": "Cool",
+    "climate": "Normal",
+    "sha": "e6ae98dcc2723a80c46cbb3a2999ed86da1697d0e9b1f1485c793492612452dd",
+    "regions_sha": "0c2f2d5727c9a4d416d24576962a226f4a27ada62b705d0d9258853ca0350ca9"
+  },
+  {
+    "seed": 0,
+    "temperature": "Cool",
+    "climate": "Wet",
+    "sha": "e6ae98dcc2723a80c46cbb3a2999ed86da1697d0e9b1f1485c793492612452dd",
+    "regions_sha": "0c2f2d5727c9a4d416d24576962a226f4a27ada62b705d0d9258853ca0350ca9"
+  },
+  {
+    "seed": 0,
+    "temperature": "Temperate",
+    "climate": "Arid",
+    "sha": "38f771f3e0e6fddd4c0c7ed0ed5a32d6f62130f0fdcea70b32e5627ab1b42d5d",
+    "regions_sha": "0c2f2d5727c9a4d416d24576962a226f4a27ada62b705d0d9258853ca0350ca9"
+  },
+  {
+    "seed": 0,
+    "temperature": "Temperate",
+    "climate": "Normal",
+    "sha": "30897e008b8e08a1f0db7aa64445bd7b6c6129bf19418c73b6d9a92ffac41cff",
+    "regions_sha": "0c2f2d5727c9a4d416d24576962a226f4a27ada62b705d0d9258853ca0350ca9"
+  },
+  {
+    "seed": 0,
+    "temperature": "Temperate",
+    "climate": "Wet",
+    "sha": "30897e008b8e08a1f0db7aa64445bd7b6c6129bf19418c73b6d9a92ffac41cff",
+    "regions_sha": "0c2f2d5727c9a4d416d24576962a226f4a27ada62b705d0d9258853ca0350ca9"
+  },
+  {
+    "seed": 0,
+    "temperature": "Warm",
+    "climate": "Arid",
+    "sha": "3ba2464aba904f9b06f654ee2bb76b8c2a8fbc79b8198877629edf19d6310d65",
+    "regions_sha": "0c2f2d5727c9a4d416d24576962a226f4a27ada62b705d0d9258853ca0350ca9"
+  },
+  {
+    "seed": 0,
+    "temperature": "Warm",
+    "climate": "Normal",
+    "sha": "157404c9187c270ddb22e74ac66db81307c0c3f870150777c68bceb6880f9c78",
+    "regions_sha": "0c2f2d5727c9a4d416d24576962a226f4a27ada62b705d0d9258853ca0350ca9"
+  },
+  {
+    "seed": 0,
+    "temperature": "Warm",
+    "climate": "Wet",
+    "sha": "157404c9187c270ddb22e74ac66db81307c0c3f870150777c68bceb6880f9c78",
+    "regions_sha": "0c2f2d5727c9a4d416d24576962a226f4a27ada62b705d0d9258853ca0350ca9"
+  },
+  {
+    "seed": 2147483647,
+    "temperature": "Cool",
+    "climate": "Arid",
+    "sha": "3cb842c92b3b52b9ec802c8321ea355459775c3d1f8b2265673101ae4ab8e471",
+    "regions_sha": "d87ba4396d183c0fb147e7b11e10d096f2620c9679ec3a9990d36dee6df5f0df"
+  },
+  {
+    "seed": 2147483647,
+    "temperature": "Cool",
+    "climate": "Normal",
+    "sha": "29c93144e4d18709a91fe9ae693c4fa1bdc4c3deefd5c5c572024901deb8c43b",
+    "regions_sha": "d87ba4396d183c0fb147e7b11e10d096f2620c9679ec3a9990d36dee6df5f0df"
+  },
+  {
+    "seed": 2147483647,
+    "temperature": "Cool",
+    "climate": "Wet",
+    "sha": "29c93144e4d18709a91fe9ae693c4fa1bdc4c3deefd5c5c572024901deb8c43b",
+    "regions_sha": "d87ba4396d183c0fb147e7b11e10d096f2620c9679ec3a9990d36dee6df5f0df"
+  },
+  {
+    "seed": 2147483647,
+    "temperature": "Temperate",
+    "climate": "Arid",
+    "sha": "0d11f3a472b017d9d4ba3c0bbffd8797cb65b78c855b1f9e811ae288c9d428a2",
+    "regions_sha": "d87ba4396d183c0fb147e7b11e10d096f2620c9679ec3a9990d36dee6df5f0df"
+  },
+  {
+    "seed": 2147483647,
+    "temperature": "Temperate",
+    "climate": "Normal",
+    "sha": "babf9d8c02b3f421710e881b6a4f2a22c03e33e7ec921fcd52e5a679f485bf2e",
+    "regions_sha": "d87ba4396d183c0fb147e7b11e10d096f2620c9679ec3a9990d36dee6df5f0df"
+  },
+  {
+    "seed": 2147483647,
+    "temperature": "Temperate",
+    "climate": "Wet",
+    "sha": "babf9d8c02b3f421710e881b6a4f2a22c03e33e7ec921fcd52e5a679f485bf2e",
+    "regions_sha": "d87ba4396d183c0fb147e7b11e10d096f2620c9679ec3a9990d36dee6df5f0df"
+  },
+  {
+    "seed": 2147483647,
+    "temperature": "Warm",
+    "climate": "Arid",
+    "sha": "443d5ebd05c72e8221f9d8002fe415ce6a3059aa80c773924913ee777d753d9a",
+    "regions_sha": "d87ba4396d183c0fb147e7b11e10d096f2620c9679ec3a9990d36dee6df5f0df"
+  },
+  {
+    "seed": 2147483647,
+    "temperature": "Warm",
+    "climate": "Normal",
+    "sha": "a3968611f386f2ff33cecba925895a9134f57868ce673e7425c7ac4a70a013d6",
+    "regions_sha": "d87ba4396d183c0fb147e7b11e10d096f2620c9679ec3a9990d36dee6df5f0df"
+  },
+  {
+    "seed": 2147483647,
+    "temperature": "Warm",
+    "climate": "Wet",
+    "sha": "a3968611f386f2ff33cecba925895a9134f57868ce673e7425c7ac4a70a013d6",
+    "regions_sha": "d87ba4396d183c0fb147e7b11e10d096f2620c9679ec3a9990d36dee6df5f0df"
+  }
+]

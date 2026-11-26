@@ -1,0 +1,8 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://UIElements/MainMenu/Civ3MenuButton.py" id="button"]
+
+[node name="Choice" type="BaseButton"]
+toggle_mode = true
+script = ExtResource("button")
+FontSize = 12

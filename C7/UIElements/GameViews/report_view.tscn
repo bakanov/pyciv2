@@ -1,0 +1,73 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://UIElements/GameViews/ReportView.py" id="controller"]
+[ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="background"]
+[ext_resource type="Script" path="res://UIElements/Civ3TextureButton.py" id="button"]
+[ext_resource type="FontFile" path="res://Fonts/NotoSans-Regular.ttf" id="font"]
+
+[sub_resource type="FontVariation" id="title_font"]
+base_font = ExtResource("font")
+spacing_glyph = 14
+spacing_space = 22
+
+[node name="ReportView" type="CenterContainer"]
+mouse_filter = 0
+script = ExtResource("controller")
+
+[node name="Background" type="TextureRect" parent="."]
+layout_mode = 2
+script = ExtResource("background")
+
+[node name="Title" type="Label" parent="Background"]
+visible = false
+anchor_right = 1.0
+offset_top = 15
+horizontal_alignment = 1
+theme_override_fonts/font = SubResource("title_font")
+theme_override_font_sizes/font_size = 26
+theme_override_colors/font_color = Color(0, 0, 0, 1)
+
+[node name="ExitButton" type="TextureButton" parent="Background"]
+offset_left = 952
+offset_top = 720
+script = ExtResource("button")
+textureConfigKey = "ui.exit"
+
+[node name="Details" type="ScrollContainer" parent="Background"]
+offset_left = 174.0
+offset_top = 94.0
+offset_right = 850.0
+offset_bottom = 662.0
+horizontal_scroll_mode = 0
+
+[node name="Columns" type="HBoxContainer" parent="Background/Details"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 44
+
+[node name="Body" type="Label" parent="Background/Details/Columns"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 0
+theme_override_colors/font_color = Color(1, 0.96, 0.84, 1)
+theme_override_colors/font_outline_color = Color(0.09, 0.07, 0.05, 1)
+theme_override_constants/outline_size = 8
+theme_override_constants/line_spacing = 9
+theme_override_fonts/font = ExtResource("font")
+theme_override_font_sizes/font_size = 22
+autowrap_mode = 2
+
+[node name="Secondary" type="Label" parent="Background/Details/Columns"]
+visible = false
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 0
+theme_override_colors/font_color = Color(1, 0.96, 0.84, 1)
+theme_override_colors/font_outline_color = Color(0.09, 0.07, 0.05, 1)
+theme_override_constants/outline_size = 8
+theme_override_constants/line_spacing = 9
+theme_override_fonts/font = ExtResource("font")
+theme_override_font_sizes/font_size = 22
+autowrap_mode = 2
+
+[connection signal="pressed" from="Background/ExitButton" to="." method="close_report"]

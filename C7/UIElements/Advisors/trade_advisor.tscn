@@ -1,0 +1,23 @@
+[gd_scene load_steps=4 format=3 uid="uid://cucamooiqvddl"]
+
+[ext_resource type="Script" path="res://UIElements/Advisors/AdvisorReport.py" id="1_cr3pi"]
+[ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="2_nbt20"]
+
+[ext_resource type="PackedScene" path="res://UIElements/Advisors/advisor_report_panel.tscn" id="panel"]
+
+[node name="TradeAdvisor" type="CenterContainer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_cr3pi")
+metadata/advisor = "Trade"
+
+[node name="TradeAdvisorBG" type="TextureRect" parent="."]
+layout_mode = 2
+script = ExtResource("2_nbt20")
+textureConfigKey = "advisors.trade.background"
+
+[node name="ReportPanel" parent="TradeAdvisorBG" instance=ExtResource("panel")]
+unique_name_in_owner = true

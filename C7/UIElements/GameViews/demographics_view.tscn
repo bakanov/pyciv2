@@ -1,0 +1,18 @@
+[gd_scene load_steps=2 format=3 uid="uid://dvrx5adwjd0w4"]
+
+[ext_resource type="PackedScene" path="res://UIElements/GameViews/report_view.tscn" id="base"]
+
+[node name="DemographicsView" instance=ExtResource("base")]
+
+[node name="Background" parent="." index="0"]
+textureConfigKey = "screens.demographics.background"
+
+[node name="Title" parent="Background" index="0"]
+visible = true
+text = " TOP 5 CITIES    DEMOGRAPHICS"
+offset_top = 25
+
+[node name="Details" parent="Background" index="2"]
+offset_left = 76.0
+offset_top = 104.0
+offset_right = 960.0

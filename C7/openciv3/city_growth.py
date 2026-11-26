@@ -1,0 +1,87 @@
+"""End-of-turn food accumulation, growth limits, and starvation."""
+from .building_effects import effective_buildings
+from .building_rules import BuildingEffect
+from .cities import City, Resident
+from .citizen_allocation import allocate_citizens
+from .city_economy import city_food
+from .citizen_moods import recalculate_moods
+from .corruption import corruption_levels
+from .game_state import GameState
+from .hydrology import Hydrology
+from .unit_lifecycle import remove_unit
+from .unit_rules import UnitOrder
+from .units import Unit
+
+
+def can_grow(game: GameState, city: City, hydro: Hydrology | None = None, *, population: int = 1) -> bool:
+    rules = game.scenario.rules
+    limits = rules.global_rules[0]
+    if city.size + population <= limits.maximum_level1_city_size:
+        return True
+    center = game.world.tile_at(city.x, city.y)
+    if center is None:
+        raise ValueError('City is outside the map')
+    hydro = hydro if hydro is not None else Hydrology.from_world(game.world)
+    known = game.players[city.owner].known_technologies
+    buildings = [rules.buildings[item.building] for item in
+                 effective_buildings(city, game.cities, game.players, game.world, rules)]
+    effects = BuildingEffect(0)
+    for building in buildings:
+        if building.rendered_obsolete_by not in known:
+            effects |= building.effects
+    if not (hydro.fresh_access(game.world, center) or effects & (BuildingEffect.ALLOWS_CITY_SIZE2 | BuildingEffect.ALLOWS_CITY_SIZE3)):
+        return False
+    return city.size + population <= limits.maximum_level2_city_size or bool(effects & BuildingEffect.ALLOWS_CITY_SIZE3)
+
+
+def can_join_city(game: GameState, unit: Unit, city: City) -> bool:
+    prototype = game.scenario.rules.units[unit.prototype]
+    return (city.owner == unit.owner and bool(prototype.orders & UnitOrder.JOIN_CITY)
+            and unit.transported_by is None and not any(u.transported_by == unit.id for u in game.units)
+            and can_grow(game, city, population=max(1, prototype.population_cost)))
+
+
+def join_city(game: GameState, unit: Unit, city: City) -> None:
+    if ((unit.x, unit.y) != (city.x, city.y) or not can_join_city(game, unit, city)
+            or not any(other is unit for other in game.units)
+            or not any(other is city for other in game.cities)):
+        raise ValueError('This unit cannot join a city here')
+    rules = game.scenario.rules
+    citizen = next((i for i, kind in enumerate(rules.citizens) if kind.default_citizen), None)
+    if citizen is None:
+        raise ValueError('Joining requires a default citizen type')
+    count = max(1, rules.units[unit.prototype].population_cost)
+    city.residents.extend(Resident(citizen, unit.nationality, city.id) for _ in range(count))
+    allocate_citizens(game.scenario, game.cities, game.players, game.ownership)
+    remove_unit(game, unit)
+    recalculate_moods(game, city, corruption_levels(game)[city.id], enter_disorder=None)
+
+
+def advance_city_growth(game: GameState, city: City, hydro: Hydrology | None = None) -> int:
+    """Apply food once and return population change (-1, 0, or 1).
+
+    Refresh moods after assigning the new citizen. The round mood phase still
+    controls whether the city enters disorder.
+    """
+    hydro = hydro if hydro is not None else Hydrology.from_world(game.world)
+    food = city_food(game, city, hydro)
+    city.food_stored = min(city.food_stored + food.surplus, food.box)
+    if city.food_stored < 0:
+        city.food_stored = 0
+        if city.size == 0:
+            return 0
+        city.residents.pop()
+        return -1
+    if city.food_stored < food.box or not can_grow(game, city, hydro):
+        return 0
+    rules = game.scenario.rules
+    default = next((index for index, citizen in enumerate(rules.citizens) if citizen.default_citizen), None)
+    if default is None:
+        raise ValueError('City growth needs a default citizen type')
+    granary = any(rules.buildings[item.building].effects & BuildingEffect.DOUBLES_CITY_GROWTH_RATE
+                  for item in effective_buildings(city, game.cities, game.players, game.world, rules))
+    city.residents.append(Resident(default, city.owner, city.id))
+    allocate_citizens(game.scenario, game.cities, game.players, game.ownership)
+    recalculate_moods(game, city, corruption_levels(game)[city.id], hydro=hydro, enter_disorder=None)
+    city.food_stored = city.food_stored // 2 if granary else 0
+    return 1

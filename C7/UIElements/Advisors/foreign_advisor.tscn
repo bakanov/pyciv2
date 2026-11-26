@@ -1,0 +1,84 @@
+[gd_scene load_steps=4 format=3 uid="uid://balpdexsjgl0b"]
+
+[ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="1_1v6yt"]
+[ext_resource type="Script" path="res://UIElements/Advisors/AdvisorReport.py" id="1_wq635"]
+
+[ext_resource type="PackedScene" path="res://UIElements/Advisors/advisor_report_panel.tscn" id="panel"]
+
+[node name="ForeignAdvisor" type="CenterContainer"]
+script = ExtResource("1_wq635")
+metadata/advisor = "Foreign"
+
+[node name="ForeingAdvisorBG" type="TextureRect" parent="."]
+layout_mode = 2
+script = ExtResource("1_1v6yt")
+metadata/_custom_type_script = "uid://doqipc4rnaotx"
+textureConfigKey = "advisors.foreign.background"
+
+[node name="ReportPanel" parent="ForeingAdvisorBG" instance=ExtResource("panel")]
+unique_name_in_owner = true
+
+[node name="Tabs" type="Control" parent="ForeingAdvisorBG"]
+unique_name_in_owner = true
+offset_left = 740
+offset_top = 300
+mouse_filter = 2
+
+[node name="Treaties" type="TextureRect" parent="ForeingAdvisorBG/Tabs"]
+mouse_filter = 2
+script = ExtResource("1_1v6yt")
+textureConfigKey = "advisors.foreign.navigation.treaties"
+
+[node name="Trades" type="TextureRect" parent="ForeingAdvisorBG/Tabs"]
+visible = false
+mouse_filter = 2
+script = ExtResource("1_1v6yt")
+textureConfigKey = "advisors.foreign.navigation.trades"
+
+[node name="Details" type="TextureRect" parent="ForeingAdvisorBG/Tabs"]
+visible = false
+mouse_filter = 2
+script = ExtResource("1_1v6yt")
+textureConfigKey = "advisors.foreign.navigation.details"
+
+[node name="TreatiesButton" type="TextureButton" parent="ForeingAdvisorBG/Tabs"]
+offset_left = 0
+offset_right = 74
+offset_bottom = 18
+
+[node name="TradesButton" type="TextureButton" parent="ForeingAdvisorBG/Tabs"]
+offset_left = 77
+offset_right = 151
+offset_bottom = 18
+
+[node name="DetailsButton" type="TextureButton" parent="ForeingAdvisorBG/Tabs"]
+offset_left = 154
+offset_right = 228
+offset_bottom = 18
+
+[node name="Label" type="Label" parent="ForeingAdvisorBG/Tabs/TreatiesButton"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+horizontal_alignment = 1
+theme_override_colors/font_color = Color(0, 0, 0, 1)
+theme_override_font_sizes/font_size = 12
+text = "Treaties"
+
+[node name="Label" type="Label" parent="ForeingAdvisorBG/Tabs/TradesButton"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+horizontal_alignment = 1
+theme_override_colors/font_color = Color(0, 0, 0, 1)
+theme_override_font_sizes/font_size = 12
+text = "Trades"
+
+[node name="Label" type="Label" parent="ForeingAdvisorBG/Tabs/DetailsButton"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+horizontal_alignment = 1
+theme_override_colors/font_color = Color(0, 0, 0, 1)
+theme_override_font_sizes/font_size = 12
+text = "Details"

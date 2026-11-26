@@ -1,0 +1,15 @@
+[locations]
+# Keep commercial Civilization III files outside this repository.
+# Set an absolute path, use CIV3_HOME, or select the directory in Preferences.
+civ3InstallDir =
+useStandaloneMode = false
+
+[Audio]
+
+[Preferences]
+
+[LastGame]
+
+[Rules]
+AllowDominationVictory = True
+AllowConquestVictory = True

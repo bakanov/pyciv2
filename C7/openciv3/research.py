@@ -1,0 +1,234 @@
+"""Research eligibility, selection, remaining cost, and turn estimates."""
+import math
+import struct
+from collections.abc import Iterable
+
+from .game_state import GameState
+from .player_economy import player_commerce
+from .players import Player
+from .rules import TechnologyEffect
+from .city_roads import connect_city_roads
+from .worker_rules import improvement_for
+from .world import Overlay
+
+
+def acquire_technology(game: GameState, player: Player, technology: int, *, start_queued: bool = True) -> bool:
+    """Grant a discovery or traded advance; preserve unrelated research progress."""
+    technologies = game.scenario.rules.technologies
+    if not 0 <= technology < len(technologies):
+        raise ValueError('Invalid technology index')
+    if technology in player.known_technologies:
+        return False
+    tech = technologies[technology]
+    if tech.effects & TechnologyEffect.FIRST_DISCOVERY_BONUS and not any(
+            technology in other.known_technologies for other in game.players):
+        player.free_technologies += 1
+    player.known_technologies.add(technology)
+    if any(improvement_for(job) in (Overlay.ROAD, Overlay.RAILROAD) and job.prerequisite == technology
+           for job in game.scenario.rules.worker_jobs):
+        game.world = connect_city_roads(game.world,
+            (city for city in game.cities if city.owner == player.civilization), game.players, game.scenario.rules)
+        game.scenario.world = game.world
+        # Refresh only visible overlay snapshots: exploration is not live sight.
+        for knowledge in game.visibility.values():
+            knowledge.observe(game.world, knowledge.visible)
+    if player.era + 1 < game.scenario.era_count and all(index in player.known_technologies
+            or item.effects & TechnologyEffect.OPTIONAL_FOR_ERA
+            for index, item in enumerate(technologies) if item.era == player.era):
+        player.era += 1
+    if player.researching == technology:
+        select_research(game, player, None)
+    player.research_queue = [item for item in player.research_queue if item not in player.known_technologies]
+    if start_queued:
+        start_queued_research(game, player)
+    return True
+
+
+def claim_free_technology(game: GameState, player: Player, technology: int) -> bool:
+    if not 0 <= technology < len(game.scenario.rules.technologies):
+        raise ValueError('Invalid technology index')
+    tech = game.scenario.rules.technologies[technology]
+    # Legacy free advances may bypass prerequisites, but not era restrictions.
+    if player.free_technologies <= 0 or technology in player.known_technologies or tech.era > player.era:
+        return False
+    player.free_technologies -= 1
+    acquire_technology(game, player, technology)
+    return True
+
+
+def pick_ai_research(game: GameState, player: Player, *, automated_human: bool = False) -> None:
+    """Spend automated free advances, then choose the cheapest available technology."""
+    if (player.human and not automated_human) or player.barbarian or player.defeated or not player.included:
+        return
+    while player.free_technologies > 0:
+        available = available_technologies(game, player)
+        if not available or not claim_free_technology(game, player, available[0]):
+            break
+    if player.researching is not None and player.researching not in player.known_technologies:
+        return
+    player.research_queue = [item for item in player.research_queue if item not in player.known_technologies]
+    select_research(game, player, None)
+    if start_queued_research(game, player):
+        return
+    available = available_technologies(game, player)
+    if available:
+        # A stale/era-locked queue must not trap the AI in a retry loop.
+        target = available[0]
+        player.research_queue = [target] + [item for item in player.research_queue if item != target]
+        select_research(game, player, target)
+
+
+def acquire_technologies(game: GameState, player: Player, technologies: Iterable[int]) -> None:
+    """Grant a trade's advances before spending AI bonuses or choosing research."""
+    targets = list(technologies)
+    if any(not 0 <= item < len(game.scenario.rules.technologies) for item in targets):
+        raise ValueError('Invalid technology index')
+    for target in targets:
+        acquire_technology(game, player, target, start_queued=False)
+    start_queued_research(game, player)
+    pick_ai_research(game, player)
+
+
+def advance_research(game: GameState, player: Player, *, income: int | None = None) -> int | None:
+    """Apply one science-income/update phase; return a completed technology ID.
+
+    The future turn coordinator must call this once, before city growth.
+    Completed human research waits for the selection popup; AI picks immediately.
+    """
+    if player.barbarian:
+        return None
+    current_income = player_commerce(game, player).beakers
+    if income is None:
+        income = current_income
+    if income < 0:
+        raise ValueError("Research income cannot be negative")
+    player.beakers += income
+    technology = player.researching
+    if technology is None:
+        return None
+    player.turns_researched += 1
+    # Preserve the legacy zero-income rule and elapsed-turn counter behavior.
+    if current_income == 0:
+        return None
+    rules = game.scenario.rules.global_rules[0]
+    if player.turns_researched < rules.minimum_research_time:
+        return None
+    if remaining_research_cost(game, player, technology) > 0 and player.turns_researched < rules.maximum_research_time:
+        return None
+    acquire_technology(game, player, technology, start_queued=False)
+    scoring = game.scenario.victory_point_rules
+    if scoring is not None and not game.game_over:
+        player.victory_points += scoring.research * max(0, game.scenario.rules.technologies[technology].cost) // 10
+    pick_ai_research(game, player)
+    return technology
+
+
+def research_path(game: GameState, player: Player, technology: int) -> list[int]:
+    """Build a prerequisite-first path, rejecting cycles and bad references."""
+    technologies = game.scenario.rules.technologies
+    result: list[int] = []
+    visiting: set[int] = set()
+    visited: set[int] = set()
+
+    def visit(index: int) -> None:
+        if not 0 <= index < len(technologies):
+            raise ValueError('Invalid technology index in research path')
+        if index in player.known_technologies or index in visited:
+            return
+        if index in visiting:
+            raise ValueError('Cyclic research prerequisites')
+        visiting.add(index)
+        prerequisites = technologies[index].prerequisites
+        if any(not 0 <= item < len(technologies) for item in prerequisites):
+            raise ValueError('Invalid technology index in research path')
+        # Preserve the legacy reversed cost ordering among independent siblings,
+        # while ensuring shared dependencies always precede their dependents.
+        for prerequisite in sorted(prerequisites, key=lambda item: technologies[item].cost, reverse=True):
+            visit(prerequisite)
+        visiting.remove(index)
+        visited.add(index)
+        result.append(index)
+
+    visit(technology)
+    return result
+
+
+def start_queued_research(game: GameState, player: Player) -> bool:
+    if player.researching is not None or not player.research_queue:
+        return False
+    head = player.research_queue[0]
+    if head not in available_technologies(game, player):
+        return False
+    select_research(game, player, head)
+    return True
+
+
+def queue_research(game: GameState, player: Player, technology: int, *, append: bool = False) -> None:
+    path = research_path(game, player, technology)
+    if append:
+        queue = list(player.research_queue)
+        if player.researching is not None and player.researching not in queue:
+            queue.insert(0, player.researching)
+        queue.extend(item for item in path if item not in queue)
+        player.research_queue = queue
+    else:
+        player.research_queue = path
+        select_research(game, player, None)
+    start_queued_research(game, player)
+
+
+def available_technologies(game: GameState, player: Player) -> list[int]:
+    technologies = game.scenario.rules.technologies
+    return sorted((index for index, tech in enumerate(technologies)
+                   if index not in player.known_technologies and tech.era <= player.era
+                   and all(prerequisite in player.known_technologies for prerequisite in tech.prerequisites)),
+                  key=lambda index: technologies[index].cost)
+
+
+def select_research(game: GameState, player: Player, technology: int | None) -> None:
+    if technology is not None and technology not in available_technologies(game, player):
+        raise ValueError('Technology is not available to research')
+    player.researching = technology
+    player.beakers = 0
+    player.turns_researched = 0
+
+
+def _single(value: float) -> float:
+    """Preserve C# float intermediate rounding before flooring the cost."""
+    return float(struct.unpack('f', struct.pack('f', value))[0])
+
+
+def remaining_research_cost(game: GameState, player: Player, technology: int) -> int:
+    if not 0 <= technology < len(game.scenario.rules.technologies):
+        raise ValueError('Invalid technology index')
+    size = game.scenario.world_size
+    if size is None:
+        raise ValueError('Research requires selected world-size rules')
+    living = sum(other.included and not other.barbarian and not other.defeated for other in game.players)
+    if not living:
+        raise ValueError('Research requires a living civilization')
+    known = sum((player.civilization, other.civilization) in game.diplomacy.relationships
+                and technology in other.known_technologies for other in game.players)
+    difficulty = game.scenario.difficulties[game.difficulty]
+    factor = difficulty.human_cost_factor if player.human else difficulty.ai_cost_factor
+    if factor <= 0:
+        raise ValueError('Research difficulty cost factor must be positive')
+    knowledge = _single(1 - _single(known / _single(living * 1.75)))
+    base = size.tech_rate * 10 * game.scenario.rules.technologies[technology].cost
+    cost = _single(_single(_single(base) * knowledge) / (factor * 10))
+    if player.researching == technology:
+        cost = _single(cost - player.beakers)
+    return max(0, math.floor(cost))
+
+
+def estimate_research_turns(game: GameState, player: Player, technology: int) -> int | None:
+    income = player_commerce(game, player).beakers
+    if income == 0:
+        return None
+    rules = game.scenario.rules.global_rules[0]
+    remaining = remaining_research_cost(game, player, technology)
+    turns = (remaining + income - 1) // income
+    # The original estimator applies elapsed turns even when previewing another
+    # technology; preserve that behavior until research UI parity is reviewed.
+    return max(min(turns, rules.maximum_research_time - player.turns_researched),
+               rules.minimum_research_time - player.turns_researched)

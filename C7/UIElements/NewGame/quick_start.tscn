@@ -1,0 +1,20 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://UIElements/NewGame/QuickStart.py" id="setup"]
+
+[node name="QuickStart" type="CenterContainer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("setup")
+
+[node name="Loading" type="Label" parent="."]
+text = "Loading..."
+
+[node name="Error" type="AcceptDialog" parent="."]
+title = "Could not start game"
+size = Vector2i(600, 200)
+dialog_autowrap = true
+
+[connection signal="confirmed" from="Error" to="." method="back"]
+[connection signal="canceled" from="Error" to="." method="back"]

@@ -1,0 +1,83 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://UIElements/Advisors/AdvisorReportData.py" id="data"]
+[ext_resource type="Script" path="res://UIElements/Civ3TextureButton.py" id="button"]
+[ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="image"]
+[ext_resource type="FontFile" path="res://Fonts/NotoSans-Regular.ttf" id="font"]
+
+[sub_resource type="FontVariation" id="title_font"]
+base_font = ExtResource("font")
+spacing_glyph = 14
+spacing_space = 22
+
+[sub_resource type="StyleBoxFlat" id="list_panel"]
+bg_color = Color(0.12, 0.13, 0.14, 0.96)
+
+[node name="ReportPanel" type="Control"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Data" type="Node" parent="."]
+script = ExtResource("data")
+
+[node name="Portrait" type="TextureRect" parent="."]
+offset_left = 851
+mouse_filter = 2
+
+[node name="Exit" type="TextureButton" parent="."]
+offset_left = 952
+offset_top = 720
+script = ExtResource("button")
+textureConfigKey = "ui.exit"
+
+[node name="DialogBox" type="TextureRect" parent="."]
+offset_left = 806
+offset_top = 110
+mouse_filter = 2
+script = ExtResource("image")
+textureConfigKey = "advisors.dialog_box"
+
+[node name="Message" type="Label" parent="."]
+offset_left = 815
+offset_top = 119
+text = "You are running OpenCiv3!"
+
+[node name="Title" type="Label" parent="."]
+anchor_right = 1.0
+offset_top = 15
+horizontal_alignment = 1
+theme_override_fonts/font = SubResource("title_font")
+theme_override_font_sizes/font_size = 26
+
+[node name="Report" type="ItemList" parent="."]
+offset_left = 65
+offset_top = 175
+offset_right = 705
+offset_bottom = 655
+fixed_icon_size = Vector2i(32, 32)
+theme_override_styles/panel = SubResource("list_panel")
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+
+[node name="Support" type="Control" parent="."]
+visible = false
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -150
+offset_right = 50
+mouse_filter = 2
+
+[node name="Total" type="Label" parent="Support"]
+anchor_right = 1.0
+offset_top = 90
+horizontal_alignment = 1
+
+[node name="Allowed" type="Label" parent="Support"]
+anchor_right = 1.0
+offset_top = 139
+horizontal_alignment = 1
+
+[node name="Cost" type="Label" parent="Support"]
+anchor_right = 1.0
+offset_top = 188
+horizontal_alignment = 1

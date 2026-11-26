@@ -1,0 +1,1401 @@
+{
+  "advisors": {
+    "dialog_box": "Art/Advisors/dialogbox.png",
+    "science": {
+      "background": {
+        "ancient": "Art/Advisors/science_ancient.png",
+        "middle": "Art/Advisors/science_middle.png",
+        "industrial": "Art/Advisors/science_industrial_new.png",
+        "modern": "Art/Advisors/science_modern.png"
+      },
+      "navigation": {
+        "button": {
+          "normal": {
+            "path": "Art/Tech Chooser/scienceNAV.png"
+          },
+          "hover": {
+            "path": "Art/Tech Chooser/scienceNAV.png"
+          },
+          "pressed": {
+            "path": "Art/Tech Chooser/scienceNAV.png"
+          }
+        },
+        "arrow_previous": {
+          "path": "Art/Tech Chooser/scienceNAV.png"
+        },
+        "arrow_next": {
+          "path": "Art/Tech Chooser/scienceNAV.png"
+        }
+      }
+    },
+    "military": {
+      "background": "Art/Advisors/military.png"
+    },
+    "domestic": {
+      "background": {
+        "path": "Art/Advisors/domestic.png"
+      },
+      "button": {
+        "normal": {
+          "path": "Art/Advisors/domesticBUTTON.png"
+        },
+        "hover": {
+          "path": "Art/Advisors/domesticBUTTON.png"
+        },
+        "pressed": {
+          "path": "Art/Advisors/domesticBUTTON.png"
+        }
+      },
+      "minus": {
+        "normal": {
+          "path": "Art/Advisors/domestic_plusminus.png"
+        },
+        "hover": {
+          "path": "Art/Advisors/domestic_plusminus.png"
+        },
+        "pressed": {
+          "path": "Art/Advisors/domestic_plusminus.png"
+        }
+      },
+      "plus": {
+        "normal": {
+          "path": "Art/Advisors/domestic_plusminus.png"
+        },
+        "hover": {
+          "path": "Art/Advisors/domestic_plusminus.png"
+        },
+        "pressed": {
+          "path": "Art/Advisors/domestic_plusminus.png"
+        }
+      }
+    },
+    "trade": {
+      "background": "Art/Advisors/trade.png"
+    },
+    "foreign": {
+      "background": "Art/Advisors/foreign.png",
+      "navigation": {
+        "treaties": {
+          "path": "Art/Advisors/foreignTAB.png"
+        },
+        "trades": {
+          "path": "Art/Advisors/foreignTAB.png"
+        },
+        "details": {
+          "path": "Art/Advisors/foreignTAB.png"
+        }
+      }
+    },
+    "culture": {
+      "background": "Art/Advisors/culture.png"
+    }
+  },
+  "screens": {
+    "preferences": {
+      "background": "Art/Advisors/wonders_background.png"
+    },
+    "wonders": {
+      "background": "Art/Advisors/wonders_background.png"
+    },
+    "standing": {
+      "victory_status": {
+        "background": "Art/histograph-win5_final.png"
+      },
+      "histogram": {
+        "background": "Art/histograph-top5_final.png"
+      }
+    },
+    "space_race": {
+      "background": "Art/SpaceShip/SHIPbackground.png"
+    },
+    "palace": {
+      "background": "Art/PalaceView/bkgr.png"
+    },
+    "demographics": {
+      "background": "Art/Advisors/demographics.png"
+    }
+  },
+  "ui": {
+    "button": {
+      "inactive": {
+        "path": "Art/buttonsFINAL.png"
+      },
+      "hover": {
+        "path": "Art/buttonsFINAL.png"
+      },
+      "pressed": {
+        "path": "Art/buttonsFINAL.png"
+      }
+    },
+    "checkbox": {
+      "inactive": {
+        "path": "Art/3checkboxes-USE.png"
+      },
+      "hover": {
+        "path": "Art/3checkboxes-USE.png"
+      },
+      "pressed": {
+        "path": "Art/3checkboxes-USE.png"
+      }
+    },
+    "confirm": {
+      "normal": {
+        "path": "Art/X-o_ALLstates-sprite.png"
+      },
+      "hover": {
+        "path": "Art/X-o_ALLstates-sprite.png"
+      },
+      "pressed": {
+        "path": "Art/X-o_ALLstates-sprite.png"
+      }
+    },
+    "cancel": {
+      "normal": {
+        "path": "Art/X-o_ALLstates-sprite.png"
+      },
+      "hover": {
+        "path": "Art/X-o_ALLstates-sprite.png"
+      },
+      "pressed": {
+        "path": "Art/X-o_ALLstates-sprite.png"
+      }
+    },
+    "console": {
+      "normal": {
+        "path": "Art/interface/consoleButtons.png"
+      },
+      "hover": {
+        "path": "Art/interface/consoleButtons.png"
+      },
+      "pressed": {
+        "path": "Art/interface/consoleButtons.png"
+      }
+    },
+    "exit": {
+      "normal": {
+        "path": "Art/exitBox-backgroundStates.png"
+      },
+      "hover": {
+        "path": "Art/exitBox-backgroundStates.png"
+      },
+      "pressed": {
+        "path": "Art/exitBox-backgroundStates.png"
+      }
+    },
+    "cursor": {
+      "bombard_deny": {
+        "path": "Art/Cursor.png"
+      },
+      "bombard": {
+        "path": "Art/Cursor.png"
+      }
+    },
+    "unit_control": {
+      "unit_hold": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_wait": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_fortify": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_disband": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_goto": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_explore": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_load": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_unload": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_bombard": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_build_city": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_build_road": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_build_railroad": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_build_fortress": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_build_mine": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_irrigate": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_clear_forest": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_clear_wetlands": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_plant_forest": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_clear_damage": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_automate": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_build_airfield": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_build_radar_tower": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_build_outpost": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "unit_build_barricade": {
+        "normal": {
+          "path": "Art/interface/NormButtons.png"
+        },
+        "hover": {
+          "path": "Art/interface/rolloverbuttons.png"
+        },
+        "pressed": {
+          "path": "Art/interface/highlightedbuttons.png"
+        }
+      },
+      "movement_indicators": {
+        "path": "Art/interface/MovementLED.png"
+      }
+    }
+  },
+  "terrain": {
+    "base": {
+      "extra_data": {
+        "triple_sheets": [
+          "Art/Terrain/xtgc.png",
+          "Art/Terrain/xpgc.png",
+          "Art/Terrain/xdgc.png",
+          "Art/Terrain/xdpc.png",
+          "Art/Terrain/xdgp.png",
+          "Art/Terrain/xggc.png",
+          "Art/Terrain/wCSO.png",
+          "Art/Terrain/wSSS.png",
+          "Art/Terrain/wOOO.png"
+        ]
+      }
+    },
+    "mountain": {
+      "base": "Art/Terrain/Mountains.png",
+      "jungle": "Art/Terrain/mountain jungles.png",
+      "snow": "Art/Terrain/Mountains-snow.png",
+      "forest": "Art/Terrain/mountain forests.png"
+    },
+    "hill": {
+      "base": "Art/Terrain/xhills.png",
+      "forest": "Art/Terrain/hill forests.png",
+      "jungle": "Art/Terrain/hill jungle.png"
+    },
+    "volcano": {
+      "base": "Art/Terrain/Volcanos.png",
+      "forest": "Art/Terrain/Volcanos forests.png",
+      "jungle": "Art/Terrain/Volcanos jungles.png"
+    },
+    "barbarian_camp": {
+      "path": "Art/Terrain/TerrainBuildings.png"
+    },
+    "marsh": {
+      "large": {
+        "path": "Art/Terrain/marsh.png"
+      },
+      "small": {
+        "path": "Art/Terrain/marsh.png"
+      }
+    },
+    "river": "Art/Terrain/mtnRivers.png",
+    "river_delta": "Art/Terrain/mtnRivers.png",
+    "tnt": "Art/Terrain/tnt.png",
+    "jungle": {
+      "large": {
+        "path": "Art/Terrain/grassland forests.png"
+      },
+      "small": {
+        "path": "Art/Terrain/grassland forests.png"
+      }
+    },
+    "forest": {
+      "large": {
+        "path": "Art/Terrain/grassland forests.png"
+      },
+      "small": {
+        "path": "Art/Terrain/grassland forests.png"
+      },
+      "plains": {
+        "large": {
+          "path": "Art/Terrain/plains forests.png"
+        },
+        "small": {
+          "path": "Art/Terrain/plains forests.png"
+        }
+      },
+      "tundra": {
+        "large": {
+          "path": "Art/Terrain/tundra forests.png"
+        },
+        "small": {
+          "path": "Art/Terrain/tundra forests.png"
+        }
+      }
+    },
+    "pine": {
+      "forest": {
+        "path": "Art/Terrain/grassland forests.png"
+      },
+      "plains": {
+        "path": "Art/Terrain/plains forests.png"
+      },
+      "tundra": {
+        "path": "Art/Terrain/tundra forests.png"
+      }
+    },
+    "fog_of_war": {
+      "path": "Art/Terrain/FogOfWar.png"
+    }
+  },
+  "resources": {
+    "large": {
+      "extra_data": {
+        "path": "Art/resources.png"
+      }
+    },
+    "small": {
+      "extra_data": {
+        "path": "Art/city screen/luxuryicons_small.png"
+      }
+    }
+  },
+  "credits": {
+    "background": "Art/Credits/credits_background.png"
+  },
+  "icons": {
+    "science": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "beaker": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "good_gold": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "commerce": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "wasted_gold": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "good_shield": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "shield": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "wasted_shield": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "full_food": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "food": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "eaten_food": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "empty_shield": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "empty_food": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "no_food": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "luxury": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "happy_face": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "effect_smiley_face": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "effect_shield": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "effect_good_gold": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "effect_beaker": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "effect_wasted_gold": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "content_face": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "treasury": {
+      "path": "Art/city screen/CityIcons.png"
+    },
+    "plus": {
+      "path": "Art/Advisors/domestic_icons_aux.png"
+    },
+    "minus": {
+      "path": "Art/Advisors/domestic_icons_aux.png"
+    },
+    "maintenance": {
+      "path": "Art/Advisors/domestic_icons_aux.png"
+    },
+    "capital_star": {
+      "path": "Art/Cities/city icons.png"
+    }
+  },
+  "city_screen": {
+    "background": "Art/city screen/background.png",
+    "buttons": {
+      "close": {
+        "normal": {
+          "path": "Art/city screen/cityMgmtButtons.png"
+        },
+        "hover": {
+          "path": "Art/city screen/cityMgmtButtons.png"
+        },
+        "pressed": {
+          "path": "Art/city screen/cityMgmtButtons.png"
+        }
+      },
+      "previous": {
+        "normal": {
+          "path": "Art/city screen/cityMgmtButtons.png"
+        },
+        "hover": {
+          "path": "Art/city screen/cityMgmtButtons.png"
+        },
+        "pressed": {
+          "path": "Art/city screen/cityMgmtButtons.png"
+        }
+      },
+      "next": {
+        "normal": {
+          "path": "Art/city screen/cityMgmtButtons.png"
+        },
+        "hover": {
+          "path": "Art/city screen/cityMgmtButtons.png"
+        },
+        "pressed": {
+          "path": "Art/city screen/cityMgmtButtons.png"
+        }
+      },
+      "production": {
+        "normal": {
+          "path": "Art/city screen/ProdButton.png"
+        },
+        "hover": {
+          "path": "Art/city screen/ProdButton.png"
+        },
+        "pressed": {
+          "path": "Art/city screen/ProdButton.png"
+        }
+      }
+    },
+    "production_queue": "Art/city screen/ProductionQueueBox.png"
+  },
+  "world_setup": {
+    "background": "Art/WorldSetup/background.png",
+    "pangaea80": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.png"
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.png"
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.png"
+      }
+    },
+    "continents80": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.png"
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.png"
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.png"
+      }
+    },
+    "archipelago80": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.png"
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.png"
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.png"
+      }
+    },
+    "pangaea70": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.png"
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.png"
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.png"
+      }
+    },
+    "continents70": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.png"
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.png"
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.png"
+      }
+    },
+    "archipelago70": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.png"
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.png"
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.png"
+      }
+    },
+    "pangaea60": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.png"
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.png"
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.png"
+      }
+    },
+    "continents60": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.png"
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.png"
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.png"
+      }
+    },
+    "archipelago60": {
+      "normal": {
+        "path": "Art/WorldSetup/landmassWaterSMALL.png"
+      },
+      "hover": {
+        "path": "Art/WorldSetup/landmassWaterSMALLrollovers.png"
+      },
+      "pressed": {
+        "path": "Art/WorldSetup/landmassWaterSMALLdepress.png"
+      }
+    },
+    "large": {
+      "pangaea80": {
+        "path": "Art/WorldSetup/landmassWaterlarge.png"
+      },
+      "pangaea70": {
+        "path": "Art/WorldSetup/landmassWaterlarge.png"
+      },
+      "pangaea60": {
+        "path": "Art/WorldSetup/landmassWaterlarge.png"
+      },
+      "continents80": {
+        "path": "Art/WorldSetup/landmassWaterlarge.png"
+      },
+      "continents70": {
+        "path": "Art/WorldSetup/landmassWaterlarge.png"
+      },
+      "continents60": {
+        "path": "Art/WorldSetup/landmassWaterlarge.png"
+      },
+      "archipelago80": {
+        "path": "Art/WorldSetup/landmassWaterlarge.png"
+      },
+      "archipelago70": {
+        "path": "Art/WorldSetup/landmassWaterlarge.png"
+      },
+      "archipelago60": {
+        "path": "Art/WorldSetup/landmassWaterlarge.png"
+      }
+    }
+  },
+  "player_setup": {
+    "background": "Art/PlayerSetup/playerSetup.png"
+  },
+  "diplomacy": {
+    "deal": "Art/Diplomacy/counter.png",
+    "offer": "Art/Diplomacy/talk_offer.png"
+  },
+  "upper_left_navigation": {
+    "menu": {
+      "normal": {
+        "path": "Art/interface/menuButtons.png"
+      },
+      "hover": {
+        "path": "Art/interface/menuButtons.png"
+      },
+      "pressed": {
+        "path": "Art/interface/menuButtons.png"
+      }
+    },
+    "civilopedia": {
+      "normal": {
+        "path": "Art/interface/menuButtons.png"
+      },
+      "hover": {
+        "path": "Art/interface/menuButtons.png"
+      },
+      "pressed": {
+        "path": "Art/interface/menuButtons.png"
+      }
+    },
+    "advisor": {
+      "normal": {
+        "path": "Art/interface/menuButtons.png"
+      },
+      "hover": {
+        "path": "Art/interface/menuButtons.png"
+      },
+      "pressed": {
+        "path": "Art/interface/menuButtons.png"
+      }
+    }
+  },
+  "lower_right_infobox": {
+    "box": {
+      "path": "Art/interface/box right color.png"
+    },
+    "next_turn": {
+      "off": {
+        "path": "Art/interface/nextturn states color.png"
+      },
+      "on": {
+        "path": "Art/interface/nextturn states color.png"
+      },
+      "blink": {
+        "path": "Art/interface/nextturn states color.png"
+      }
+    }
+  },
+  "lower_left_infobox": {
+    "box": {
+      "path": "Art/interface/box left color.png"
+    }
+  },
+  "transport_infobox": {
+    "box": {
+      "path": "Art/interface/box trans color.png"
+    }
+  },
+  "tileinfo": {
+    "box": {
+      "path": "Art/TileInfo.png"
+    }
+  },
+  "popup_background": {
+    "top_left": {
+      "path": "Art/popupborders.png"
+    },
+    "top_center": {
+      "path": "Art/popupborders.png"
+    },
+    "top_right": {
+      "path": "Art/popupborders.png"
+    },
+    "middle_left": {
+      "path": "Art/popupborders.png"
+    },
+    "middle_center": {
+      "path": "Art/popupborders.png"
+    },
+    "middle_right": {
+      "path": "Art/popupborders.png"
+    },
+    "bottom_left": {
+      "path": "Art/popupborders.png"
+    },
+    "bottom_center": {
+      "path": "Art/popupborders.png"
+    },
+    "bottom_right": {
+      "path": "Art/popupborders.png"
+    }
+  },
+  "animations": {
+    "cursor": {
+      "path": "Art/Animations/Cursor.png",
+      "animation_rows": 2,
+      "animation_cols": 9,
+      "frame_duration": 0.6
+    },
+    "disorder": {
+      "path": "Art/Animations/DisorderDefault.png",
+      "animation_rows": 1,
+      "animation_cols": 6,
+      "frame_duration": 0.6
+    }
+  },
+  "terrain_improvements": {
+    "mine": {
+      "path": "Art/Terrain/TerrainBuildings.png"
+    },
+    "fortress": {
+      "path": "Art/Terrain/TerrainBuildings.png"
+    },
+    "barricade": {
+      "path": "Art/Terrain/TerrainBuildings.png"
+    },
+    "irrigation": {
+      "grass": "Art/Terrain/irrigation.png",
+      "desert": "Art/Terrain/irrigation DESETT.png",
+      "plains": "Art/Terrain/irrigation PLAINS.png",
+      "tundra": "Art/Terrain/irrigation TUNDRA.png"
+    },
+    "railroad": "Art/Terrain/railroads.png",
+    "road": "Art/Terrain/roads.png",
+    "ruins": "Art/Cities/DESTROY.png",
+    "pollution": "Art/Terrain/pollution.png",
+    "craters": "Art/Terrain/craters.png"
+  },
+  "civ_colors": {
+    "color_0": {
+      "path": "",
+      "hex_color": "F0F8FF"
+    },
+    "color_1": {
+      "path": "",
+      "hex_color": "E6194B"
+    },
+    "color_2": {
+      "path": "",
+      "hex_color": "F58231"
+    },
+    "color_3": {
+      "path": "",
+      "hex_color": "FFE119"
+    },
+    "color_4": {
+      "path": "",
+      "hex_color": "3CB44B"
+    },
+    "color_5": {
+      "path": "",
+      "hex_color": "4363D8"
+    },
+    "color_6": {
+      "path": "",
+      "hex_color": "000075"
+    },
+    "color_7": {
+      "path": "",
+      "hex_color": "FABED4"
+    },
+    "color_8": {
+      "path": "",
+      "hex_color": "911EB4"
+    },
+    "color_9": {
+      "path": "",
+      "hex_color": "9A6324"
+    },
+    "color_10": {
+      "path": "",
+      "hex_color": "AAFFC3"
+    },
+    "color_11": {
+      "path": "",
+      "hex_color": "42D4F4"
+    },
+    "color_12": {
+      "path": "",
+      "hex_color": "F032E6"
+    },
+    "color_13": {
+      "path": "",
+      "hex_color": "808000"
+    },
+    "color_14": {
+      "path": "",
+      "hex_color": "DCBEFF"
+    },
+    "color_15": {
+      "path": "",
+      "hex_color": "A9A9A9"
+    },
+    "color_16": {
+      "path": "",
+      "hex_color": "008080"
+    },
+    "color_17": {
+      "path": "",
+      "hex_color": "FFD700"
+    },
+    "color_18": {
+      "path": "",
+      "hex_color": "800000"
+    },
+    "color_19": {
+      "path": "",
+      "hex_color": "00FF00"
+    },
+    "color_20": {
+      "path": "",
+      "hex_color": "FFC0CB"
+    },
+    "color_21": {
+      "path": "",
+      "hex_color": "4682B4"
+    },
+    "color_22": {
+      "path": "",
+      "hex_color": "D2B48C"
+    },
+    "color_23": {
+      "path": "",
+      "hex_color": "FF7F50"
+    },
+    "color_24": {
+      "path": "",
+      "hex_color": "6A5ACD"
+    },
+    "color_25": {
+      "path": "",
+      "hex_color": "2E8B57"
+    },
+    "color_26": {
+      "path": "",
+      "hex_color": "DAA520"
+    },
+    "color_27": {
+      "path": "",
+      "hex_color": "C71585"
+    },
+    "color_28": {
+      "path": "",
+      "hex_color": "556B2F"
+    },
+    "color_29": {
+      "path": "",
+      "hex_color": "8B4513"
+    },
+    "color_30": {
+      "path": "",
+      "hex_color": "B0C4DE"
+    },
+    "color_31": {
+      "path": "",
+      "hex_color": "696969"
+    }
+  },
+  "unit_icons": {
+    "extra_data": {
+      "path": "Art/Units/units_32.png"
+    }
+  },
+  "building_icons": {
+    "small": {
+      "extra_data": {
+        "path": "Art/city screen/buildings-small.png"
+      }
+    },
+    "large": {
+      "extra_data": {
+        "path": "Art/city screen/buildings-large.png"
+      }
+    }
+  },
+  "tech_boxes": {
+    "known": {
+      "ancient": {
+        "small": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.png"
+        }
+      },
+      "middle": {
+        "small": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.png"
+        }
+      },
+      "industrial": {
+        "small": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.png"
+        }
+      },
+      "modern": {
+        "small": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.png"
+        }
+      }
+    },
+    "in_progress": {
+      "ancient": {
+        "small": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.png"
+        }
+      },
+      "middle": {
+        "small": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.png"
+        }
+      },
+      "industrial": {
+        "small": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.png"
+        }
+      },
+      "modern": {
+        "small": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.png"
+        }
+      }
+    },
+    "possible": {
+      "ancient": {
+        "small": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.png"
+        }
+      },
+      "middle": {
+        "small": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.png"
+        }
+      },
+      "industrial": {
+        "small": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.png"
+        }
+      },
+      "modern": {
+        "small": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.png"
+        }
+      }
+    },
+    "blocked": {
+      "ancient": {
+        "small": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.png"
+        }
+      },
+      "middle": {
+        "small": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.png"
+        }
+      },
+      "industrial": {
+        "small": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.png"
+        }
+      },
+      "modern": {
+        "small": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "medium": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "large": {
+          "path": "Art/Advisors/techboxes.png"
+        },
+        "long": {
+          "path": "Art/Advisors/techboxes.png"
+        }
+      }
+    },
+    "non_required": "Art/Advisors/non_required.png"
+  },
+  "cities": {
+    "extra_data": {
+      "path": "Art/Cities/rMIDEAST.png",
+      "wallsPath": "Art/Cities/MIDEASTWALL.png"
+    }
+  },
+  "popheads": {
+    "extra_data": {
+      "path": "Art/SmallHeads/popHeads.png"
+    }
+  },
+  "borders": {
+    "extra_data": {
+      "path": "Art/Terrain/Territory.png"
+    },
+    "flat": true
+  },
+  "leader_heads": {
+    "layout": "fixed",
+    "extra_data": {
+      "path": "Art/Advisors/placeholder_leaderhead.png"
+    },
+    "transparent_color_indexes": null,
+    "shadows": null
+  },
+  "tech_icons": {
+    "small": {
+      "layout": "technology_replacement",
+      "extra_data": {
+        "directory": "Art/Tech Chooser/Icons/",
+        "icons": {
+          "tech-2": "Masonry.png",
+          "tech-3": "Alphabet.png",
+          "tech-5": "TheWheel.png",
+          "tech-6": "WarriorCode.png",
+          "tech-7": "CeremonialBurial.png",
+          "tech-10": "Mysticism.png",
+          "tech-13": "Code of Laws.png",
+          "tech-14": "Literature.png",
+          "tech-15": "MapMaking.png",
+          "tech-16": "HorsebackRiding.png"
+        },
+        "fallback": "placeholder.png"
+      }
+    }
+  }
+}

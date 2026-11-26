@@ -1,0 +1,321 @@
+[gd_scene load_steps=9 format=3 uid="uid://dovuaki161yfi"]
+
+[ext_resource type="Script" path="res://UIElements/Preferences.py" id="1_prefs"]
+[ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="2_bg"]
+[ext_resource type="Script" path="res://UIElements/Civ3Checkbox.py" id="3_checkbox"]
+[ext_resource type="Script" path="res://UIElements/Civ3TextureButton.py" id="5_close"]
+
+[ext_resource type="FontFile" path="res://Fonts/NotoSans-Regular.ttf" id="font"]
+
+[sub_resource type="FontVariation" id="title_font"]
+base_font = ExtResource("font")
+spacing_glyph = 14
+spacing_space = 22
+
+[sub_resource type="StyleBoxEmpty" id="checkbox_empty"]
+
+[sub_resource type="Theme" id="checkbox_theme"]
+CheckBox/styles/normal = SubResource("checkbox_empty")
+CheckBox/styles/pressed = SubResource("checkbox_empty")
+CheckBox/styles/hover_pressed = SubResource("checkbox_empty")
+CheckBox/styles/disabled = SubResource("checkbox_empty")
+CheckBox/styles/focus = SubResource("checkbox_empty")
+
+[node name="Preferences" type="CenterContainer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+script = ExtResource("1_prefs")
+theme = SubResource("checkbox_theme")
+
+[node name="Background" type="TextureRect" parent="."]
+layout_mode = 2
+mouse_filter = 0
+script = ExtResource("2_bg")
+textureConfigKey = "screens.preferences.background"
+
+[node name="Rows" type="VBoxContainer" parent="Background"]
+layout_mode = 0
+offset_left = 64.0
+offset_top = 68.0
+offset_right = 964.0
+offset_bottom = 716.0
+mouse_filter = 0
+theme_override_constants/separation = 0
+
+[node name="GameSection" type="VBoxContainer" parent="Background/Rows"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 0
+theme_override_constants/separation = 6
+alignment = 1
+
+[node name="GameHeading" type="Label" parent="Background/Rows/GameSection"]
+layout_mode = 2
+mouse_filter = 0
+theme_override_colors/font_color = Color(0.129412, 0.0980392, 0.054902, 1)
+theme_override_font_sizes/font_size = 18
+text = "GAME"
+
+[node name="GameGrid" type="GridContainer" parent="Background/Rows/GameSection"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 0
+columns = 3
+
+[node name="GameFirstCol" type="VBoxContainer" parent="Background/Rows/GameSection/GameGrid"]
+layout_mode = 2
+mouse_filter = 0
+theme_override_constants/separation = 2
+
+[node name="PromptForResearch" type="CheckBox" parent="Background/Rows/GameSection/GameGrid/GameFirstCol"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(212, 18)
+layout_mode = 2
+size_flags_horizontal = 0
+script = ExtResource("3_checkbox")
+Text = "Ask which tech to research next"
+FontSize = 11
+
+[node name="AutosaveRow" type="HBoxContainer" parent="Background/Rows/GameSection/GameGrid/GameFirstCol"]
+custom_minimum_size = Vector2(0, 30)
+layout_mode = 2
+mouse_filter = 0
+theme_override_constants/separation = 8
+
+[node name="AutosaveToggle" type="CheckBox" parent="Background/Rows/GameSection/GameGrid/GameFirstCol/AutosaveRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 18)
+layout_mode = 2
+script = ExtResource("3_checkbox")
+Text = "Enable autosaving"
+FontSize = 11
+
+[node name="AutosaveCount" type="LineEdit" parent="Background/Rows/GameSection/GameGrid/GameFirstCol/AutosaveRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(30, 20)
+layout_mode = 2
+text = "5"
+max_length = 2
+
+[node name="UnitsSection" type="VBoxContainer" parent="Background/Rows"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 0
+theme_override_constants/separation = 6
+alignment = 1
+
+[node name="UnitsHeading" type="Label" parent="Background/Rows/UnitsSection"]
+layout_mode = 2
+mouse_filter = 0
+theme_override_colors/font_color = Color(0.129412, 0.0980392, 0.054902, 1)
+theme_override_font_sizes/font_size = 18
+text = "UNITS"
+
+[node name="UnitsGrid" type="GridContainer" parent="Background/Rows/UnitsSection"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 0
+columns = 3
+
+[node name="UnitsNote" type="Label" parent="Background/Rows/UnitsSection/UnitsGrid"]
+layout_mode = 2
+mouse_filter = 0
+theme_override_colors/font_color = Color(0.129412, 0.0980392, 0.054902, 1)
+theme_override_font_sizes/font_size = 13
+text = "No unit options available yet."
+
+[node name="AudioSection" type="VBoxContainer" parent="Background/Rows"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 0
+theme_override_constants/separation = 6
+alignment = 1
+
+[node name="AudioHeading" type="Label" parent="Background/Rows/AudioSection"]
+layout_mode = 2
+mouse_filter = 0
+theme_override_colors/font_color = Color(0.129412, 0.0980392, 0.054902, 1)
+theme_override_font_sizes/font_size = 18
+text = "AUDIO"
+
+[node name="MasterVolumeRow" type="HBoxContainer" parent="Background/Rows/AudioSection"]
+layout_mode = 2
+mouse_filter = 0
+theme_override_constants/separation = 12
+
+[node name="MasterVolumeLabel" type="Label" parent="Background/Rows/AudioSection/MasterVolumeRow"]
+custom_minimum_size = Vector2(140, 0)
+layout_mode = 2
+mouse_filter = 0
+theme_override_colors/font_color = Color(0.129412, 0.0980392, 0.054902, 1)
+theme_override_font_sizes/font_size = 13
+text = "MASTER"
+
+[node name="MasterVolume" type="HSlider" parent="Background/Rows/AudioSection/MasterVolumeRow"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+value = 100.0
+
+[node name="MasterVolumeValue" type="Label" parent="Background/Rows/AudioSection/MasterVolumeRow"]
+custom_minimum_size = Vector2(52, 0)
+layout_mode = 2
+mouse_filter = 0
+theme_override_colors/font_color = Color(0.129412, 0.0980392, 0.054902, 1)
+theme_override_font_sizes/font_size = 13
+text = "100%"
+horizontal_alignment = 2
+
+[node name="MusicVolumeRow" type="HBoxContainer" parent="Background/Rows/AudioSection"]
+layout_mode = 2
+mouse_filter = 0
+theme_override_constants/separation = 12
+
+[node name="MusicVolumeLabel" type="Label" parent="Background/Rows/AudioSection/MusicVolumeRow"]
+custom_minimum_size = Vector2(140, 0)
+layout_mode = 2
+mouse_filter = 0
+theme_override_colors/font_color = Color(0.129412, 0.0980392, 0.054902, 1)
+theme_override_font_sizes/font_size = 13
+text = "Music"
+
+[node name="MusicVolume" type="HSlider" parent="Background/Rows/AudioSection/MusicVolumeRow"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+value = 100.0
+
+[node name="MusicVolumeValue" type="Label" parent="Background/Rows/AudioSection/MusicVolumeRow"]
+custom_minimum_size = Vector2(52, 0)
+layout_mode = 2
+mouse_filter = 0
+theme_override_colors/font_color = Color(0.129412, 0.0980392, 0.054902, 1)
+theme_override_font_sizes/font_size = 13
+text = "100%"
+horizontal_alignment = 2
+
+[node name="SfxVolumeRow" type="HBoxContainer" parent="Background/Rows/AudioSection"]
+layout_mode = 2
+mouse_filter = 0
+theme_override_constants/separation = 12
+
+[node name="SfxVolumeLabel" type="Label" parent="Background/Rows/AudioSection/SfxVolumeRow"]
+custom_minimum_size = Vector2(140, 0)
+layout_mode = 2
+mouse_filter = 0
+theme_override_colors/font_color = Color(0.129412, 0.0980392, 0.054902, 1)
+theme_override_font_sizes/font_size = 13
+text = "Sound effects"
+
+[node name="SfxVolume" type="HSlider" parent="Background/Rows/AudioSection/SfxVolumeRow"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+value = 100.0
+
+[node name="SfxVolumeValue" type="Label" parent="Background/Rows/AudioSection/SfxVolumeRow"]
+custom_minimum_size = Vector2(52, 0)
+layout_mode = 2
+mouse_filter = 0
+theme_override_colors/font_color = Color(0.129412, 0.0980392, 0.054902, 1)
+theme_override_font_sizes/font_size = 13
+text = "100%"
+horizontal_alignment = 2
+
+[node name="UiVolumeRow" type="HBoxContainer" parent="Background/Rows/AudioSection"]
+layout_mode = 2
+mouse_filter = 0
+theme_override_constants/separation = 12
+
+[node name="UiVolumeLabel" type="Label" parent="Background/Rows/AudioSection/UiVolumeRow"]
+custom_minimum_size = Vector2(140, 0)
+layout_mode = 2
+mouse_filter = 0
+theme_override_colors/font_color = Color(0.129412, 0.0980392, 0.054902, 1)
+theme_override_font_sizes/font_size = 13
+text = "Interface"
+
+[node name="UiVolume" type="HSlider" parent="Background/Rows/AudioSection/UiVolumeRow"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+value = 100.0
+
+[node name="UiVolumeValue" type="Label" parent="Background/Rows/AudioSection/UiVolumeRow"]
+custom_minimum_size = Vector2(52, 0)
+layout_mode = 2
+mouse_filter = 0
+theme_override_colors/font_color = Color(0.129412, 0.0980392, 0.054902, 1)
+theme_override_font_sizes/font_size = 13
+text = "100%"
+horizontal_alignment = 2
+
+[node name="AmbienceVolumeRow" type="HBoxContainer" parent="Background/Rows/AudioSection"]
+layout_mode = 2
+mouse_filter = 0
+theme_override_constants/separation = 12
+
+[node name="AmbienceVolumeLabel" type="Label" parent="Background/Rows/AudioSection/AmbienceVolumeRow"]
+custom_minimum_size = Vector2(140, 0)
+layout_mode = 2
+mouse_filter = 0
+theme_override_colors/font_color = Color(0.129412, 0.0980392, 0.054902, 1)
+theme_override_font_sizes/font_size = 13
+text = "Ambience"
+
+[node name="AmbienceVolume" type="HSlider" parent="Background/Rows/AudioSection/AmbienceVolumeRow"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+value = 100.0
+
+[node name="AmbienceVolumeValue" type="Label" parent="Background/Rows/AudioSection/AmbienceVolumeRow"]
+custom_minimum_size = Vector2(52, 0)
+layout_mode = 2
+mouse_filter = 0
+theme_override_colors/font_color = Color(0.129412, 0.0980392, 0.054902, 1)
+theme_override_font_sizes/font_size = 13
+text = "100%"
+horizontal_alignment = 2
+
+[node name="Close" type="TextureButton" parent="Background"]
+layout_mode = 0
+offset_left = 952.0
+offset_top = 720.0
+offset_right = 1024.0
+offset_bottom = 768.0
+script = ExtResource("5_close")
+textureConfigKey = "ui.exit"
+
+[node name="Title" type="Label" parent="Background"]
+anchor_right = 1.0
+offset_top = 15
+horizontal_alignment = 1
+theme_override_fonts/font = SubResource("title_font")
+theme_override_font_sizes/font_size = 26
+text = "PREFERENCES"
+
+[connection signal="pressed" from="Background/Close" to="." method="hide"]
+[connection signal="toggled" from="Background/Rows/GameSection/GameGrid/GameFirstCol/PromptForResearch" to="." method="research_toggled"]
+[connection signal="toggled" from="Background/Rows/GameSection/GameGrid/GameFirstCol/AutosaveRow/AutosaveToggle" to="." method="autosave_toggled"]
+[connection signal="focus_exited" from="Background/Rows/GameSection/GameGrid/GameFirstCol/AutosaveRow/AutosaveCount" to="." method="finish_edit"]
+[connection signal="text_submitted" from="Background/Rows/GameSection/GameGrid/GameFirstCol/AutosaveRow/AutosaveCount" to="." method="submit_count"]
+[connection signal="value_changed" from="Background/Rows/AudioSection/MasterVolumeRow/MasterVolume" to="." method="volume_changed" binds=["Master"]]
+[connection signal="drag_ended" from="Background/Rows/AudioSection/MasterVolumeRow/MasterVolume" to="." method="drag_ended" binds=["Master"]]
+[connection signal="value_changed" from="Background/Rows/AudioSection/MusicVolumeRow/MusicVolume" to="." method="volume_changed" binds=["Music"]]
+[connection signal="drag_ended" from="Background/Rows/AudioSection/MusicVolumeRow/MusicVolume" to="." method="drag_ended" binds=["Music"]]
+[connection signal="value_changed" from="Background/Rows/AudioSection/UiVolumeRow/UiVolume" to="." method="volume_changed" binds=["UI"]]
+[connection signal="drag_ended" from="Background/Rows/AudioSection/UiVolumeRow/UiVolume" to="." method="drag_ended" binds=["UI"]]
+[connection signal="value_changed" from="Background/Rows/AudioSection/AmbienceVolumeRow/AmbienceVolume" to="." method="volume_changed" binds=["Ambience"]]
+[connection signal="drag_ended" from="Background/Rows/AudioSection/AmbienceVolumeRow/AmbienceVolume" to="." method="drag_ended" binds=["Ambience"]]
+[connection signal="value_changed" from="Background/Rows/AudioSection/SfxVolumeRow/SfxVolume" to="." method="volume_changed" binds=["Sfx"]]
+[connection signal="drag_ended" from="Background/Rows/AudioSection/SfxVolumeRow/SfxVolume" to="." method="drag_ended" binds=["Sfx"]]

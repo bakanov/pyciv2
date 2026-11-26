@@ -1,0 +1,239 @@
+from dataclasses import replace
+from pathlib import Path
+from struct import pack
+import unittest
+
+from openciv3.game_state import GameState
+from openciv3.building_rules import BuildingEffect
+from openciv3.cities import CityBuilding
+from openciv3.city_production import create_city_unit
+from openciv3.diplomacy import Relationship
+from openciv3.recurring_deals import DealDirection, DealKind, DealType, RecurringDeal
+from openciv3.rules import Resource, ResourceKind, TechnologyEffect, Yield
+from openciv3.trade_network import TradeNetwork
+from openciv3.trading import TradeDeal, TradeOffer, execute_deal, propose_resource_trade
+from openciv3.unit_rules import UnitDomain
+from openciv3.world import Overlay
+from openciv3.citizen_moods import recalculate_moods
+import test_game_state
+import test_production_eligibility
+
+
+class TradeNetworkTests(unittest.TestCase):
+    def fixture(self):
+        game = GameState.from_scenario(test_game_state.GameStateTests().definition())
+        game.scenario.rules = replace(game.scenario.rules, resources=(
+            Resource('Silks', '', ResourceKind.LUXURY, 0, 0, 0, -1, Yield(0, 0, 0)),
+            Resource('Iron', '', ResourceKind.STRATEGIC, 0, 0, 1, 99, Yield(0, 0, 0)),
+        ))
+        game.world = replace(game.world, tiles=tuple(replace(tile, resource=-1, overlays=Overlay(0)) for tile in game.world.tiles))
+        game.ownership = {(tile.x, tile.y): 0 for tile in game.world.tiles}
+        return game
+
+    def tile(self, game, point, resource=-1, overlays=Overlay.ROAD):
+        game.world = replace(game.world, tiles=tuple(
+            replace(tile, resource=resource, overlays=overlays) if (tile.x, tile.y) == point else tile
+            for tile in game.world.tiles))
+
+    def test_connected_deposits_count_but_duplicate_luxuries_do_not(self):
+        game = self.fixture()
+        self.tile(game, (12, 10), 0)
+        self.tile(game, (14, 10), 0, Overlay.RAILROAD)
+        self.tile(game, (0, 0), 0)
+        network = TradeNetwork(game)
+        self.assertEqual(network.resources_available(game.cities[0]), {0: 2})
+        scoped = TradeNetwork(game, owner=2)
+        self.assertEqual(scoped.segments, {2: network.segments[2]})
+        self.assertEqual(network.luxury_count(game.cities[0]), 1)
+        self.assertTrue(network.has_trade_access((10, 10), 2, 0))
+        self.assertFalse(network.has_trade_access((0, 0), 2, 0))
+
+    def test_technology_is_filtered_at_query_time(self):
+        game = self.fixture()
+        self.tile(game, (12, 10), 1)
+        network = TradeNetwork(game)
+        self.assertEqual(network.resources_available(game.cities[0]), {})
+        self.assertFalse(network.has_trade_access((10, 10), 2, 1))
+        game.players[2].known_technologies.add(99)
+        self.assertEqual(network.resources_available(game.cities[0]), {1: 1})
+        self.assertEqual(network.luxury_count(game.cities[0]), 0)
+
+    def test_foreign_and_unowned_deposits_are_excluded(self):
+        game = self.fixture()
+        game.cities.append(replace(game.cities[0], id=1, owner=1, x=0, y=0))
+        self.tile(game, (12, 10), 0)
+        self.tile(game, (14, 10), 0)
+        game.ownership[(12, 10)] = 1
+        del game.ownership[(14, 10)]
+        self.assertEqual(TradeNetwork(game).resources_available(game.cities[0]), {})
+
+    def test_scenario_colony_supplies_a_connected_deposit(self):
+        game = self.fixture()
+        city = game.cities[0]
+        point = (12, 10)
+        del game.ownership[point]
+        self.tile(game, point, 0)
+        game.scenario.source = Path('colony.biq')
+        game.scenario.scenario = replace(game.scenario.scenario, sections={
+            **game.scenario.scenario.sections,
+            'CLNY': [memoryview(pack('<6i', 20, 2, city.owner, *point, 0))],
+        })
+        game.world = replace(game.world, tiles=tuple(
+            replace(tile, colony=0) if (tile.x, tile.y) == point else tile for tile in game.world.tiles))
+        self.assertEqual(TradeNetwork(game).resources_available(city), {0: 1})
+        self.tile(game, point, 0, overlays=Overlay(0))
+        self.assertEqual(TradeNetwork(game).resources_available(city), {})
+
+    def test_city_connections_and_rebuild_after_road_removal(self):
+        game = self.fixture()
+        game.cities.append(replace(game.cities[0], id=1, x=14, y=10))
+        for point in ((10, 10), (12, 10), (14, 10)):
+            self.tile(game, point)
+        self.assertTrue(TradeNetwork(game).connected_to_capital(game.cities[1]))
+        self.tile(game, (12, 10), overlays=Overlay(0))
+        self.assertFalse(TradeNetwork(game).connected_to_capital(game.cities[1]))
+
+    def test_hostile_territory_interrupts_road_trade(self):
+        game = self.fixture()
+        city = game.cities[0]
+        game.cities.append(replace(city, id=1, owner=1, x=0, y=0))
+        self.tile(game, (12, 10))
+        self.tile(game, (14, 10), 0)
+        game.ownership[12, 10] = 1
+        self.assertEqual(TradeNetwork(game).resources_available(city), {0: 1})
+        game.diplomacy.relationships[city.owner, 1] = Relationship(at_war=True)
+        self.assertEqual(TradeNetwork(game).resources_available(city), {})
+
+    def test_harbor_route_requires_the_water_technology(self):
+        game = self.fixture()
+        city = game.cities[0]
+        other = replace(city, id=1, x=13, y=7, buildings=[CityBuilding(0, city.owner)])
+        game.cities.append(other)
+        city.buildings = [CityBuilding(0, city.owner)]
+        rules = game.scenario.rules
+        _, _, building = test_production_eligibility.BuildingEligibilityTests().fixture()
+        harbor = replace(building, effects=BuildingEffect.ALLOWS_WATER_TRADE, rendered_obsolete_by=-1)
+        sea_trade = replace(rules.technologies[0], effects=TechnologyEffect.SEA_TRADE)
+        game.scenario.rules = replace(rules, buildings=(harbor,), technologies=(sea_trade, *rules.technologies[1:]))
+        water = {(11, 9): 11, (12, 8): 12}
+        game.world = replace(game.world, tiles=tuple(
+            replace(tile, base_terrain=water[(tile.x, tile.y)]) if (tile.x, tile.y) in water else tile
+            for tile in game.world.tiles))
+        game.players[city.owner].known_technologies.discard(0)
+        self.assertFalse(TradeNetwork(game).connected_to_capital(other))
+        game.players[city.owner].known_technologies.add(0)
+        self.assertTrue(TradeNetwork(game).connected_to_capital(other))
+        rules = game.scenario.rules
+        ship = replace(rules.units[0], domain=UnitDomain.SEA)
+        game.scenario.rules = replace(rules, units=(*rules.units, ship))
+        blockader = create_city_unit(game, other, len(rules.units))
+        blockader.owner = 1
+        blockader.x, blockader.y = 12, 8
+        game.diplomacy.relationships[city.owner, 1] = Relationship(at_war=True)
+        self.assertFalse(TradeNetwork(game).connected_to_capital(other))
+        airport = replace(harbor, effects=BuildingEffect.ALLOWS_AIR_TRADE)
+        game.scenario.rules = replace(game.scenario.rules, buildings=(airport,))
+        self.assertTrue(TradeNetwork(game).connected_to_capital(other))
+
+    def test_resource_agreement_updates_capital_networks_until_expiry(self):
+        game = self.fixture()
+        buyer = game.cities[0]
+        buyer.capital = True
+        seller = replace(buyer, id=1, owner=1, x=4, y=4)
+        isolated = replace(buyer, id=2, x=0, y=0, capital=False)
+        game.cities.extend((seller, isolated))
+        self.tile(game, (6, 4), 0)
+        game.ownership[6, 4] = seller.id
+        for coord in range(5, 10):
+            self.tile(game, (coord, coord))
+        deal = RecurringDeal(DealType.LUXURY, DealKind.LUXURY_PER_TURN, DealDirection.INBOUND,
+                             resource='Silks', duration=2)
+        game.diplomacy.relationships[buyer.owner, seller.owner] = Relationship(deals=[deal])
+        game.diplomacy.relationships[seller.owner, buyer.owner] = Relationship(deals=[deal.counterpart()])
+
+        self.assertEqual(TradeNetwork(game, owner=buyer.owner).luxury_count(buyer), 1)
+        self.assertEqual(TradeNetwork(game).delivery_status(buyer.owner, seller.owner, deal), 'Delivering')
+        self.assertEqual(TradeNetwork(game).luxury_count(isolated), 0)
+        self.assertEqual(TradeNetwork(game, owner=seller.owner).luxury_count(seller), 0)
+        embargo = RecurringDeal(DealType.EMBARGO, DealKind.TRADE_EMBARGO, DealDirection.EXCHANGE,
+                                duration=1, against=buyer.owner)
+        game.players[3].included = True
+        game.diplomacy.relationships[3, seller.owner] = Relationship(deals=[embargo])
+        network = TradeNetwork(game)
+        self.assertEqual(network.luxury_count(buyer), 0)
+        self.assertEqual(network.luxury_count(seller), 1)
+        self.assertEqual(network.delivery_status(buyer.owner, seller.owner, deal), 'Trade embargo')
+        offer = TradeDeal(seller.owner, buyer.owner, TradeOffer(resources=(0,)), TradeOffer())
+        with self.assertRaisesRegex(ValueError, 'Trade embargo'):
+            execute_deal(game, offer)
+        game.turn = 1
+        self.assertEqual(TradeNetwork(game).luxury_count(buyer), 1)
+
+        self.tile(game, (7, 7), overlays=Overlay(0))
+        self.assertEqual(TradeNetwork(game).luxury_count(buyer), 0)
+        self.assertEqual(TradeNetwork(game).delivery_status(buyer.owner, seller.owner, deal), 'Route interrupted')
+        self.assertEqual(TradeNetwork(game).luxury_count(seller), 1)
+        self.tile(game, (7, 7))
+        self.assertEqual(TradeNetwork(game).luxury_count(buyer), 1)
+        second_buyer = replace(buyer, id=3, owner=3, x=8, y=8)
+        game.players[3].included = True
+        game.cities.append(second_buyer)
+        game.ownership[8, 8] = second_buyer.id
+        game.diplomacy.relationships[second_buyer.owner, seller.owner] = Relationship(deals=[deal])
+        self.assertEqual(TradeNetwork(game, owner=second_buyer.owner).luxury_count(second_buyer), 0)
+        self.tile(game, (6, 4), resource=-1)
+        self.assertEqual(TradeNetwork(game, owner=buyer.owner).luxury_count(buyer), 0)
+        self.assertEqual(TradeNetwork(game).delivery_status(buyer.owner, seller.owner, deal), 'Supply unavailable')
+        self.tile(game, (6, 4), resource=0)
+        game.turn = 2
+        self.assertEqual(TradeNetwork(game).luxury_count(buyer), 0)
+        self.assertEqual(TradeNetwork(game).delivery_status(buyer.owner, seller.owner, deal), 'Expired')
+        self.assertEqual(TradeNetwork(game).luxury_count(seller), 1)
+        offer = TradeDeal(seller.owner, buyer.owner, TradeOffer(resources=(0,)), TradeOffer())
+        with self.assertRaisesRegex(ValueError, 'surplus'):
+            execute_deal(game, offer)
+        self.tile(game, (5, 3), resource=0)
+        game.ownership[5, 3] = seller.id
+        game.players[buyer.owner].gold = 40
+        proposal = propose_resource_trade(game, buyer.owner, seller.owner)
+        self.assertEqual(proposal, TradeDeal(buyer.owner, seller.owner, TradeOffer(gold=40), offer.gives))
+        execute_deal(game, proposal)
+        self.assertEqual(game.players[buyer.owner].gold, 0)
+        self.assertEqual(TradeNetwork(game).luxury_count(buyer), 1)
+        self.assertEqual(TradeNetwork(game).luxury_count(seller), 1)
+        newest = game.diplomacy.relationships[seller.owner, buyer.owner].deals[-1]
+        self.assertEqual((newest.resource, newest.start, newest.duration), ('Silks', 2, 20))
+        with self.assertRaisesRegex(ValueError, 'surplus'):
+            execute_deal(game, offer)
+
+    def test_wrapped_road_connection(self):
+        game = self.fixture()
+        game.cities[0].x = 0
+        game.world = replace(game.world, wrap_x=True)
+        self.tile(game, (18, 10), 0)
+        self.assertEqual(TradeNetwork(game).resources_available(game.cities[0]), {0: 1})
+
+    def test_roads_connect_bare_city_centers_in_either_city_order(self):
+        game = self.fixture()
+        first = game.cities[0]
+        second = replace(first, id=1, x=14)
+        game.cities.append(second)
+        game.ownership[14, 10] = second.id
+        self.tile(game, (12, 10))
+        self.tile(game, (14, 10), 0, Overlay(0))
+        for order in ([first, second], [second, first]):
+            game.cities = order
+            network = TradeNetwork(game)
+            self.assertEqual(network.resources_available(first), {0: 1})
+            self.assertEqual(network.resources_available(second), {0: 1})
+        self.tile(game, (12, 10), overlays=Overlay(0))
+        self.assertEqual(TradeNetwork(game).resources_available(first), {})
+
+    def test_moods_use_network_luxuries_by_default(self):
+        game = self.fixture()
+        self.tile(game, (12, 10), 0)
+        city = game.cities[0]
+        recalculate_moods(game, city, 0, 1)
+        expected = [resident.mood for resident in city.residents]
+        recalculate_moods(game, city, 0)
+        self.assertEqual([resident.mood for resident in city.residents], expected)

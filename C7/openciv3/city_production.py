@@ -1,0 +1,141 @@
+"""Unit completion from city production; independent of Godot notifications."""
+from .building_effects import effective_buildings
+from .building_rules import BuildingEffect as E
+from .cities import City, CityBuilding
+from .city_economy import city_production
+from .game_state import GameState
+from .hydrology import Hydrology
+from .units import Unit
+from .visibility import update_visibility
+from .production_eligibility import can_train, can_build
+from .production_cost import unit_cost, city_building_cost
+from .trade_network import TradeNetwork
+from .inflows import Inflow, WealthRule
+
+
+def select_most_expensive(game: GameState, city: City) -> None:
+    """Legacy wonder-race fallback; retain stored shields when switching."""
+    rules = game.scenario.rules
+    player = game.players[city.owner]
+    difficulty = game.scenario.difficulties[game.difficulty]
+    network = TradeNetwork(game, owner=city.owner)
+    hydro = Hydrology.from_world(game.world)
+    best_cost = -1
+    best_unit: int | None = None
+    best_building: int | None = None
+    for index, unit in enumerate(rules.units):
+        if can_train(game, city, index, network=network):
+            cost = unit_cost(unit, player.human, difficulty)
+            if cost > best_cost:
+                best_cost, best_unit = cost, index
+    for index, building in enumerate(rules.buildings):
+        if can_build(game, city, index, network=network, hydro=hydro):
+            cost = city_building_cost(game, city, building)
+            if cost > best_cost:
+                best_cost, best_building = cost, index
+    if best_building is not None:
+        city.select_building(best_building)
+    elif best_unit is not None:
+        city.select_unit(best_unit)
+    else:
+        city.select_inflow(Inflow.WEALTH if rules.global_rules[0].wealth is not WealthRule.UNAVAILABLE else None)
+
+
+def advance_building_production(game: GameState, city: City, corruption: float,
+                                hydro: Hydrology | None = None) -> CityBuilding | None:
+    """Accumulate shields, construct a building, and resolve lost wonder races.
+
+    The completed city's target is cleared for the future chooser/controller.
+    """
+    rules = game.scenario.rules
+    city.validate_production(len(rules.units), len(rules.buildings))
+    index = city.producing_building
+    if index is None:
+        raise ValueError('Building production requires a building target')
+    building = rules.buildings[index]
+    if building.population_cost < 0:
+        raise ValueError('Building population cost cannot be negative')
+    if building.spaceship_part >= 0:
+        unavailable = not can_build(game, city, index, hydro=hydro)
+    else:
+        unavailable = any(item.building == index for item in city.buildings) or (
+            bool(building.effects & E.WONDER) and index in game.great_wonders_built)
+    if unavailable:
+        select_most_expensive(game, city)
+        return None
+    production = city_production(game, city, corruption, hydro)
+    assert production.cost is not None
+    stored = city.shields_stored + production.useful
+    if stored < production.cost or city.size <= building.population_cost:
+        city.shields_stored = min(stored, production.cost)
+        return None
+    completed = CityBuilding(index, city.owner, game.year)
+    destination = city
+    if building.spaceship_part >= 0:
+        destination = next((other for other in game.cities if other.owner == city.owner and other.capital), city)
+    destination.buildings.append(completed)
+    if building.population_cost:
+        del city.residents[-building.population_cost:]
+    city.shields_stored = 0
+    city.producing_building = None
+    if building.effects & E.WONDER:
+        game.great_wonders_built.add(index)
+        scoring = game.scenario.victory_point_rules
+        if scoring is not None and not game.game_over:
+            game.players[city.owner].victory_points += scoring.wonder * max(0, building.cost)
+        for other in game.cities:
+            if other.owner != city.owner and other.producing_building == index:
+                select_most_expensive(game, other)
+    return completed
+
+
+def create_city_unit(game: GameState, city: City, prototype: int) -> Unit:
+    rules = game.scenario.rules
+    if not 0 <= prototype < len(rules.units):
+        raise ValueError('Invalid unit prototype')
+    experience = rules.global_rules[0].default_unit_experience
+    if not 0 <= experience < len(rules.experience_levels):
+        raise ValueError('Invalid default unit experience')
+    kind = rules.units[prototype]
+    veteran_flag = (E.VETERAN_GROUND_UNITS, E.VETERAN_SEA_UNITS, E.VETERAN_AIR_UNITS)[kind.domain]
+    for item in effective_buildings(city, game.cities, game.players, game.world, rules):
+        # Legacy callbacks apply each effective building, including obsolete ones.
+        building = rules.buildings[item.building]
+        effects = building.unit_production_effects if building.unit_production_effects is not None else building.effects
+        if effects & veteran_flag:
+            experience = min(experience + 1, len(rules.experience_levels) - 1)
+    unit = Unit(game.allocate_unit_id(), prototype,
+                city.owner, city.owner, kind.name, city.x, city.y, city.x, city.y,
+                experience, rules.experience_levels[experience].base_hit_points + kind.hp_bonus,
+                float(kind.movement))
+    game.units.append(unit)
+    update_visibility(game.world, game.cities, game.units, rules, game.ownership, game.visibility)
+    return unit
+
+
+def advance_unit_production(game: GameState, city: City, corruption: float,
+                            hydro: Hydrology | None = None) -> Unit | None:
+    """Apply shields to a unit target and create it when population permits.
+
+    Returns the completed unit for the future turn controller to notify the UI
+    and choose the next production target. It leaves that selection unchanged.
+    """
+    city.validate_production(len(game.scenario.rules.units), len(game.scenario.rules.buildings))
+    if city.producing_unit is None:
+        raise ValueError('Unit production requires a unit target')
+    prototype = game.scenario.rules.units[city.producing_unit]
+    if prototype.population_cost < 0:
+        raise ValueError('Unit population cost cannot be negative')
+    production = city_production(game, city, corruption, hydro)
+    assert production.cost is not None
+    stored = city.shields_stored + production.useful
+    if stored < production.cost or city.size <= prototype.population_cost:
+        city.shields_stored = min(stored, production.cost)
+        return None
+    # Construct before consuming population, so invalid prototype/rank data
+    # cannot remove citizens without delivering a unit.
+    unit = create_city_unit(game, city, city.producing_unit)
+    city.shields_stored = 0
+    if prototype.population_cost:
+        del city.residents[-prototype.population_cost:]
+    return unit

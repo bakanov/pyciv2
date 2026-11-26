@@ -1,0 +1,18 @@
+[gd_scene load_steps=2 format=3]
+
+[sub_resource type="StyleBoxFlat" id="outline"]
+bg_color = Color(1, 1, 1, 0)
+border_color = Color(0.588, 0.588, 0.588, 0.863)
+border_width_bottom = 2
+border_width_left = 2
+border_width_right = 2
+border_width_top = 2
+content_margin_left = 4.0
+content_margin_right = 4.0
+content_margin_top = 4.0
+content_margin_bottom = 4.0
+
+[node name="Opponent" type="OptionButton"]
+theme_override_styles/normal = SubResource("outline")
+theme_override_styles/hover = SubResource("outline")
+theme_override_styles/pressed = SubResource("outline")

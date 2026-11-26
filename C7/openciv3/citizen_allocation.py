@@ -1,0 +1,71 @@
+"""Initial citizen assignment using the existing food-aware tile scoring policy."""
+from collections.abc import Mapping
+
+from .building_effects import effective_buildings
+from .cities import City
+from strategy.grid import within_rank
+from .hydrology import Hydrology, river_edges
+from .players import Player
+from .scenario_model import ScenarioDefinition
+from .world import Tile
+from .yields import tile_assignment_score, tile_yield
+
+
+def allocate_citizens(definition: ScenarioDefinition, cities: list[City], players: list[Player],
+                      ownership: Mapping[tuple[int, int], int], *, workable_rank: int | None = None) -> None:
+    world = definition.world
+    if world is None:
+        raise ValueError("Citizen allocation requires a map")
+    rules = definition.rules
+    if workable_rank is None:
+        workable_rank = rules.workable_rank
+    hydro = Hydrology.from_world(world)
+    city_ids = {city.id: city for city in cities}
+    centers = {(city.x, city.y) for city in cities}
+    occupied = {resident.tile_worked for city in cities for resident in city.residents if resident.tile_worked is not None}
+    for player in players:
+        civilization = definition.civilizations[player.civilization]
+        specialists = [i for i, citizen in enumerate(rules.citizens) if not citizen.default_citizen
+                       and (citizen.prerequisite < 0 or citizen.prerequisite in player.known_technologies)]
+        for city in cities:
+            if city.owner != player.civilization:
+                continue
+            center = world.tile_at(city.x, city.y)
+            if center is None:
+                raise ValueError("City is outside the map")
+            buildings = [rules.buildings[item.building] for item in effective_buildings(city, cities, players, world, rules)]
+            food = tile_yield(center, player, civilization, rules, center=city,
+                              freshwater=hydro.fresh_access(world, center), coastal=hydro.coastal(world, center),
+                              city_buildings=buildings, river=bool(river_edges(world, center))).food
+            for resident in city.residents:
+                if resident.tile_worked is not None:
+                    worked = world.tile_at(*resident.tile_worked)
+                    if worked is None:
+                        raise ValueError("Resident is working an invalid tile")
+                    food += tile_yield(worked, player, civilization, rules, city_buildings=buildings,
+                                       river=bool(river_edges(world, worked))).food
+            candidates = [tile for tile in within_rank(world, center, workable_rank)
+                          if (point := (tile.x, tile.y)) not in centers and point in ownership
+                          and city_ids[ownership[point]].owner == city.owner]
+            for resident in city.residents:
+                if resident.tile_worked is not None or not rules.citizens[resident.citizen_type].default_citizen:
+                    continue
+                target_food = city.size * rules.food_per_citizen + 2 - food
+                best: Tile | None = None
+                best_score = 0.0
+                for tile in candidates:
+                    if (tile.x, tile.y) in occupied:
+                        continue
+                    value = tile_yield(tile, player, civilization, rules, river=bool(river_edges(world, tile)))
+                    score = tile_assignment_score(value, target_food)
+                    if score > best_score:
+                        best, best_score = tile, score
+                if best is None:
+                    if not specialists:
+                        raise ValueError(f"City {city.name} has no available tile or unlocked specialist")
+                    resident.citizen_type = specialists[0]
+                else:
+                    resident.tile_worked = (best.x, best.y)
+                    occupied.add(resident.tile_worked)
+                    food += tile_yield(best, player, civilization, rules, city_buildings=buildings,
+                                       river=bool(river_edges(world, best))).food

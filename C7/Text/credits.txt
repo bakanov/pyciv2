@@ -1,0 +1,87 @@
+[center][font_size=36]
+[b]OpenCiv3 0.3 "Dutch 2"[/b]
+[/font_size]
+
+© OpenCiv3 contributors
+[url]www.openciv3.org[/url]
+
+[b]An open source project
+by the 4X gaming community
+made with Godot Engine[/b]
+
+[b]Core Team[/b]
+
+WildWeazel
+Quintillus
+JimOfLeisure
+maxpetul
+pcen
+Tom Werner
+Yegor Budylin
+Kright
+craven
+ajhalme
+
+[b]Developers[/b]
+
+ajhalme
+albertone
+Armageddon1
+benskywalker
+Billytifft
+bmgxyz
+Caro-Kann
+craven
+David1Socha
+Flintlock / maxpetul
+fragmede
+FranklinFFR
+JimOfLeisure
+Kright
+KulkoBSW
+Lanzelot
+lt-brlara
+lucienmaloney
+mcraiha
+mizuirorivi
+ozymand1as
+pcen
+Quintillus
+rchoffardet
+richardspink2
+steviek
+Tom Werner
+TomKode
+WildWeazel
+Yegor Budylin
+yunaremaia
+zack-the-coding-actuary
+
+[b]Artists[/b]
+
+FranklinFFR
+Tom Werner
+
+[b]Co-conspirators[/b]
+
+Blue Monkey
+Civinator
+Ozymandias
+Vuldacon
+
+[b]In Memoriam[/b]
+
+Balthasar
+[i]a wise old man[/i]
+
+Ozymandias
+[i]a gentleman and a scholar[/i]
+
+[b]Special Thanks[/b]
+
+SuedeCivIII for promotional media
+Thunderfall and leif erikson for the development forum at CivFanatics
+Sid Meier for creating [i]Civilization[/i]
+Soren Johnson and Firaxis for [i]Civilization III[/i]
+
+[/center]

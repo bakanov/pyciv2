@@ -1,0 +1,81 @@
+from dataclasses import replace
+import unittest
+
+from openciv3.city_roads import connect_city_roads
+from openciv3.game_state import GameState
+from openciv3.rules import WorkerJob
+from openciv3.trade_network import TradeNetwork
+from openciv3.world import Overlay
+import test_trade_network
+import test_game_state
+
+
+class CityRoadTests(unittest.TestCase):
+    def fixture(self):
+        game = test_trade_network.TradeNetworkTests().fixture()
+        game.scenario.rules = replace(game.scenario.rules, worker_jobs=(
+            WorkerJob('Road', '', 1, -1, (), 'BuildRoad'),
+            WorkerJob('Rail', '', 1, 99, (), 'BuildRailroad')))
+        return game
+
+    def connect(self, game):
+        game.world = connect_city_roads(game.world, game.cities, game.players, game.scenario.rules)
+        return game.world.tile_at(10, 10).overlays
+
+    def test_isolated_city_does_not_gain_road(self):
+        game = self.fixture()
+        old = game.world
+        self.assertEqual(self.connect(game), Overlay(0))
+        self.assertIs(game.world, old)
+
+    def test_adjacent_rail_grants_road_then_rail_after_discovery(self):
+        game = self.fixture()
+        test_trade_network.TradeNetworkTests().tile(game, (12, 10), overlays=Overlay.RAILROAD)
+        original = game.world
+        self.assertEqual(self.connect(game), Overlay.ROAD)
+        self.assertEqual(original.tile_at(10, 10).overlays, Overlay(0))
+        game.players[2].known_technologies.add(99)
+        self.assertEqual(self.connect(game), Overlay.RAILROAD)
+        self.assertEqual(self.connect(game), Overlay.RAILROAD)
+
+    def test_road_prerequisite_and_missing_job(self):
+        game = self.fixture()
+        test_trade_network.TradeNetworkTests().tile(game, (12, 10))
+        road = replace(game.scenario.rules.worker_jobs[0], prerequisite=77,
+                       order='Irrigate', improvement=Overlay.ROAD)
+        game.scenario.rules = replace(game.scenario.rules, worker_jobs=(road,))
+        self.assertEqual(self.connect(game), Overlay(0))
+        game.players[2].known_technologies.add(77)
+        self.assertEqual(self.connect(game), Overlay.ROAD)
+        game.scenario.rules = replace(game.scenario.rules, worker_jobs=())
+        self.assertEqual(self.connect(game), Overlay.ROAD)
+
+    def test_city_preserves_prebuilt_rail_without_the_required_advance(self):
+        game = self.fixture()
+        helper = test_trade_network.TradeNetworkTests()
+        helper.tile(game, (10, 10), overlays=Overlay.RAILROAD)
+        helper.tile(game, (12, 10), overlays=Overlay.ROAD)
+        self.assertNotIn(99, game.players[2].known_technologies)
+        self.assertEqual(self.connect(game), Overlay.RAILROAD)
+
+    def test_roadless_city_joins_existing_city_network(self):
+        game = self.fixture()
+        game.cities.append(replace(game.cities[0], id=1, x=14, y=10))
+        test_trade_network.TradeNetworkTests().tile(game, (12, 10), 0)
+        self.assertTrue(TradeNetwork(game).connected_to_capital(game.cities[1]))
+        self.connect(game)
+        network = TradeNetwork(game)
+        self.assertTrue(network.connected_to_capital(game.cities[1]))
+        self.assertEqual(network.resources_available(game.cities[1]), {0: 1})
+
+    def test_scenario_initialization_connects_before_visibility_snapshot(self):
+        definition = test_game_state.GameStateTests().definition()
+        definition.rules = replace(definition.rules, worker_jobs=(WorkerJob('Road', '', 1, -1, (), 'BuildRoad'),))
+        definition.world = replace(definition.world, tiles=tuple(
+            replace(tile, overlays=Overlay.ROAD if (tile.x, tile.y) == (12, 10) else Overlay(0))
+            for tile in definition.world.tiles))
+        game = GameState.from_scenario(definition)
+        self.assertEqual(game.world.tile_at(10, 10).overlays, Overlay.ROAD)
+        self.assertEqual(game.visibility[2].known_overlays[(10, 10)], Overlay.ROAD)
+        self.assertEqual(definition.world.tile_at(10, 10).overlays, Overlay(0))
+        self.assertIs(game.scenario.world, game.world)

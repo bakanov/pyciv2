@@ -1,0 +1,46 @@
+[gd_scene load_steps=4 format=3 uid="uid://q7j4ujtspirs"]
+
+[ext_resource type="Script" path="res://UIElements/GameViews/PalaceView.py" id="1_ae0o0"]
+[ext_resource type="Script" path="res://UIElements/Civ3TextureButton.py" id="2_ie0uk"]
+[ext_resource type="Script" path="res://UIElements/GameViews/PalaceBuildingsLayer.py" id="3_ie0uk"]
+
+[node name="PalaceView" type="CenterContainer"]
+mouse_filter = 0
+script = ExtResource("1_ae0o0")
+
+[node name="PalaceBG" type="TextureRect" parent="."]
+layout_mode = 2
+
+
+[node name="PalaceBuildings" type="TextureRect" parent="PalaceBG"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+script = ExtResource("3_ie0uk")
+
+[node name="SwitchButtonContainer" type="HBoxContainer" parent="PalaceBG/PalaceBuildings"]
+layout_mode = 0
+offset_left = 490.0
+offset_top = 645.0
+offset_right = 968.0
+offset_bottom = 699.0
+theme_override_constants/separation = 35
+
+[node name="Close" type="TextureButton" parent="PalaceBG"]
+offset_left = 952.0
+offset_top = 720.0
+offset_right = 1024.0
+offset_bottom = 768.0
+script = ExtResource("2_ie0uk")
+textureConfigKey = "ui.exit"
+
+[node name="LoadError" type="AcceptDialog" parent="."]
+title = "Palace unavailable"
+size = Vector2i(600, 180)
+dialog_autowrap = true
+
+[connection signal="pressed" from="PalaceBG/Close" to="." method="close_report"]
