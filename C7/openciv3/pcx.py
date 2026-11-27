@@ -45,9 +45,11 @@ class Pcx:
         return cls(width, height, indices, data[-768:])
 
     def rgba(self, crop: Crop | None = None, *, shadows: bool = True,
-             transparent: frozenset[int] = frozenset((254, 255)),
+             transparent: frozenset[int] | None = None,
              pure_alpha: bool = False, alpha: "Pcx | None" = None,
              alpha_row_offset: int = 0) -> tuple[int, int, bytes]:
+        if transparent is None:
+            transparent = frozenset((254, 255))
         x, y, width, height = crop or (0, 0, self.width, self.height)
         if min(x, y) < 0 or min(width, height) <= 0 or x + width > self.width or y + height > self.height:
             raise ValueError("Crop lies outside the PCX image")

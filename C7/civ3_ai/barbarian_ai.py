@@ -39,7 +39,7 @@ def should_wake(game: GameState, unit: Unit) -> bool:
 
 
 def play_barbarian_unit(game: GameState, unit: Unit, *, rng: Random) -> BarbarianTurn:
-    if unit.owner != 0 or not any(other is unit for other in game.units):
+    if unit.owner != 0 or not any(other.id == unit.id for other in game.units):
         raise ValueError('Expected a live barbarian unit')
     activity = game.barbarian_activity
     if activity not in (-1, 0, 1, 2, 3):
@@ -90,6 +90,6 @@ def play_barbarian_turn(game: GameState, *, rng: Random) -> tuple[BarbarianTurn,
     if game.players[0].has_played_current_turn:
         raise ValueError('Barbarian movement phase already ended')
     reports = tuple(play_barbarian_unit(game, unit, rng=rng) for unit in list(game.units)
-                    if unit.owner == 0 and any(other is unit for other in game.units))
+                    if unit.owner == 0 and any(other.id == unit.id for other in game.units))
     end_player_movement(game, 0, rng=rng)
     return reports

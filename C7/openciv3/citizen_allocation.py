@@ -19,6 +19,8 @@ def allocate_citizens(definition: ScenarioDefinition, cities: list[City], player
     rules = definition.rules
     if workable_rank is None:
         workable_rank = rules.workable_rank
+    if not cities:
+        return
     hydro = Hydrology.from_world(world)
     city_ids = {city.id: city for city in cities}
     centers = {(city.x, city.y) for city in cities}

@@ -47,7 +47,7 @@ def remove_units(game: GameState, units: Sequence[Unit]) -> RemovalResult:
     if not units:
         return RemovalResult((), ())
     live = {unit.id: unit for unit in game.units}
-    if any(live.get(unit.id) is not unit for unit in units):
+    if any(unit.id not in live for unit in units):
         raise ValueError("Unit is not in this game")
     # Preserve the high-water mark before the highest live ID can disappear.
     game.next_unit_id = max(game.next_unit_id, max(other.id for other in game.units) + 1)
@@ -61,7 +61,7 @@ def remove_units(game: GameState, units: Sequence[Unit]) -> RemovalResult:
         dead = pending.pop()
         if live.pop(dead.id, None) is None:
             continue
-        pending.extend(other for other in game.units if other.transported_by == dead.id and other is not dead)
+        pending.extend(other for other in game.units if other.transported_by == dead.id and other.id != dead.id)
         affected.add(dead.owner)
         if regicide and _king(game, dead):
             lost_kings.add(dead.owner)
@@ -100,13 +100,13 @@ def remove_units(game: GameState, units: Sequence[Unit]) -> RemovalResult:
                 other_player.contacts.discard(owner)
             game.diplomacy.relationships = {pair: relation for pair, relation in game.diplomacy.relationships.items()
                                            if owner not in pair}
-    update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
+    game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
     return RemovalResult(tuple(removed), tuple(defeated))
 
 
 def disband_unit(game: GameState, unit: Unit, *, shield_rate: float | None = None) -> RemovalResult:
     """Convert an owned-city unit to shields, then remove it from play."""
-    if not any(other is unit for other in game.units):
+    if not any(other.id == unit.id for other in game.units):
         raise ValueError("Unit is not in this game")
     reward = disband_reward(game, unit, shield_rate=shield_rate)
     city = next((city for city in game.cities if city.owner == unit.owner
@@ -121,7 +121,7 @@ def disband_reward(game: GameState, unit: Unit, *, shield_rate: float | None = N
     if shield_rate is None:
         rules = game.scenario.rules.global_rules
         shield_rate = rules[0].shield_rate_for_disbanding if rules else 0.25
-    if not isfinite(shield_rate) or shield_rate < 0:
+    if not isfinite(shield_rate) or shield_rate < 0.0:
         raise ValueError("Disband shield rate must be finite and nonnegative")
     city = next((city for city in game.cities if city.owner == unit.owner
                  and (city.x, city.y) == (unit.x, unit.y)), None)

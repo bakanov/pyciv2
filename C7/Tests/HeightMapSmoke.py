@@ -31,7 +31,7 @@ class HeightMapSmoke(Node):
         reference = json.loads(path.read_text())
         generators = {row['seed']: OpenSimplexNoise(row['seed']) for row in reference['samples']}
         for row in reference['samples']:
-            assert generators[row['seed']].evaluate(*row['point']) == row['value']
+            assert generators[row['seed']].evaluate(list(row['point'])) == row['value']
         for row in reference['heights']:
             height = HeightMap(row['seed'], row['width'], row['height'], row['scale'],
                                wrap_x=row['wx'], wrap_y=row['wy'], force_low_poles=row['force'])

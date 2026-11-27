@@ -102,7 +102,7 @@ class HumanUnitSmoke(Node):
             for index, job in enumerate(game.scenario.rules.worker_jobs):
                 if order_key(job) in SUPPORTED and can_work(game, unit, index):
                     self._unit_id = unit.id
-                    update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
+                    game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
                     return Vector2.new3(unit.x, unit.y)
         raise ValueError('No available worker tile near Rome')
 
@@ -127,7 +127,7 @@ class HumanUnitSmoke(Node):
             if can_found_city(game, unit):
                 self._unit_id = unit.id
                 self._target = unit.x, unit.y
-                update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
+                game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
                 return Vector2.new3(unit.x, unit.y)
         raise ValueError('No legal city site')
 

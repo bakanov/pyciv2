@@ -22,7 +22,7 @@ class HurryQuote:
 
 
 def hurry_quote(game: GameState, city: City) -> HurryQuote:
-    if not any(other is city for other in game.cities):
+    if not any(other.id == city.id for other in game.cities):
         raise ValueError('City no longer exists')
     rules = game.scenario.rules
     player = game.players[city.owner]

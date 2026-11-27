@@ -69,7 +69,7 @@ class GlobalRules:
     minimum_research_time: int
     flag_unit_type: int
     upgrade_cost: int
-    barbarian_camp_gold: int = DEFAULT_BARBARIAN_CAMP_GOLD
+    barbarian_camp_gold: int = 25
     radar_tile_visibility: int = 2
     shield_rate_for_disbanding: float = 0.25
     allow_lesser_unit_production: bool = False

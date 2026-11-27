@@ -1,7 +1,7 @@
 """Luxury clusters, strategic spacing and terrain-weighted bonus placement."""
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from typing import Protocol
 
 from strategy.grid import within_rank
@@ -16,17 +16,28 @@ class ResourceTerrain(Protocol):
     def possible_resources(self) -> tuple[int, ...]: ...
 
 
+def _default_random() -> MapRandom:
+    return MapRandom(0)
+
+
+@dataclass
 class _Placement:
-    def __init__(self, world: WorldMap, resources: Sequence[Resource], terrains: Sequence[ResourceTerrain],
-                 workable_rank: int) -> None:
-        self.world = world
-        self.resources = resources
-        self.allowed = [frozenset(terrain.possible_resources) for terrain in terrains]
-        self.workable_rank = workable_rank
-        self.random = MapRandom(seed32(world.seed + 0x7171))
-        self.placed = [tile.resource for tile in world.tiles]
-        self.continent_sizes = Counter(tile.continent for tile in world.tiles)
-        self.order = list(range(len(world.tiles)))
+    world: WorldMap
+    resources: list[Resource]
+    terrains: list[ResourceTerrain]
+    workable_rank: int
+    allowed: list[frozenset[int]] = field(default_factory=list)
+    random: MapRandom = field(default_factory=_default_random)
+    placed: list[int] = field(default_factory=list)
+    continent_sizes: dict[int, int] = field(default_factory=dict)
+    order: list[int] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.allowed = [frozenset(terrain.possible_resources) for terrain in self.terrains]
+        self.random = MapRandom(seed32(self.world.seed + 0x7171))
+        self.placed = [tile.resource for tile in self.world.tiles]
+        self.continent_sizes = Counter(tile.continent for tile in self.world.tiles)
+        self.order = list(range(len(self.world.tiles)))
 
     def index(self, tile: Tile) -> int:
         return tile.y * (self.world.width // 2) + tile.x // 2
@@ -96,7 +107,9 @@ class _Placement:
     def generate(self) -> WorldMap:
         resources = list(range(len(self.resources)))
         self.random.shuffle(resources)
-        self.random.shuffle(self.order)
+        order = self.order
+        self.random.shuffle(order)
+        self.order = order
         for kind in (ResourceKind.LUXURY, ResourceKind.STRATEGIC):
             for resource in resources:
                 if self.resources[resource].kind == kind:
@@ -128,4 +141,4 @@ def add_resources(world: WorldMap, resources: Sequence[Resource], terrains: Sequ
         raise ValueError('Resource placement requires labeled continents and valid terrain/resource IDs')
     if any(r.appearance_ratio < 0 for r in resources):
         raise ValueError('Resource appearance ratios must be nonnegative')
-    return _Placement(world, resources, terrains, workable_rank).generate()
+    return _Placement(world, list(resources), list(terrains), workable_rank).generate()

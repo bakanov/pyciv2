@@ -55,6 +55,7 @@ def advance_building_production(game: GameState, city: City, corruption: float,
     building = rules.buildings[index]
     if building.population_cost < 0:
         raise ValueError('Building population cost cannot be negative')
+    unavailable = False
     if building.spaceship_part >= 0:
         unavailable = not can_build(game, city, index, hydro=hydro)
     else:
@@ -109,7 +110,7 @@ def create_city_unit(game: GameState, city: City, prototype: int) -> Unit:
                 experience, rules.experience_levels[experience].base_hit_points + kind.hp_bonus,
                 float(kind.movement))
     game.units.append(unit)
-    update_visibility(game.world, game.cities, game.units, rules, game.ownership, game.visibility)
+    game.visibility = update_visibility(game.world, game.cities, game.units, rules, game.ownership, game.visibility)
     return unit
 
 

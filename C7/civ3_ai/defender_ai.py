@@ -53,7 +53,7 @@ def plan_city_defense(game: GameState, unit: Unit, min_defenders: int = 1) -> De
         return defend_in_place(unit)
     scores = defense_scores(game, unit, min_defenders)
     cities = {city.id: city for city in game.cities if city.owner == unit.owner}
-    for selected in sorted(scores, key=scores.__getitem__, reverse=True):
+    for selected in sorted(scores, key=lambda selected: scores[selected], reverse=True):
         # The legacy caller uses Int32.MaxValue to force a defensive assignment.
         if scores[selected] <= 0 and min_defenders != 2**31 - 1:
             break
@@ -70,7 +70,7 @@ def plan_city_defense(game: GameState, unit: Unit, min_defenders: int = 1) -> De
 
 def advance_defense_plan(game: GameState, unit: Unit, plan: DefensePlan, *, rng: Random) -> DefenseStep:
     """Fortify at the destination; cancel routes to cities lost or destroyed."""
-    if not any(other is unit for other in game.units) or (plan.city is not None and not any(
+    if not any(other.id == unit.id for other in game.units) or (plan.city is not None and not any(
             city.id == plan.city and city.owner == unit.owner and (city.x, city.y) == plan.path.destination
             for city in game.cities)):
         unit.defender_destination = None

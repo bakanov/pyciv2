@@ -30,7 +30,7 @@ def unit_cost(unit: UnitPrototype, human: bool, difficulty: Difficulty) -> int:
 def building_cost(building: Building, human: bool, difficulty: Difficulty,
                   traits: tuple[str, ...], city_count: int, optimal_cities: int,
                   *, trait_discount: float = 0.5) -> int:
-    has_matching_trait = any(building.effects & TRAIT_FLAGS[trait] for trait in traits if trait in TRAIT_FLAGS)
+    has_matching_trait = any(building.effects & TRAIT_FLAGS[item] for item in traits if item in TRAIT_FLAGS)
     adjustment = trait_discount if has_matching_trait else 1.0
     if building.effects & BuildingEffect.CENTER_OF_EMPIRE:
         if optimal_cities <= 0:

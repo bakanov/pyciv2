@@ -20,19 +20,27 @@ ResourceAgreement = tuple[int, int, int, int, int]  # Start, seller, buyer, reso
 
 @dataclass
 class TradeNetworkSegment:
+    network_id: int = -1
     tiles: set[Point] = field(default_factory=set)
     resource_counts: dict[int, int] = field(default_factory=dict)
     has_airport: bool = False
 
 
+@dataclass
 class TradeNetwork:
-    def __init__(self, game: "GameState", *, owner: int | None = None,
-                 trade_with: int | None = None) -> None:
-        self.game = game
-        self.segments: dict[int, dict[int, TradeNetworkSegment]] = {}
-        self._routed_deals: Counter[ResourceAgreement] = Counter()
-        self._delivered_deals: Counter[ResourceAgreement] = Counter()
-        self._domestic_stock: dict[int, Counter[int]] = {}
+    game: "GameState"
+    owner: int | None = None
+    trade_with: int | None = None
+    segments: dict[int, dict[int, TradeNetworkSegment]] = field(default_factory=dict)
+    _routed_deals: Counter[ResourceAgreement] = field(default_factory=Counter)
+    _delivered_deals: Counter[ResourceAgreement] = field(default_factory=Counter)
+    _domestic_stock: dict[int, Counter[int]] = field(default_factory=dict)
+    _resource_indexes: dict[str, int] = field(default_factory=dict)
+    _embargoes: set[tuple[int, int]] = field(default_factory=set)
+    _capitals: dict[int, TradeNetworkSegment] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        game = self.game
         self._resource_indexes = {key.casefold(): index for index, item in enumerate(game.scenario.rules.resources)
                                   for key in (item.name, item.civilopedia_entry) if key}
         owners = {city.id: city.owner for city in game.cities}
@@ -40,9 +48,9 @@ class TradeNetwork:
         colonies = game.scenario.colony_owners(game.world)
         rules = game.scenario.rules
         routes = Overlay.ROAD | Overlay.RAILROAD
-        requested = {player.civilization for player in game.players} if owner is None else {owner}
-        if trade_with is not None:
-            requested.add(trade_with)
+        requested = {player.civilization for player in game.players} if self.owner is None else {self.owner}
+        if self.trade_with is not None:
+            requested.add(self.trade_with)
         self._embargoes = game.diplomacy.active_trade_embargoes(game.turn)
         deals = [(left, right, deal)
                  for (left, right), relationship in game.diplomacy.relationships.items()
@@ -54,7 +62,7 @@ class TradeNetwork:
         if requested.isdisjoint(trading):
             deals.clear()
             trading.clear()
-        if trade_with is not None:
+        if self.trade_with is not None:
             trading.update(requested)
         cities_by_owner: dict[int, dict[Point, City]] = {}
         for city in game.cities:
@@ -98,7 +106,7 @@ class TradeNetwork:
             for city in centers.values():
                 if city.id in networks:
                     continue
-                segment = TradeNetworkSegment()
+                segment = TradeNetworkSegment(network_id=city.id)
                 networks[city.id] = segment
                 center = game.world.tile_at(city.x, city.y)
                 if center is None:
@@ -133,6 +141,7 @@ class TradeNetwork:
                             continue
                         # A road can meet an owned city at either end. Two
                         # bare city centers alone do not form a trade route.
+                        connected = False
                         if is_water(tile):
                             connected = position in ports or (
                                 neighbor.base_terrain in water_types and not land_strip(game.world, tile, neighbor))
@@ -179,7 +188,8 @@ class TradeNetwork:
             if not amount:
                 continue
             self._delivered_deals[key] = amount
-            stock[seller][resource] -= amount
+            seller_stock = stock[seller]
+            seller_stock[resource] -= amount
             supplied = capitals[seller].resource_counts
             supplied[resource] -= amount
             if supplied[resource] == 0:
@@ -258,4 +268,4 @@ class TradeNetwork:
         # Legacy player.cities[0] is the reference city for this query.
         capital = next(other for other in self.game.cities if other.owner == city.owner)
         networks = self.segments[city.owner]
-        return networks[city.id] is networks[capital.id]
+        return networks[city.id].network_id == networks[capital.id].network_id

@@ -3,6 +3,8 @@
 The implementation is independent of Python's ambient random state, allowing
 callers to preserve seeded behavior across runs and separate random streams.
 """
+from dataclasses import dataclass, field
+
 _MAX = 2147483647
 
 
@@ -10,9 +12,15 @@ def seed32(value: int) -> int:
     return (value + 2**31) % 2**32 - 2**31
 
 
+@dataclass
 class MapRandom:
-    def __init__(self, seed: int) -> None:
-        seed = seed32(seed)
+    seed: int
+    _values: list[int] = field(default_factory=list)
+    _index: int = 0
+    _other: int = 21
+
+    def __post_init__(self) -> None:
+        seed = seed32(self.seed)
         previous = 161803398 - (_MAX if seed == -2147483648 else abs(seed))
         self._values = [0] * 56
         self._values[55] = previous

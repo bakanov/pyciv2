@@ -70,6 +70,6 @@ def rebase_aircraft(game: GameState, unit: Unit, tile: Tile) -> AirBase:
     unit.transported_by = base.carrier
     unit.fortified = base.carrier is not None
     unit.movement_remaining = 0.0
-    update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership,
-                      game.visibility, only_owner=unit.owner)
+    game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership,
+                                        game.visibility, only_owner=unit.owner)
     return base

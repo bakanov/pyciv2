@@ -1,4 +1,5 @@
 """PKWARE DCL decompression, translated from the OpenCiv3 Blast decoder."""
+from dataclasses import dataclass
 
 # Translation to managed C# of blast.c/h, published by Mark Adler. The copyright notice
 # for the C implementation is included below. This implementation varies from the C
@@ -59,12 +60,12 @@ EXTRA = (0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8)
 Codebook = dict[tuple[int, int], int]
 
 
+@dataclass
 class _Bits:
-    def __init__(self, data: bytes) -> None:
-        self.data = data
-        self.position = 0
-        self.buffer = 0
-        self.count = 0
+    data: bytes
+    position: int = 0
+    buffer: int = 0
+    count: int = 0
 
     def take(self, width: int) -> int:
         while self.count < width:

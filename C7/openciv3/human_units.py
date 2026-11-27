@@ -179,8 +179,8 @@ class HumanUnits:
             for passenger in passengers:
                 self._cancel(passenger)
                 passenger.transported_by = None
-            update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership,
-                              game.visibility, only_owner=unit.owner)
+            game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership,
+                                                game.visibility, only_owner=unit.owner)
             return f'Unloaded {len(passengers)} unit(s)'
         options = self.boarding_options()
         if options:
@@ -191,8 +191,8 @@ class HumanUnits:
             self._cancel(unit)
             unit.transported_by = carrier.id
             fortify_unit(unit)
-            update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership,
-                              game.visibility, only_owner=unit.owner)
+            game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership,
+                                                game.visibility, only_owner=unit.owner)
             return f'{unit.name} boarded {carrier.name}'
         raise ValueError('No transport order is available here')
 
@@ -580,7 +580,7 @@ class HumanUnits:
         for unit in tuple(game.units):
             if (unit.owner != game.human_player
                     or (unit.goto_destination is None and not (unit.exploring or unit.automating))
-                    or not any(other is unit for other in game.units)):
+                    or not any(other.id == unit.id for other in game.units)):
                 continue
             if unit.exploring:
                 self.continue_exploration(unit, report_move=report_automated_move)

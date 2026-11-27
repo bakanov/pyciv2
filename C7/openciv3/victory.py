@@ -78,7 +78,9 @@ def victory_statuses(game: 'GameState') -> tuple[VictoryStatus, ...]:
         owner = members[0]
         cities = [city for city in game.cities if city.owner in members]
         ids = {city.id for city in cities}
-        known = set().union(*(game.visibility[member].known for member in members))
+        known: set[tuple[int, int]] = set()
+        for member in members:
+            known.update(game.visibility[member].known)
         area = sum((tile.x, tile.y) in known and game.ownership.get((tile.x, tile.y)) in ids for tile in eligible_tiles)
         history = [game.history.get(member, []) for member in members]
         culture = [city.culture.get(city.owner, 0) for city in cities]
@@ -121,7 +123,8 @@ def score_victory_locations(game: 'GameState') -> None:
     scoring = game.scenario.victory_point_rules
     if not game.game_over and scoring is not None and scoring.location:
         for owner in held_victory_locations(game).values():
-            game.players[owner].victory_points += scoring.location
+            player = game.players[owner]
+            player.victory_points += scoring.location
 
 
 def can_launch_spaceship(game: 'GameState', owner: int) -> bool:

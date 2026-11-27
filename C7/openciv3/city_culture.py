@@ -48,8 +48,8 @@ def refresh_ownership(game: GameState) -> None:
                 displaced = True
     if displaced:
         allocate_citizens(game.scenario, game.cities, game.players, game.ownership)
-    update_visibility(game.world, game.cities, game.units, game.scenario.rules,
-                      game.ownership, game.visibility)
+    game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules,
+                                        game.ownership, game.visibility)
 
 
 def advance_city_culture(game: GameState, city: City) -> bool:

@@ -121,7 +121,7 @@ def plan_worker(game: GameState, unit: Unit) -> WorkerPlan | None:
 
 def advance_worker_plan(game: GameState, unit: Unit, plan: WorkerPlan, *,
                         rng: Random | None, work_en_route: bool = True) -> WorkerStep:
-    if not any(other is unit for other in game.units):
+    if not any(other.id == unit.id for other in game.units):
         return WorkerStep(None)
     if unit.movement_remaining <= EPSILON:
         return WorkerStep(plan)

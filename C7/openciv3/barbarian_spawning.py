@@ -71,5 +71,5 @@ def spawn_barbarians(game: GameState, *, rng: Random) -> tuple[Unit, ...]:
         game.units.append(unit)
         created.append(unit)
     if created:
-        update_visibility(game.world, game.cities, game.units, rules, game.ownership, game.visibility)
+        game.visibility = update_visibility(game.world, game.cities, game.units, rules, game.ownership, game.visibility)
     return tuple(created)

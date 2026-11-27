@@ -78,17 +78,17 @@ class CityFood:
     produced: int
     consumed: int
     surplus: int
-    box: int
+    food_box: int
     turns: int | None
 
 
 def city_food(game: GameState, city: City, hydro: Hydrology | None = None) -> CityFood:
     total = city_tile_yields(game, city, hydro)
     limits = game.scenario.rules.global_rules[0]
-    box = food_box(city.size, limits.maximum_level1_city_size, limits.maximum_level2_city_size, limits.food_boxes)
+    required_food = food_box(city.size, limits.maximum_level1_city_size, limits.maximum_level2_city_size, limits.food_boxes)
     consumed = city.size * limits.food_consumption_per_citizen
     surplus = total.food - consumed
-    return CityFood(total.food, consumed, surplus, box, growth_turns(city.food_stored, box, surplus))
+    return CityFood(total.food, consumed, surplus, required_food, growth_turns(city.food_stored, required_food, surplus))
 
 
 @dataclass(frozen=True)

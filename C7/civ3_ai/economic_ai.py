@@ -33,7 +33,7 @@ def reassign_city_citizens(game: GameState, city: City, *, corruption: float,
     center = game.world.tile_at(city.x, city.y)
     assert center is not None
     centers = {(other.x, other.y) for other in game.cities}
-    occupied = {resident.tile_worked for other in game.cities if other is not city for resident in other.residents if resident.tile_worked is not None}
+    occupied = {resident.tile_worked for other in game.cities if other.id != city.id for resident in other.residents if resident.tile_worked is not None}
     owned = {other.id for other in game.cities if other.owner == city.owner}
     candidates = [tile for tile in within_rank(game.world, center, rules.workable_rank)
                   if (tile.x, tile.y) not in centers and game.ownership.get((tile.x, tile.y)) in owned]
@@ -43,7 +43,7 @@ def reassign_city_citizens(game: GameState, city: City, *, corruption: float,
         resident.tile_worked = None
         resident.citizen_type = default
     city.residents.clear()
-    def score(tile: Tile, target_food: int) -> float:
+    def resident_score(tile: Tile, target_food: int) -> float:
         value = tile_yield(tile, player, game.scenario.civilizations[city.owner], rules,
                            river=bool(river_edges(game.world, tile)))
         return tile_assignment_score(value, target_food)
@@ -51,8 +51,8 @@ def reassign_city_citizens(game: GameState, city: City, *, corruption: float,
         city.residents.append(resident)
         food_target = desired_food - city_tile_yields(game, city, hydro).food
         available = [tile for tile in candidates if (tile.x, tile.y) not in occupied]
-        best = max(available, key=lambda tile: score(tile, food_target), default=None)
-        if best is None or score(best, food_target) <= 0:
+        best = max(available, key=lambda tile: resident_score(tile, food_target), default=None)
+        if best is None or resident_score(best, food_target) <= 0:
             resident.citizen_type = specialists[0]
         else:
             resident.tile_worked = (best.x, best.y)
@@ -62,13 +62,13 @@ def reassign_city_citizens(game: GameState, city: City, *, corruption: float,
             if resident.tile_worked is not None:
                 food_target = desired_food - city_tile_yields(game, city, hydro).food
                 workers = [other for other in city.residents if other.tile_worked is not None]
-                def worker_score(index: int) -> float:
+                def worker_resident_score(index: int) -> float:
                     point = workers[index].tile_worked
                     assert point is not None
                     tile = game.world.tile_at(*point)
                     assert tile is not None
-                    return score(tile, food_target)
-                target = workers[min(range(len(workers)), key=worker_score)]
+                    return resident_score(tile, food_target)
+                target = workers[min(range(len(workers)), key=lambda index: worker_resident_score(index))]
             if target.tile_worked is not None:
                 occupied.remove(target.tile_worked)
             target.tile_worked = None

@@ -41,12 +41,12 @@ class DealDirection(Enum):
 
 @dataclass(frozen=True)
 class RecurringDeal:
-    type: DealType
+    deal_type: DealType
     kind: DealKind
     direction: DealDirection
     gold: int = 0
     resource: str = ''
-    duration: int = STANDARD_DEAL_TURNS
+    duration: int = 20
     start: int = 0
     against: int | None = None
 

@@ -15,6 +15,7 @@ def texture_for_junction(terrains: tuple[int, int, int, int], random: MapRandom)
         raise ValueError('Unsupported base terrain for texture assignment')
     normalized = tuple(0 if t == 4 else t for t in terrains)
     kinds = set(normalized)
+    sheet = 0
     if kinds <= {11, 12, 13}:
         if kinds == {13}:
             return 8, random.next(81)

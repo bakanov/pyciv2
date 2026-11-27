@@ -62,7 +62,7 @@ def initialize_units(definition: ScenarioDefinition) -> list[Unit]:
         return resolve_owner(kind, value, definition.assigned_civilizations, len(definition.civilizations))
 
     def create(civilization: int, prototype: int, experience: int, x: int, y: int,
-               name: str = "", ai_strategy: int = -1) -> None:
+               name: str = "", ai_strategy: int = -1) -> Unit:
         if not 0 <= prototype < len(rules.units):
             raise ValueError(f"Invalid unit prototype: {prototype}")
         if not 0 <= experience < len(rules.experience_levels):
@@ -72,9 +72,9 @@ def initialize_units(definition: ScenarioDefinition) -> list[Unit]:
             raise ValueError(f"Unit is outside the map: ({x}, {y})")
         unit_type = rules.units[prototype]
         hit_points = rules.experience_levels[experience].base_hit_points + unit_type.hp_bonus
-        units.append(Unit(len(units), prototype, civilization, civilization, name or unit_type.name,
-                          tile.x, tile.y, tile.x, tile.y, experience, hit_points,
-                          float(unit_type.movement), ai_strategy))
+        return Unit(len(units), prototype, civilization, civilization, name or unit_type.name,
+                    tile.x, tile.y, tile.x, tile.y, experience, hit_points,
+                    float(unit_type.movement), ai_strategy)
 
     for placed in world.units:
         civilization = owner(placed.owner_kind, placed.owner)
@@ -82,7 +82,7 @@ def initialize_units(definition: ScenarioDefinition) -> list[Unit]:
             raise ValueError("Placed unit has no owner")
         prototype = (definition.civilizations[civilization].king_unit
                      if placed.use_civilization_king else placed.prototype)
-        create(civilization, prototype, placed.experience, placed.x, placed.y, placed.name, placed.ai_strategy)
+        units.append(create(civilization, prototype, placed.experience, placed.x, placed.y, placed.name, placed.ai_strategy))
 
     # An explicitly present empty SLOC section disables fallback starting tiles.
     starts = world.starts if "SLOC" in definition.scenario.sections else tuple(
@@ -108,11 +108,11 @@ def initialize_units(definition: ScenarioDefinition) -> list[Unit]:
                 if count < 0:
                     raise ValueError("Negative starting-unit count")
                 for _ in range(count):
-                    create(civilization, prototype, default_experience, start.x, start.y)
+                    units.append(create(civilization, prototype, default_experience, start.x, start.y))
         else:
             for prototype in (global_rules.start_unit_type1, global_rules.start_unit_type2):
                 if prototype >= 0:
-                    create(civilization, prototype, default_experience, start.x, start.y)
+                    units.append(create(civilization, prototype, default_experience, start.x, start.y))
     if definition.options.victory_flags & REGICIDE_MODES:
         for civilization in dict.fromkeys(definition.assigned_civilizations):
             if civilization <= 0 or any(unit.owner == civilization and rules.units[unit.prototype].abilities & UnitAbility.KING
@@ -131,5 +131,5 @@ def initialize_units(definition: ScenarioDefinition) -> list[Unit]:
                 raise ValueError('Regicide requires a king prototype for each civilization')
             count = 7 if definition.options.victory_flags & MASS_REGICIDE else 1
             for _ in range(count):
-                create(civilization, prototype, default_experience, *point)
+                units.append(create(civilization, prototype, default_experience, point[0], point[1]))
     return units

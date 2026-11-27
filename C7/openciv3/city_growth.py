@@ -43,8 +43,8 @@ def can_join_city(game: GameState, unit: Unit, city: City) -> bool:
 
 def join_city(game: GameState, unit: Unit, city: City) -> None:
     if ((unit.x, unit.y) != (city.x, city.y) or not can_join_city(game, unit, city)
-            or not any(other is unit for other in game.units)
-            or not any(other is city for other in game.cities)):
+            or not any(other.id == unit.id for other in game.units)
+            or not any(other.id == city.id for other in game.cities)):
         raise ValueError('This unit cannot join a city here')
     rules = game.scenario.rules
     citizen = next((i for i, kind in enumerate(rules.citizens) if kind.default_citizen), None)
@@ -65,14 +65,14 @@ def advance_city_growth(game: GameState, city: City, hydro: Hydrology | None = N
     """
     hydro = hydro if hydro is not None else Hydrology.from_world(game.world)
     food = city_food(game, city, hydro)
-    city.food_stored = min(city.food_stored + food.surplus, food.box)
+    city.food_stored = min(city.food_stored + food.surplus, food.food_box)
     if city.food_stored < 0:
         city.food_stored = 0
         if city.size == 0:
             return 0
         city.residents.pop()
         return -1
-    if city.food_stored < food.box or not can_grow(game, city, hydro):
+    if city.food_stored < food.food_box or not can_grow(game, city, hydro):
         return 0
     rules = game.scenario.rules
     default = next((index for index, citizen in enumerate(rules.citizens) if citizen.default_citizen), None)

@@ -50,7 +50,7 @@ def transported_units(game: GameState, carrier: Unit) -> tuple[Unit, ...]:
     for unit in game.units:
         if unit.transported_by is not None:
             by_carrier[unit.transported_by].append(unit)
-    pending = deque(by_carrier.get(carrier.id, ()))
+    pending = deque(by_carrier.get(carrier.id, []))
     passengers: list[Unit] = []
     seen = {carrier.id}
     while pending:
@@ -59,7 +59,7 @@ def transported_units(game: GameState, carrier: Unit) -> tuple[Unit, ...]:
             raise ValueError('Invalid transport chain')
         seen.add(passenger.id)
         passengers.append(passenger)
-        pending.extend(by_carrier.get(passenger.id, ()))
+        pending.extend(by_carrier.get(passenger.id, []))
     return tuple(passengers)
 
 
@@ -89,11 +89,10 @@ def transports_to_board(game: GameState, unit: Unit, tile: Tile) -> list[Unit]:
                   and rules.units[other.prototype].orders & UnitOrder.UNLOAD
                   and can_carry(rules.units[other.prototype], kind)
                   and free_capacity(game, other) > 0]
-    def priority(transport: Unit) -> tuple[bool, int, int]:
-        capacity = rules.units[transport.prototype].capacity
-        free = free_capacity(game, transport)
-        return free == capacity, -capacity, free - capacity
-    return sorted(candidates, key=priority)
+    return sorted(candidates, key=lambda transport: (
+        free_capacity(game, transport) == rules.units[transport.prototype].capacity,
+        -rules.units[transport.prototype].capacity,
+        free_capacity(game, transport) - rules.units[transport.prototype].capacity))
 
 
 def resolve_entry(game: GameState, unit: Unit, tile: Tile | None, *, respect_fog: bool = True) -> EntryIntent:
@@ -118,6 +117,7 @@ def resolve_entry(game: GameState, unit: Unit, tile: Tile | None, *, respect_fog
     terrain = rules.terrains[terrain_index]
     overlays = knowledge.known_overlays.get(point, Overlay(0)) if fogged else tile.overlays
     camp = bool(overlays & Overlay.BARBARIAN_CAMP)
+    blocked_for_unit = False
     if terrain.impassable_to is None:
         blocked_for_unit = (terrain.impassable_by_wheeled and bool(kind.abilities & UnitAbility.WHEELED)
                             and not bool(overlays & (Overlay.ROAD | Overlay.RAILROAD)))

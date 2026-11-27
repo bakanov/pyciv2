@@ -91,7 +91,7 @@ class GameState:
         if revealed:
             for knowledge in visibility.values():
                 knowledge.reveal(world, revealed)
-        update_visibility(world, cities, units, scenario.rules, ownership, visibility)
+        visibility = update_visibility(world, cities, units, scenario.rules, ownership, visibility)
         state = cls(scenario, world, players, units, cities, ownership, visibility,
                     built_great_wonders(cities, scenario), diplomacy, next(player.civilization for player in players if player.human),
                     next(i for i, level in enumerate(scenario.difficulties) if level.name == scenario.selected_difficulty),
@@ -149,7 +149,7 @@ class GameState:
         for unit in self.units:
             if unit.transported_by is not None:
                 transport = units_by_id.get(unit.transported_by)
-                if transport is None or transport is unit or transport.owner != unit.owner or (transport.x, transport.y) != (unit.x, unit.y):
+                if transport is None or transport.id == unit.id or transport.owner != unit.owner or (transport.x, transport.y) != (unit.x, unit.y):
                     raise ValueError("Unit has invalid transport reference")
                 seen = {unit.id}
                 ancestor = transport

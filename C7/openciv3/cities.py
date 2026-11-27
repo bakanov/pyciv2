@@ -70,7 +70,9 @@ class City:
         self.producing_inflow = inflow
 
     def validate_production(self, unit_count: int, building_count: int) -> None:
-        if sum(target is not None for target in (self.producing_unit, self.producing_building, self.producing_inflow)) > 1:
+        if ((self.producing_unit is not None and self.producing_building is not None)
+                or (self.producing_unit is not None and self.producing_inflow is not None)
+                or (self.producing_building is not None and self.producing_inflow is not None)):
             raise ValueError('City cannot produce multiple targets simultaneously')
         if self.producing_unit is not None and not 0 <= self.producing_unit < unit_count:
             raise ValueError('Invalid production unit index')

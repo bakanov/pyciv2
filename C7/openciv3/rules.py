@@ -159,7 +159,7 @@ class Terrain:
         bitmap_size = (count + 7) // 8
         bitmap = record.bytes(8, bitmap_size)
         # Variable resource bits precede the fixed-width terrain fields.
-        data = Record(memoryview(record.bytes(8 + bitmap_size, 225)), "TERR", record.encoding)
+        data = Record(record.bytes(8 + bitmap_size, 225), "TERR", record.encoding)
         permissions = data.bytes(104, 8)
         possible = tuple(i for i in range(count) if bitmap[i // 8] & (1 << (i % 8)))
         return cls(data.text(0, 32), data.text(32, 32), possible,

@@ -100,7 +100,7 @@ def fight(game: GameState, attacker: Unit, defender: Unit, *, rng: Random) -> Co
     the legacy success result when its movement was exhausted or blocked.
     """
     impossible = CombatResult(CombatOutcome.IMPOSSIBLE)
-    if not any(unit is attacker for unit in game.units) or not any(unit is defender for unit in game.units):
+    if not any(unit.id == attacker.id for unit in game.units) or not any(unit.id == defender.id for unit in game.units):
         return impossible
     rules = game.scenario.rules
     attack_kind, defense_kind = rules.units[attacker.prototype], rules.units[defender.prototype]
@@ -120,7 +120,7 @@ def fight(game: GameState, attacker: Unit, defender: Unit, *, rng: Random) -> Co
     bombarder: Unit | None = None
     bombard_strength = 0.0
     for unit in game.units:
-        if (unit is defender or unit.transported_by is not None or (unit.x, unit.y) != (defender.x, defender.y)
+        if (unit.id == defender.id or unit.transported_by is not None or (unit.x, unit.y) != (defender.x, defender.y)
                 or unit.defensive_bombards_remaining <= 0):
             continue
         if not game.diplomacy.at_war(attacker.owner, unit.owner):
@@ -139,6 +139,8 @@ def fight(game: GameState, attacker: Unit, defender: Unit, *, rng: Random) -> Co
     retreat_eligible = defender.hit_points > 1 and not any(
         (city.x, city.y) == (defender.x, defender.y) for city in game.cities)
     rounds = 0
+    outcome = CombatOutcome.DEFENDER_KILLED
+    dead, survivor = defender, attacker
     while True:
         rounds += 1
         if rng.random() < odds:

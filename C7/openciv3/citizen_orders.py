@@ -14,7 +14,7 @@ class CitizenAssignment:
 
 
 def assignments(game: GameState, city: City, resident: Resident) -> tuple[CitizenAssignment, ...]:
-    if not any(other is city for other in game.cities) or not any(other is resident for other in city.residents):
+    if not any(other.id == city.id for other in game.cities) or not any(other is resident for other in city.residents):
         raise ValueError('City or resident no longer exists')
     player = game.players[city.owner]
     kinds = game.scenario.rules.citizens

@@ -25,7 +25,7 @@ def capital_score(game: GameState, city: City, *, neighbor_distance: int | None 
     if neighbor_distance is None:
         neighbor_distance = rules.capital_neighbor_distance
     for neighbor in game.cities:
-        if neighbor is city or neighbor.owner != city.owner:
+        if neighbor.id == city.id or neighbor.owner != city.owner:
             continue
         tile = game.world.tile_at(neighbor.x, neighbor.y)
         assert tile is not None
@@ -73,7 +73,7 @@ def raze_cities(game: GameState, cities: Sequence[City]) -> None:
 
 def destroy_city(game: GameState, city: City, *, conquered: bool = False) -> CityDestruction:
     """Destroy the city and garrison, clearing space progress on enemy conquest of a capital."""
-    if not any(other is city for other in game.cities):
+    if not any(other.id == city.id for other in game.cities):
         raise ValueError('City is not in this game')
     player = game.players[city.owner]
     eliminate = False
@@ -116,7 +116,7 @@ def ransack_city(game: GameState, barbarian: Unit, city: City) -> CityRaid:
     """Apply the former Lua raid reward once a barbarian has entered the city."""
     if barbarian.owner != 0 or city.owner == 0 or (barbarian.x, barbarian.y) != (city.x, city.y):
         raise ValueError('Raid requires a barbarian inside a foreign city')
-    if not any(other is city for other in game.cities) or not any(other is barbarian for other in game.units):
+    if not any(other.id == city.id for other in game.cities) or not any(other.id == barbarian.id for other in game.units):
         raise ValueError('Raid participants are not in this game')
     player = game.players[city.owner]
     gold = max(0, player.gold // 4)

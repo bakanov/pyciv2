@@ -2,10 +2,10 @@
 from copy import deepcopy
 from pathlib import Path
 
-from .media import Json, read_object
+from .json_io import Json, read_object
 
 def _load_unit_art() -> dict[str, str]:
-    path = Path(__file__).resolve().parents[1] / 'GameModes/standalone/unit-art.json'
+    path = Path('GameModes/standalone/unit-art.json')
     result: dict[str, str] = {}
     for unit, art in read_object(path).items():
         if not isinstance(art, str):
@@ -18,10 +18,10 @@ UNIT_ART = _load_unit_art()
 
 
 def replacement_art(name: str) -> str:
-    try:
-        return UNIT_ART[name]
-    except KeyError as error:
-        raise ValueError(f'No standalone art replacement for unit: {name}') from error
+    replacement = UNIT_ART.get(name)
+    if replacement is None:
+        raise ValueError(f'No standalone art replacement for unit: {name}')
+    return replacement
 
 
 def standalone_ruleset(base: dict[str, Json]) -> dict[str, Json]:
@@ -42,11 +42,11 @@ def standalone_ruleset(base: dict[str, Json]) -> dict[str, Json]:
         art = prototype.get('art')
         if not isinstance(art, dict):
             raise ValueError(f'Missing art definition for {name}')
-        main = art.get('mainArt')
+        main_art = art.get('mainArt')
         pedia = art.get('pediaArt')
-        if not isinstance(main, dict) or not isinstance(pedia, dict):
+        if not isinstance(main_art, dict) or not isinstance(pedia, dict):
             raise ValueError(f'Incomplete art definition for {name}')
-        main['defaultName'] = replacement
+        main_art['defaultName'] = replacement
         pedia['large'] = 'art/civilopedia/icons/units/unit_large.png'
         pedia['small'] = 'art/civilopedia/icons/units/unit_small.png'
         upgrades = prototype.get('upgradesTo', [])

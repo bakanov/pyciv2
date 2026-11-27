@@ -3,7 +3,6 @@
 These maps still need biomes, rivers, resources, starts and texture assignment
 before they can be used as a playable generated world.
 """
-from collections import deque
 from dataclasses import dataclass, replace
 from enum import Enum
 
@@ -40,9 +39,11 @@ def label_continents(world: WorldMap) -> WorldMap:
         if point in labels:
             continue
         labels[point] = identifier
-        pending = deque([origin])
-        while pending:
-            tile = pending.popleft()
+        pending = [origin]
+        cursor = 0
+        while cursor < len(pending):
+            tile = pending[cursor]
+            cursor += 1
             for neighbor in world.neighbors(tile):
                 point = neighbor.x, neighbor.y
                 if (point not in labels and is_water(neighbor) == is_water(tile)

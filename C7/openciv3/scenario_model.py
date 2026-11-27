@@ -157,7 +157,7 @@ class ScenarioOptions:
     map_visible: bool = False
     start_month: int = 1
     start_week: int = 1
-    time_scale: tuple[tuple[int, int], ...] = DEFAULT_SCALE
+    time_scale: tuple[tuple[int, int], ...] = ((25, 50), (25, 40), (40, 25), (50, 20), (100, 10), (100, 5), (100, 2))
     start_day: int = 1
     start_hour: int = 12
     negative_label: str = 'BC'
@@ -228,7 +228,7 @@ class ScenarioDefinition:
         if self.source.suffix.casefold() != '.biq':
             return {}
         owners: dict[tuple[int, int], int] = {}
-        for index, raw in enumerate(self.scenario.sections.get('CLNY', ())):
+        for index, raw in enumerate(self.scenario.sections.get('CLNY', [])):
             record = Record(raw, 'CLNY', self.scenario.encoding)
             tile = world.tile_at(record.integer(12), record.integer(16))
             if tile is None or tile.colony != index:
@@ -362,6 +362,7 @@ class ScenarioDefinition:
         Random(seed).shuffle(available)
         pool = iter(available)
         assigned = tuple(slot.civilization if slot.civilization >= 0 else next(pool, -1) for slot in slots)
+        human_ids: set[int] = set()
         if slots:
             human_ids = {index for index, slot in zip(assigned, slots) if index > 0 and slot.human_allowed}
         else:

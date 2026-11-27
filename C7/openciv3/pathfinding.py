@@ -1,15 +1,15 @@
 """Movement costs and shortest unit routes on the staggered world map."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from heapq import heappop, heappush
 from itertools import count
 
 from .game_state import GameState
 from .hydrology import is_water, land_strip, river_edges
-from .rules import TechnologyEffect
+from .rules import TechnologyEffect, Terrain
 from .unit_entry import EntryIntent, resolve_entry
 from .unit_rules import UnitAbility, UnitDomain
 from .units import Unit
-from .visibility import DIRECTIONS
+from .visibility import DIRECTIONS, TileKnowledge
 from .world import Overlay, Tile
 
 Point = tuple[int, int]
@@ -26,27 +26,40 @@ def movement_cost(game: GameState, owner: int, source: Tile, target: Tile,
     return _MovementCosts(game, owner, passage, prototype, respect_fog).edge(source, target)
 
 
+@dataclass
 class _MovementCosts:
     """Reuse the fixed rules and territorial context during a route search."""
 
-    def __init__(self, game: GameState, owner: int, passage: frozenset[int],
-                 prototype: int | None, respect_fog: bool) -> None:
-        self.game = game
-        self.owner = owner
-        self.passage = passage | game.diplomacy.passage_grants(owner)
-        self.respect_fog = respect_fog
-        player = game.players[owner]
-        self.preview = respect_fog and player.human
-        self.knowledge = game.visibility[owner]
-        rules = game.scenario.rules
+    game: GameState
+    owner: int
+    passage: frozenset[int]
+    prototype: int | None
+    respect_fog: bool
+    preview: bool = False
+    knowledge: TileKnowledge = field(default_factory=TileKnowledge)
+    terrains: tuple[Terrain, ...] = ()
+    exempt: frozenset[int] = frozenset()
+    all_terrain_as_roads: bool = False
+    bridges: bool = False
+    city_owners: dict[int, int] = field(default_factory=dict)
+    city_points: set[tuple[int, int]] = field(default_factory=set)
+    road: float = 0.0
+    railroad: float = 0.0
+
+    def __post_init__(self) -> None:
+        self.passage = self.passage | self.game.diplomacy.passage_grants(self.owner)
+        player = self.game.players[self.owner]
+        self.preview = self.respect_fog and player.human
+        self.knowledge = self.game.visibility[self.owner]
+        rules = self.game.scenario.rules
         self.terrains = rules.terrains
-        kind = rules.units[prototype] if prototype is not None else None
+        kind = rules.units[self.prototype] if self.prototype is not None else None
         self.exempt = frozenset(kind.ignore_movement_cost) if kind is not None else frozenset()
         self.all_terrain_as_roads = kind is not None and bool(kind.abilities & UnitAbility.ALL_TERRAIN_AS_ROADS)
         self.bridges = any(rules.technologies[tech].effects & TechnologyEffect.BRIDGES
                            for tech in player.known_technologies)
-        self.city_owners = {city.id: city.owner for city in game.cities}
-        self.city_points = {(city.x, city.y) for city in game.cities}
+        self.city_owners = {city.id: city.owner for city in self.game.cities}
+        self.city_points = {(city.x, city.y) for city in self.game.cities}
         self.road = rules.global_rules[0].road_movement_cost if rules.global_rules else 1 / 3
         self.railroad = rules.global_rules[0].railroad_movement_cost if rules.global_rules else 0.0
 
@@ -186,7 +199,7 @@ def find_path(game: GameState, unit: Unit, destination: Tile,
             if kind.domain == UnitDomain.SEA and (not human or goal in known) and land_strip(world, current, neighbor):
                 continue
             intent = resolve_entry(game, unit, neighbor)
-            if not (intent.forceable if other == goal else intent.peaceful and intent is not EntryIntent.LOAD):
+            if not (intent.forceable if other == goal else intent.peaceful and intent != EntryIntent.LOAD):
                 continue
             edge = movement.edge(current, neighbor)
             if edge < 0:

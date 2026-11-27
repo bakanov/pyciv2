@@ -183,10 +183,12 @@ class WorldMap:
                      tuple(PlacedUnit.from_record(unit) for unit in records("UNIT")),
                      tuple(StartingLocation(OwnerKind(start.integer(4)), start.integer(8),
                                             start.integer(12), start.integer(16)) for start in records("SLOC")))
-        placements: tuple[PlacedCity | PlacedUnit, ...] = (*result.cities, *result.units)
-        for entity in placements:
-            if result.tile_at(entity.x, entity.y) is None:
-                raise ValueError(f"Placement is outside the map: ({entity.x}, {entity.y})")
+        for city in result.cities:
+            if result.tile_at(city.x, city.y) is None:
+                raise ValueError(f"Placement is outside the map: ({city.x}, {city.y})")
+        for unit in result.units:
+            if result.tile_at(unit.x, unit.y) is None:
+                raise ValueError(f"Placement is outside the map: ({unit.x}, {unit.y})")
 
         claimed = {(tile.x, tile.y) for start in result.starts
                    if (tile := result.tile_at(start.x, start.y)) is not None}

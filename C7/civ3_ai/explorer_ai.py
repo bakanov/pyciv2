@@ -103,7 +103,7 @@ def advance_exploration_plan(game: GameState, unit: Unit, plan: ExplorationPlan,
     safe_sea = avoid_wreck and safe_sea_travel(game, unit.owner)
     origin = game.world.tile_at(unit.x, unit.y)
     endangered = avoid_wreck and origin is not None and hazardous_waters(kind, origin, safe_sea=safe_sea)
-    if (not any(other is unit for other in game.units) or (plan.path.destination in knowledge.known and not endangered)
+    if (not any(other.id == unit.id for other in game.units) or (plan.path.destination in knowledge.known and not endangered)
             or (unit.x, unit.y) == plan.path.destination or not plan.path.steps):
         knowledge.exploration_targets.pop(unit.id, None)
         return ExplorationStep(None)

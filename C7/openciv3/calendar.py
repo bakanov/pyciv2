@@ -34,7 +34,7 @@ class Calendar:
     start_week: int = 1
     start_day: int = 1
     start_hour: int = 12
-    scale: tuple[tuple[int, int], ...] = DEFAULT_SCALE
+    scale: tuple[tuple[int, int], ...] = ((25, 50), (25, 40), (40, 25), (50, 20), (100, 10), (100, 5), (100, 2))
     negative_label: str = 'BC'
     positive_label: str = 'AD'
 

@@ -107,7 +107,7 @@ def combat_strength(game: GameState, unit: Unit, role: CombatRole, *,
                     improvements: ImprovementDefense | None = None) -> float:
     kind = game.scenario.rules.units[unit.prototype]
     base = kind.defense if role.defending else kind.attack if role == CombatRole.ATTACK else kind.bombard_strength
-    multiplier = max(0.0,1 + sum(bonus.amount for bonus in strength_bonuses(
+    multiplier = max(0.0,1.0 + sum(bonus.amount for bonus in strength_bonuses(
         game,unit,role,attack_from=attack_from,improvements=improvements)))
     return base * multiplier
 
@@ -117,7 +117,7 @@ def top_defender(game: GameState, attacker: Unit, tile: Tile, *,
     """Prefer hostile matching-domain units, then defense times HP; stable ties."""
     domain = game.scenario.rules.units[attacker.prototype].domain
     candidates = [unit for unit in game.units if (unit.x,unit.y) == (tile.x,tile.y)
-                  and unit is not attacker and unit.transported_by is None and unit.hit_points > 0
+                  and unit.id != attacker.id and unit.transported_by is None and unit.hit_points > 0
                   and game.scenario.rules.units[unit.prototype].domain == domain]
     return max(candidates,key=lambda unit: (
         game.diplomacy.at_war(attacker.owner,unit.owner),

@@ -38,7 +38,7 @@ def facing_toward(world: WorldMap, origin: tuple[int, int], target: tuple[int, i
 class Pose:
     action: str
     started: float
-    loop: bool
+    loops: bool
     transition: bool
 
 
@@ -62,6 +62,7 @@ class UnitAnimation:
     runs: dict[int, UnitMotion] = field(default_factory=dict)
 
     def pose(self, unit: Unit, now: float, job_order: str = '', *, job_animation: str = '') -> Pose:
+        action = ''
         if unit.worker_job is not None:
             action = job_animation or JOB_ACTIONS.get(job_order.replace(' ', ''), 'DEFAULT')
         else:
@@ -104,9 +105,9 @@ class UnitAnimation:
 def frame_at(pose: Pose, now: float, frames: int, speed_ms: int, *, animate: bool = True) -> tuple[int, bool]:
     if frames <= 0:
         raise ValueError('Animation must have frames')
-    if not animate or (not pose.loop and not pose.transition):
+    if not animate or (not pose.loops and not pose.transition):
         return frames - 1, False
     index = int(max(0.0, now - pose.started) * 1000 / max(1, speed_ms))
-    if pose.loop:
+    if pose.loops:
         return index % frames, frames > 1
     return min(index, frames - 1), index < frames - 1

@@ -31,9 +31,10 @@ def plan_settler(game: 'GameState', unit: 'Unit') -> SettlerMission:
         raise ValueError('Unit cannot found cities')
     old = unit.settler_mission
     excluded = set() if old is None else set(old.excluded)
+    destination: Point | None = None
     if (unit.x, unit.y) not in excluded and not any(city.owner == unit.owner for city in game.cities) and not any(
             (city.x, city.y) == (unit.x, unit.y) for city in game.cities):
-        destination: Point | None = (unit.x, unit.y)
+        destination = (unit.x, unit.y)
     else:
         scores = settlement_scores(game, game.players[unit.owner], (unit.x, unit.y),
             reserved=reserved_settlements(game, unit.owner, excluding_unit=unit.id), excluded=frozenset(excluded))

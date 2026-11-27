@@ -4,8 +4,8 @@ from dataclasses import dataclass, replace
 from .binary import Record
 from strategy.random import seed32
 from .players import Player
-from .rules import RuleCatalog
-from .world import OwnerKind, StartingLocation, WorldMap
+from .rules import RuleCatalog, Yield
+from .world import OwnerKind, StartingLocation, Tile, WorldMap
 from .world_biomes import Temperature, add_biomes
 from .world_elevation import WorldAge, add_elevation
 from .world_extras import add_barbarian_camps, add_bonus_grassland
@@ -104,8 +104,10 @@ def generate_world(settings: WorldSettings, rules: RuleCatalog,
     shape = generate_terrain(settings, vegetation)
     world = add_resources(shape.world, rules.resources, rules.terrains, workable_rank=workable_rank)
     world = add_bonus_grassland(world)
-    starts = choose_starts(world, rules.resources, rules.terrains,
-                           lambda tile: tile_yield(tile, neutral, None, rules),
+    def neutral_yield(tile: Tile) -> Yield:
+        return tile_yield(tile, neutral, None, rules)
+
+    starts = choose_starts(world, rules.resources, rules.terrains, neutral_yield,
                            workable_rank=workable_rank)
     world = replace(world, starts=tuple(StartingLocation(OwnerKind.NONE, -1, x, y) for x, y in starts.points))
     world = add_barbarian_camps(world, rules.resources, settings.barbarian_activity,

@@ -51,12 +51,14 @@ def split_regions(world: WorldMap) -> tuple[int, ...]:
             walked.append(current)
             directions = [(0, -2), (0, 2), (2, 0), (-2, 0)]
             random.shuffle(directions)
+            found = False
             for dx, dy in directions:
                 neighbor = world.tile_at(current.x + dx, current.y + dy)
                 if neighbor is not None and available(neighbor):
                     current = neighbor
+                    found = True
                     break
-            else:
+            if not found:
                 break
         # Delay assignment until every roll has been made. A tile bordering
         # multiple walk tiles gets multiple chances, as in the original method.

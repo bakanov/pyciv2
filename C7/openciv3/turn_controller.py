@@ -93,7 +93,8 @@ class TurnController:
             previous = self.ai.strategy_updates.get(player.civilization)
             result = self.ai.play_turn(game, player.civilization, rng=self.rng)
             update = self.ai.strategy_updates.get(player.civilization)
-            declaration = update.declaration if update is not None and update is not previous else None
+            declaration = (update.declaration if update is not None and update.declaration is not None
+                           and (previous is None or update.declaration != previous.declaration) else None)
             if isinstance(result, AITradePause):
                 self._pending_declaration = declaration
                 return result

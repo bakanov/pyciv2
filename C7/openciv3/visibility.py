@@ -99,11 +99,11 @@ def unit_sight(world: WorldMap, center: Tile, *, radar: bool = False, radar_radi
 
 def update_visibility(world: WorldMap, cities: Sequence[City], units: Sequence[Unit], rules: RuleCatalog,
                       ownership: Mapping[Point, int], knowledge: dict[int, TileKnowledge],
-                      *, radar_radius: int | None = None, only_owner: int | None = None) -> None:
+                      *, radar_radius: int | None = None, only_owner: int | None = None) -> dict[int, TileKnowledge]:
     if radar_radius is None:
         radar_radius = rules.global_rules[0].radar_tile_visibility if rules.global_rules else 2
     cities_by_id = {city.id: city for city in cities}
-    owners = knowledge if only_owner is None else (only_owner,)
+    owners = list(knowledge) if only_owner is None else [only_owner]
     visible: dict[int, set[Point]] = {owner: set() for owner in owners}
     occupied: dict[tuple[int, Point], bool] = {}
     for unit in units:
@@ -117,7 +117,9 @@ def update_visibility(world: WorldMap, cities: Sequence[City], units: Sequence[U
         center = world.tile_at(*point)
         if center is None:
             raise ValueError(f"Unit is outside the map at {point}")
-        visible[owner].update(unit_sight(world, center, radar=radar, radar_radius=radar_radius, terrains=rules.terrains))
+        sight = visible[owner]
+        sight.update(unit_sight(world, center, radar=radar, radar_radius=radar_radius, terrains=rules.terrains))
+        visible[owner] = sight
     for point, city_id in ownership.items():
         owner = cities_by_id[city_id].owner
         if only_owner is not None and owner != only_owner:
@@ -125,10 +127,12 @@ def update_visibility(world: WorldMap, cities: Sequence[City], units: Sequence[U
         center = world.tile_at(*point)
         if center is None:
             raise ValueError(f"Owned tile is outside the map at {point}")
-        visible[owner].add(point)
+        sight = visible[owner]
+        sight.add(point)
         # Units supply their own LOS on occupied territory, as in TileKnowledge.
         if (owner, point) not in occupied:
-            visible[owner].update((neighbor.x, neighbor.y) for neighbor in world.neighbors(center))
+            sight.update((neighbor.x, neighbor.y) for neighbor in world.neighbors(center))
+        visible[owner] = sight
     for tile in world.tiles:
         if not tile.overlays & Overlay.OUTPOST:
             continue
@@ -139,6 +143,12 @@ def update_visibility(world: WorldMap, cities: Sequence[City], units: Sequence[U
         if outpost_owner is None or outpost_owner not in visible or territory_owner not in (None, outpost_owner):
             continue
         radius = 4 if tile.overlay_terrain == 6 else 3 if tile.overlay_terrain == 5 else 2
-        visible[outpost_owner].update(unit_sight(world, tile, radar=True, radar_radius=radius))
+        sight = visible[outpost_owner]
+        sight.update(unit_sight(world, tile, radar=True, radar_radius=radius))
+        visible[outpost_owner] = sight
     for owner, sight in visible.items():
-        knowledge[owner].observe(world, sight)
+        refreshed = knowledge[owner]
+        refreshed.visible = set(sight)
+        refreshed.reveal(world, sight)
+        knowledge[owner] = refreshed
+    return knowledge

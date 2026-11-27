@@ -16,6 +16,7 @@ def land_strip(world: WorldMap, first: Tile, second: Tile) -> bool:
         return False
     dx = axis_delta(second.x, first.x, world.width, world.wrap_x)
     dy = axis_delta(second.y, first.y, world.height, world.wrap_y)
+    sides: tuple[tuple[int, int], ...] = ()
     if dx == 0 and abs(dy) == 2:
         sides = ((-1, dy // 2), (1, dy // 2))
     elif dy == 0 and abs(dx) == 2:

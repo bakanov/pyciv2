@@ -28,9 +28,9 @@ def damage_improvement(game: GameState, tile: Tile, improvement: Overlay) -> Non
     overlays = (tile.overlays & ~improvement) | downgrade.get(improvement, Overlay(0))
     installation = overlays & (Overlay.AIRFIELD | Overlay.RADAR_TOWER | Overlay.OUTPOST)
     revised = replace(tile, overlays=overlays, installation_owner=tile.installation_owner if installation else None)
-    game.world = replace(game.world, tiles=tuple(revised if item is tile else item for item in game.world.tiles))
+    game.world = replace(game.world, tiles=tuple(revised if (item.x, item.y) == (tile.x, tile.y) else item for item in game.world.tiles))
     game.scenario.world = game.world
-    update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
+    game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
 
 
 class BombardKind(Enum):
@@ -169,7 +169,7 @@ def _resolve_bombardment(game: GameState, unit: Unit, tile: Tile, city: City | N
         if defender.hit_points == 0:
             promotion = roll_promotion(game, unit, defender, rng)
             removal = remove_unit(game, defender)
-            update_visibility(game.world, game.cities, game.units, rules, game.ownership, game.visibility)
+            game.visibility = update_visibility(game.world, game.cities, game.units, rules, game.ownership, game.visibility)
         return BombardResult(hits, f'{defender.name} took {hits} damage' if hits else 'Bombardment missed',
                              promotion, removal)
     if city is not None:

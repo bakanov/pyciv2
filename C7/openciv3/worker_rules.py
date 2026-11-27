@@ -25,7 +25,7 @@ IMPROVEMENTS = {'BuildRoad': Overlay.ROAD, 'BuildRailroad': Overlay.RAILROAD,
                 'BuildMine': Overlay.MINE, 'Irrigate': Overlay.IRRIGATION,
                 'BuildFortress': Overlay.FORTRESS, 'BuildBarricade': Overlay.BARRICADE,
                 **INSTALLATIONS}
-DEFAULT_VALIDATORS = {
+DEFAULT_VALIDATORS: dict[str, tuple[WorkerValidator, ...]] = {
     'BuildMine': (WorkerValidator.MINE,),
     'Irrigate': (WorkerValidator.IRRIGATE,),
     'ClearForest': (WorkerValidator.CLEAR_FOREST,),
@@ -50,15 +50,14 @@ def improvement_for(job: WorkerJob) -> Overlay:
 
 def improvement_yield(terrain: Terrain, flag: Overlay) -> Yield:
     improvements = terrain.improvements
-    match flag:
-        case Overlay.ROAD:
-            return improvements.road
-        case Overlay.RAILROAD:
-            return improvements.railroad
-        case Overlay.MINE:
-            return improvements.mine
-        case Overlay.IRRIGATION:
-            return improvements.irrigation
+    if flag == Overlay.ROAD:
+        return improvements.road
+    if flag == Overlay.RAILROAD:
+        return improvements.railroad
+    if flag == Overlay.MINE:
+        return improvements.mine
+    if flag == Overlay.IRRIGATION:
+        return improvements.irrigation
     return next((value for overlay, value in terrain.extra_improvement_yields if overlay == flag), Yield(0, 0, 0))
 
 

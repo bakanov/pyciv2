@@ -1,9 +1,12 @@
 """Bounds-checked field access for binary Civ III records."""
+from dataclasses import dataclass
+
+
+@dataclass
 class Record:
-    def __init__(self, data: memoryview, section: str, encoding: str = "cp1252") -> None:
-        self.data = data
-        self.section = section
-        self.encoding = encoding
+    data: bytes
+    section: str
+    encoding: str = "cp1252"
 
     def bytes(self, offset: int, length: int) -> bytes:
         if min(offset, length) < 0 or offset + length > len(self.data):

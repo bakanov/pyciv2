@@ -118,12 +118,13 @@ def generate_scenario_map(definition: ScenarioDefinition) -> ScenarioDefinition:
     size = definition.world_size
     if size is None:
         source = definition.scenario if 'WSIZ' in definition.scenario.sections else definition.defaults
-        rows = source.sections.get('WSIZ', ())
-        if not rows:
+        rows = source.sections.get('WSIZ', [])
+        if len(rows) == 0:
             raise ValueError('The scenario needs a world size to generate a map')
         size = WorldSize.from_record(Record(rows[len(rows) // 2], 'WSIZ', source.encoding))
     allowed = definition.options.allowed_civilizations
-    if definition.slots:
+    participants: tuple[int, ...] = ()
+    if len(definition.slots) > 0:
         participants = tuple(dict.fromkeys(civ for civ in definition.assigned_civilizations if civ in allowed and civ > 0))
     else:
         opponents = tuple('Random' for _ in range(max(0, min(size.civilization_count, sum(civ > 0 for civ in allowed)) - 1)))
@@ -131,9 +132,9 @@ def generate_scenario_map(definition: ScenarioDefinition) -> ScenarioDefinition:
         selection = PlayerSelection(definition.selected_civilization, definition.selected_difficulty, opponents)
         participants = select_civilizations(definition, selection, definition.seed)
     size = replace(size, civilization_count=len(participants))
-    characteristics = definition.scenario.sections.get('WCHR')
+    characteristics: list[bytes] = definition.scenario.sections.get('WCHR', [])
     settings = (WorldSettings.from_biq(size, definition.seed, Record(characteristics[0], 'WCHR'))
-                if characteristics else WorldSettings(size, definition.seed))
+                if len(characteristics) > 0 else WorldSettings(size, definition.seed))
     generated = generate_world(settings, definition.rules)
     if not generated.complete:
         raise ValueError('Map generation could not place all scenario starting locations')

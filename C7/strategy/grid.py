@@ -1,6 +1,9 @@
 """Geometry for wrapped, staggered grids with eight neighboring directions."""
 from collections.abc import Iterator
-from typing import Protocol, TypeVar
+from typing import Protocol, TYPE_CHECKING, TypeVar
+
+if TYPE_CHECKING:
+    from openciv3.world import Tile, WorldMap
 
 
 class GridPoint(Protocol):
@@ -9,6 +12,20 @@ class GridPoint(Protocol):
 
     @property
     def y(self) -> int: ...
+
+
+class DistanceMap(Protocol):
+    @property
+    def width(self) -> int: ...
+
+    @property
+    def height(self) -> int: ...
+
+    @property
+    def wrap_x(self) -> bool: ...
+
+    @property
+    def wrap_y(self) -> bool: ...
 
 
 MapPoint = TypeVar("MapPoint", bound=GridPoint, covariant=True)
@@ -41,19 +58,19 @@ def axis_delta(first: int, second: int, extent: int, wrap: bool) -> int:
     return delta
 
 
-def distance(world: GridMap[Point], first: GridPoint, second: GridPoint) -> int:
+def distance(world: DistanceMap, first: GridPoint, second: GridPoint) -> int:
     dx = abs(axis_delta(first.x, second.x, world.width, world.wrap_x))
     dy = abs(axis_delta(first.y, second.y, world.height, world.wrap_y))
     return (dx + dy) // 2
 
 
-def rank_distance(world: GridMap[Point], first: GridPoint, second: GridPoint) -> int:
+def rank_distance(world: DistanceMap, first: GridPoint, second: GridPoint) -> int:
     dx = abs(axis_delta(first.x, second.x, world.width, world.wrap_x))
     dy = abs(axis_delta(first.y, second.y, world.height, world.wrap_y))
     return (dx + dy) // 2 + abs(dx - dy) // 4
 
 
-def ring(world: GridMap[Point], center: Point, radius: int, *, clockwise: bool = True) -> Iterator[Point]:
+def ring(world: 'WorldMap', center: 'Tile', radius: int, *, clockwise: bool = True) -> Iterator['Tile']:
     """Visit from north, including square corners; skip off-map positions."""
     if radius < 0:
         raise ValueError("Ring radius must be nonnegative")
@@ -70,7 +87,7 @@ def ring(world: GridMap[Point], center: Point, radius: int, *, clockwise: bool =
             x, y = x + dx, y + dy
 
 
-def within_rank(world: GridMap[Point], center: Point, rank: int) -> Iterator[Point]:
+def within_rank(world: 'WorldMap', center: 'Tile', rank: int) -> Iterator['Tile']:
     """Spiral order, with duplicate wrapped tiles removed on small maps."""
     if rank < 0:
         raise ValueError("Border rank must be nonnegative")

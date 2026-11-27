@@ -19,7 +19,7 @@ from .world import Overlay
 
 
 def can_found_city(game: GameState, settler: Unit) -> bool:
-    if (settler.transported_by is not None or not any(unit is settler for unit in game.units)
+    if (settler.transported_by is not None or not any(unit.id == settler.id for unit in game.units)
             or game.players[settler.owner].defeated):
         return False
     if not game.scenario.rules.units[settler.prototype].orders & UnitOrder.BUILD_CITY:

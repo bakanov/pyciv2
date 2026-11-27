@@ -27,7 +27,7 @@ def resolve_moods(laborers: int, born_content: int, content_points: int, happy_p
         raise ValueError('Invalid citizen counts')
     H, C, U = CitizenMood.HAPPY, CitizenMood.CONTENT, CitizenMood.UNHAPPY
     moods = [C] * min(laborers, born_content) + [U] * max(0, laborers - born_content)
-    def move(count: int, source: CitizenMood, target: CitizenMood) -> int:
+    def move_residents(count: int, source: CitizenMood, target: CitizenMood) -> int:
         moved = 0
         for i, mood in enumerate(moods):
             if moved >= count:
@@ -37,21 +37,21 @@ def resolve_moods(laborers: int, born_content: int, content_points: int, happy_p
                 moved += 1
         return moved
     def happiness(points: int) -> None:
-        points -= move(points, C, H)
-        points -= 2 * move(points // 2, U, H)
-        move(points, U, C)
+        points -= move_residents(points, C, H)
+        points -= 2 * move_residents(points // 2, U, H)
+        move_residents(points, U, C)
     if happy_points >= 0:
         if content_points >= 0:
-            move(content_points, U, C)
+            move_residents(content_points, U, C)
             happiness(happy_points)
         else:
             happiness(max(0, happy_points + content_points))
-            move(max(0, -content_points - happy_points), H, C)
+            move_residents(max(0, -content_points - happy_points), H, C)
     elif content_points >= 0:
-        move(max(0, -happy_points - content_points), C, U)
-        move(max(0, content_points + happy_points), U, C)
+        move_residents(max(0, -happy_points - content_points), C, U)
+        move_residents(max(0, content_points + happy_points), U, C)
     else:
-        move(-happy_points, C, U)
+        move_residents(-happy_points, C, U)
     return moods
 
 
@@ -90,7 +90,7 @@ def recalculate_moods(game: GameState, city: City, corruption: float, luxury_cou
                 continue
             if building.effects & BuildingEffect.WONDER and building.doubles_happiness >= 0:
                 doubled.add(building.doubles_happiness)
-            if source is city:
+            if source.id == city.id:
                 continue
             if building.effects & BuildingEffect.CONTINENTAL_MOOD_EFFECTS and tile.continent != center.continent:
                 continue

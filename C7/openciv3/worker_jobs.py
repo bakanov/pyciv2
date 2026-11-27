@@ -14,7 +14,7 @@ from .worker_rules import INSTALLATION_FLAGS, can_work, improvement_for, meets_j
 from .world import Overlay, Tile
 from .world_vegetation import FOREST
 
-DEFAULT_EFFECTS = {
+DEFAULT_EFFECTS: dict[str, tuple[WorkerEffect, ...]] = {
     'ClearForest': (WorkerEffect.CLEAR_FOREST,),
     'ClearWetlands': (WorkerEffect.CLEAR_WETLANDS,),
 }
@@ -43,13 +43,13 @@ def turns_to_finish(game: GameState, unit: Unit, job: int) -> int | None:
     if tile is None:
         raise ValueError('Worker is outside the map')
     workers = _workers(game, unit, job)
-    speed = worker_speed(game, unit) + sum(worker_speed(game, other) for other in workers if other is not unit)
+    speed = worker_speed(game, unit) + sum(worker_speed(game, other) for other in workers if other.id != unit.id)
     remaining = worker_job_cost(game, tile, game.scenario.rules.worker_jobs[job]) - sum(other.worker_progress for other in workers)
     return max(0, ceil(remaining / speed)) if speed > 0 else None
 
 
 def assign_worker_job(game: GameState, unit: Unit, job: int) -> JobCompletion | None:
-    if not any(other is unit for other in game.units) or not can_work(game, unit, job):
+    if not any(other.id == unit.id for other in game.units) or not can_work(game, unit, job):
         raise ValueError('Worker cannot perform this job')
     if unit.worker_job != job:
         unit.worker_progress = 0.0
@@ -81,6 +81,7 @@ def _forest_shields(game: GameState, tile: Tile) -> tuple[int | None, int]:
             continue
         player = game.players[city.owner]
         difficulty = game.scenario.difficulties[game.difficulty]
+        cost = 0
         if city.producing_building is not None:
             building = rules.buildings[city.producing_building]
             if building.effects & (E.WONDER | E.SMALL_WONDER):
@@ -139,7 +140,7 @@ def _complete(game: GameState, unit: Unit, job: int, tile: Tile) -> JobCompletio
             if can_extend and meets_job_requirements(game, owner, center, worker_job):
                 connected = replace(center, overlays=(center.overlays & ~route) | improvement)
                 game.world = replace(game.world, tiles=tuple(
-                    connected if other is center else other for other in game.world.tiles))
+                    connected if (other.x, other.y) == (center.x, center.y) else other for other in game.world.tiles))
     game.scenario.world = game.world
     workers = _workers(game, unit, job)
     for other in workers:
@@ -147,7 +148,7 @@ def _complete(game: GameState, unit: Unit, job: int, tile: Tile) -> JobCompletio
     if improvement & INSTALLATION_FLAGS:
         remove_unit(game, unit)
     else:
-        update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
+        game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
     return JobCompletion(job, (tile.x, tile.y), tuple(other.id for other in workers), shield_city, shields)
 
 

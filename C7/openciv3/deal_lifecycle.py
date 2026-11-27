@@ -51,9 +51,10 @@ def expire_deals(game: GameState, owner: int) -> tuple[RecurringDeal, ...]:
             if reverse is not None and counterpart in reverse.deals:
                 reverse.deals.remove(counterpart)
             if deal.kind == DealKind.RIGHT_OF_PASSAGE:
-                for relation in (relationship, reverse):
-                    if relation is not None:
-                        relation.right_of_passage = any(
-                            remaining.kind == DealKind.RIGHT_OF_PASSAGE for remaining in relation.deals)
+                relationship.right_of_passage = any(
+                    remaining.kind == DealKind.RIGHT_OF_PASSAGE for remaining in relationship.deals)
+                if reverse is not None:
+                    reverse.right_of_passage = any(
+                        remaining.kind == DealKind.RIGHT_OF_PASSAGE for remaining in reverse.deals)
             expired.append(deal)
     return tuple(expired)

@@ -1,5 +1,3 @@
-"""Godot-free text frontend for OpenCiv3."""
+"""Godot-free text frontends for OpenCiv3."""
 
-from .session import ConsoleSession
-
-__all__ = ["ConsoleSession"]
+__all__: list[str] = []

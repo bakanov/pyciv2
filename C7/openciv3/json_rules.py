@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
 
-from .media import Json
+from .json_io import Json
 from .rules import RuleCatalog, Technology, TechnologyEffect, Resource, ResourceKind, Terrain, Yield, ImprovementYields, CitizenType, WorkerJob, ExperienceLevel, FoliageAction
 from .rules import WorkerEffect, WorkerScore, WorkerValidator
 from .government_rules import Government
@@ -190,7 +190,7 @@ def decode_foundational_rules(root: dict[str, Json]) -> FoundationalRules:
                                       or isinstance(promotion, bool) or not 0 <= promotion <= 1):
             raise ValueError('promotionChance must be a probability between 0 and 1')
         experience.append(ExperienceLevel(text(row, 'displayName'), integer(row, 'baseHitPoints'),
-                                          chance * 100, None if promotion is None else float(promotion)))
+                                          float(chance) * 100, None if promotion is None else float(promotion)))
     return FoundationalRules(tuple(technologies), tuple(resources), decode_terrains(root, resource_ids),
                              decode_units(root, tech_ids, resource_ids, tuple(workers)),
                              decode_buildings(root, tech_ids, resource_ids), citizens, tuple(workers), governments,
@@ -292,7 +292,7 @@ def decode_terrains(root: dict[str, Json], resources: dict[str, int]) -> tuple[T
             improvement_yields=bonuses,
             extra_improvement_yields=tuple((flag, bonus_for(values, key))
                                            for flag, values in extra_improvements if key in values),
-            defense_bonus=round(amount * 100), movement_cost=integer(row, 'movementCost'),
+            defense_bonus=round(float(amount) * 100), movement_cost=integer(row, 'movementCost'),
             yields=Yield(integer(row, 'baseFoodProduction'), integer(row, 'baseShieldProduction'),
                          integer(row, 'baseCommerceProduction')),
             worker_job=foliage_actions.get(text(row, 'allowedFoliageAction'), FoliageAction.NONE),
@@ -418,7 +418,7 @@ def percentage(row: dict[str, Json], key: str) -> int:
     value = row.get(key, 0)
     if not isinstance(value, (int, float)) or isinstance(value, bool):
         raise ValueError(f'{key} must be numeric')
-    return round(value * 100)
+    return round(float(value) * 100)
 
 
 def building_commerce_bonus(row: dict[str, Json], key: str) -> float | None:
@@ -432,8 +432,6 @@ def building_commerce_bonus(row: dict[str, Json], key: str) -> float | None:
 
 def decode_buildings(root: dict[str, Json], technologies: dict[str, int],
                      resources: dict[str, int]) -> tuple[Building, ...]:
-    import re
-
     rows = records(root, 'buildings')
     building_ids = identifiers(rows, 'name')
     units = identifiers(records(root, 'unitPrototypes'), 'name')
@@ -487,13 +485,19 @@ def decode_buildings(root: dict[str, Json], technologies: dict[str, int],
         effects = BuildingEffect(0)
         for group in ('flags', 'traits', 'wonderFlags'):
             for flag in strings(row, group):
-                if flag == 'providesWalls':
+                if flag in {'providesWalls', 'increasedArmyValue'}:
                     continue
                 if flag == 'canOnlyBeBuiltInTowns':
                     effects |= BuildingEffect.TOWNS_ONLY
                     continue
-                key = re.sub(r'(?<!^)(?=[A-Z])', '_', flag).upper()
-                effect = aliases.get(flag) or BuildingEffect.__members__.get(key)
+                key = ''.join(
+                    ('_' + char if index > 0 and 'A' <= char <= 'Z' else char)
+                    for index, char in enumerate(flag)
+                ).upper()
+                effect = aliases.get(flag)
+                if effect is None and key not in BuildingEffect.__members__:
+                    raise ValueError(f'Unsupported building flag: {flag}')
+                effect = effect or BuildingEffect.__members__[key]
                 if effect is None:
                     raise ValueError(f'Unsupported building flag: {flag}')
                 effects |= effect
@@ -764,7 +768,7 @@ def decode_standalone_scenario(root: dict[str, Json], source: Path) -> tuple[Sce
             primary_color=integer(row, 'primaryColorIndex'), secondary_color=integer(row, 'secondaryColorIndex'),
             starting_techs=tuple(reference({'tech': key}, 'tech', tech_ids)
                                  for key in strings(row, 'startingTechs')),
-            traits=tuple(trait.capitalize() for trait in strings(row, 'traits')),
+            traits=tuple(item.capitalize() for item in strings(row, 'traits')),
             governor_flags=bytes(12), plurality=0, king_unit=-1, flavors=0, diplomacy_text_index=0,
         ))
     if len(civilizations) < 2 or not decoded.difficulties or not decoded.world_sizes:

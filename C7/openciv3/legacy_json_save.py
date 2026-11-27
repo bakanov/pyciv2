@@ -491,7 +491,7 @@ def decode_legacy_game(root: dict[str, Json], source: Path, *, encoding: str = '
                 boolean(raw, 'wasSneakAttacked'), integer(raw, 'refuseContactUntilTurn', -1),
                 DealKind.RIGHT_OF_PASSAGE in kinds, deals,
             )
-    update_visibility(world, cities, units, scenario.rules, ownership, visibility)
+    visibility = update_visibility(world, cities, units, scenario.rules, ownership, visibility)
     activity = text(object_field(root, 'barbarianInfo'), 'barbarianActivity', 'roaming')
     activities = {'none': -1, 'sedentary': 0, 'roaming': 1, 'restless': 2, 'raging': 3}
     completed_wonders = built_great_wonders(cities, scenario)

@@ -50,7 +50,7 @@ def upgrade_quote(game: GameState, unit: Unit) -> UpgradeQuote | None:
     # Scenario prices need not increase through an upgrade chain. A trainable
     # successor takes precedence over its predecessors, even across a skipped rank.
     links = rules.unit_upgrade_links
-    predecessors = set()
+    predecessors: set[int] = set()
     for candidate in available:
         visited = {candidate}
         pending = list(links[candidate])

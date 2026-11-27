@@ -195,7 +195,7 @@ def select_research(game: GameState, player: Player, technology: int | None) -> 
 
 def _single(value: float) -> float:
     """Preserve C# float intermediate rounding before flooring the cost."""
-    return float(struct.unpack('f', struct.pack('f', value))[0])
+    return float(struct.unpack('<f', struct.pack('<f', value))[0])
 
 
 def remaining_research_cost(game: GameState, player: Player, technology: int) -> int:

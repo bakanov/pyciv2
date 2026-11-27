@@ -48,7 +48,7 @@ def _retarget(game: GameState, settler: Unit) -> SettlerStep:
 
 
 def advance_settler(game: GameState, settler: Unit, *, rng: Random) -> SettlerStep:
-    if not any(unit is settler for unit in game.units):
+    if not any(unit.id == settler.id for unit in game.units):
         return SettlerStep(SettlerStatus.REMOVED)
     if settler.movement_remaining <= EPSILON:
         return SettlerStep(SettlerStatus.WAITING)
@@ -107,7 +107,7 @@ def recruit_escort(game: GameState, escort: Unit) -> Unit | None:
     if escort.escorting is not None or not can_defend_on_land(game, escort):
         return None
     for settler in game.units:
-        if (settler is not escort and settler.owner == escort.owner and (settler.x, settler.y) == (escort.x, escort.y)
+        if (settler.id != escort.id and settler.owner == escort.owner and (settler.x, settler.y) == (escort.x, escort.y)
                 and settler.transported_by is None and settler.settler_mission is not None
                 and settler.settler_mission.goal == 'build_city' and settler.settler_mission.escort is None):
             assign_escort(game, settler, escort)
@@ -135,4 +135,8 @@ def play_escort(game: GameState, escort: Unit, *, rng: Random) -> tuple[MoveResu
     progress = follow_path(game, escort, find_path(game, escort, tile), rng=rng)
     if (escort.x, escort.y) == (settler.x, settler.y):
         escort.movement_remaining = 0.0
-    return progress.moves + ((progress.stopped,) if progress.stopped is not None and progress.stopped not in progress.moves else ())
+    stopped = progress.stopped
+    if stopped is not None and stopped not in progress.moves:
+        assert stopped is not None
+        return progress.moves + (stopped,)
+    return progress.moves

@@ -1,17 +1,15 @@
 """JSON media catalogs and Civ III's case-insensitive asset search order."""
 import copy
 from collections.abc import Iterator
-import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeAlias, cast
+from typing import cast
 
 from .civ3_paths import case_insensitive_file as case_insensitive_file
+from .json_io import Json, read_object
 from .pcx import Crop
 from .settings import Settings
 from .atlas import crop_region
-
-Json: TypeAlias = str | int | float | bool | None | list["Json"] | dict[str, "Json"]
 
 
 def merge_patch(target: Json, patch: Json) -> Json:
@@ -24,13 +22,6 @@ def merge_patch(target: Json, patch: Json) -> Json:
         else:
             result[key] = merge_patch(result.get(key), value)
     return result
-
-
-def read_object(path: Path) -> dict[str, Json]:
-    value = cast(Json, json.loads(path.read_text(encoding="utf-8-sig")))
-    if not isinstance(value, dict):
-        raise ValueError(f"Expected JSON object: {path}")
-    return value
 
 
 @dataclass(frozen=True)
@@ -54,7 +45,7 @@ class TextureSpec:
         if region is not None:
             if not isinstance(region, list) or len(region) != 4 or not all(isinstance(x, int) for x in region):
                 raise ValueError("Expected four integer crop coordinates")
-            crop = cast(Crop, tuple(region))
+            crop = cast(Crop, (region[0], region[1], region[2], region[3]))
         transparent = entry.get("transparent_color_indexes", [254, 255])
         if not isinstance(transparent, list) or not all(isinstance(x, int) and 0 <= x <= 255 for x in transparent):
             raise ValueError("Invalid transparent palette indices")

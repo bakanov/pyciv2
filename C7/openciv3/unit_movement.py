@@ -87,7 +87,7 @@ def move_unit(game: GameState, unit: Unit, destination: Tile | None, *,
     Route planning can speculate through fog; execution must respect actual terrain
     and occupants. Rejected steps never charge movement or mutate positions.
     """
-    if not any(other is unit for other in game.units):
+    if not any(other.id == unit.id for other in game.units):
         raise ValueError("Unit is not in this game")
     if camp_gold is None:
         rules = game.scenario.rules.global_rules
@@ -155,8 +155,8 @@ def _enter_tile(game: GameState, unit: Unit, destination: Tile, intent: EntryInt
     contacts = _discover_neighbors(game, unit, destination)
     # Movement and its passengers alter sight for this civilization. A camp
     # overlay change was already applied to every player's remembered tile.
-    update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility,
-                      only_owner=unit.owner)
+    game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership,
+                                        game.visibility, only_owner=unit.owner)
     return MoveResult(MoveStatus.MOVED, intent, cost, reward, contacts, camp_cleared=camp_cleared)
 
 
@@ -195,7 +195,7 @@ def _combat_move(game: GameState, unit: Unit, source: Tile, destination: Tile,
     destroyed = None
     raid = None
     wars: tuple[WarDeclaration, ...] = ()
-    if city is not None and any(other is city for other in game.cities):
+    if city is not None and any(other.id == city.id for other in game.cities):
         if unit.owner == 0:
             raid = ransack_city(game, unit, city)
         else:
@@ -234,6 +234,6 @@ def follow_path(game: GameState, unit: Unit, path: UnitPath, *,
         if result.status != MoveStatus.MOVED:
             return PathProgress(UnitPath(path.destination, path.steps[index:], True), tuple(moves), result)
         moves.append(result)
-        if result.intent is EntryIntent.LOAD and index + 1 < len(path.steps):
+        if result.intent == EntryIntent.LOAD and index + 1 < len(path.steps):
             return PathProgress(UnitPath(path.destination, (), False), tuple(moves), None, cancelled=True)
     return PathProgress(UnitPath(path.destination, (), True), tuple(moves), None)

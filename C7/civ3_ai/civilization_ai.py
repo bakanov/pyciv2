@@ -101,17 +101,17 @@ def _play_aircraft(game: GameState, unit: Unit, rng: Random) -> AIUnitTurn:
 def _forward_airbase(game: GameState, unit: Unit, origin: Tile, targets: list[Tile]) -> Tile | None:
     radius = game.scenario.rules.units[unit.prototype].bombardment_range
 
-    def score(base: Tile) -> tuple[int, int]:
+    def airbase_score(base: Tile) -> tuple[int, int]:
         distances = [distance(game.world, base, target) for target in targets]
         return sum(0 < gap <= radius for gap in distances), -min(distances)
 
-    current = score(origin)
+    current = airbase_score(origin)
     bases = [tile for city in game.cities if city.owner == unit.owner
              and (tile := game.world.tile_at(city.x, city.y)) is not None
              and rebase_destination(game, unit, tile) is not None]
-    best = max(bases, key=lambda base: (score(base), -distance(game.world, origin, base), -base.y, -base.x),
+    best = max(bases, key=lambda base: (airbase_score(base), -distance(game.world, origin, base), -base.y, -base.x),
                default=None)
-    return best if best is not None and score(best) > current else None
+    return best if best is not None and airbase_score(best) > current else None
 
 
 @dataclass
@@ -171,7 +171,7 @@ class CivilizationAI:
         session = self._trade_session
         if session is None or session.pending is None:
             raise ValueError('No human trade offer is pending')
-        if session.game is not game or session.turn != game.turn or game.players[session.owner].has_played_current_turn:
+        if session.game.seed != game.seed or session.turn != game.turn or game.players[session.owner].has_played_current_turn:
             raise ValueError('Trade response belongs to a different game or turn')
         if accept:
             execute_deal(game, session.pending.offer)
@@ -186,15 +186,17 @@ class CivilizationAI:
     def choose_plan(self, game: GameState, unit: Unit) -> UnitPlan:
         kind = game.scenario.rules.units[unit.prototype]
         if game.scenario.options.victory_flags & REGICIDE_MODES and kind.abilities & UnitAbility.KING:
-            return plan_city_defense(game, unit, 2**31 - 1) or defend_in_place(unit)
+            defense = plan_city_defense(game, unit, 2**31 - 1)
+            return defense if defense is not None else defend_in_place(unit)
         if kind.orders & UnitOrder.BUILD_CITY:
             if unit.settler_mission is None:
                 plan_settler(game, unit)
             return MissionTask.SETTLER
         if is_worker_prototype(kind):
-            return plan_worker(game, unit) or defend_in_place(unit)
+            worker = plan_worker(game, unit)
+            return worker if worker is not None else defend_in_place(unit)
         if any((city.x, city.y) == (unit.x, unit.y) for city in game.cities) and can_defend_on_land(game, unit) and not any(
-                other is not unit and other.owner == unit.owner and (other.x, other.y) == (unit.x, unit.y) and can_defend_on_land(game, other) for other in game.units):
+                other.id != unit.id and other.owner == unit.owner and (other.x, other.y) == (unit.x, unit.y) and can_defend_on_land(game, other) for other in game.units):
             return defend_in_place(unit)
         camp_attack = plan_camp_attack(game, unit)
         if camp_attack is not None:
@@ -273,7 +275,7 @@ class CivilizationAI:
             return 1 if kind.orders & UnitOrder.BUILD_CITY else 2 if is_worker_prototype(kind) else 0
         reports: list[AIUnitTurn] = []
         for unit in sorted(units, key=order):
-            if not any(other is unit for other in game.units):
+            if not any(other.id == unit.id for other in game.units):
                 continue
             if game.scenario.rules.units[unit.prototype].domain == UnitDomain.AIR:
                 self._clear(game, unit)
@@ -298,7 +300,7 @@ class CivilizationAI:
                     if before == (unit.x, unit.y, unit.movement_remaining, unit.worker_job, unit.fortified):
                         self._clear(game, unit)
                         break
-                if not any(other is unit for other in game.units) or unit.fortified or unit.id in self.plans:
+                if not any(other.id == unit.id for other in game.units) or unit.fortified or unit.id in self.plans:
                     break
             reports.append(AIUnitTurn(unit.id, tuple(moves)))
         end_player_movement(game, owner, rng=rng)

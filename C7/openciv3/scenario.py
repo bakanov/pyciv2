@@ -2,17 +2,21 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .blast import decompress
 
+if TYPE_CHECKING:
+    from .world import WorldMap
 
-def _integer(data: bytes | memoryview, offset: int) -> int:
+
+def _integer(data: bytes, offset: int) -> int:
     if offset < 0 or offset + 4 > len(data):
         raise ValueError(f"Truncated BIQ integer at byte {offset}")
     return int.from_bytes(data[offset:offset + 4], "little", signed=True)
 
 
-def _text(data: memoryview, encoding: str) -> str:
+def _text(data: bytes, encoding: str) -> str:
     return bytes(data).split(b"\0", 1)[0].decode(encoding, errors="replace")
 
 
@@ -20,9 +24,10 @@ def _text(data: memoryview, encoding: str) -> str:
 class Scenario:
     title: str
     description: str
-    sections: dict[str, list[memoryview]]
+    sections: dict[str, list[bytes]]
 
     encoding: str = "cp1252"
+    world: 'WorldMap | None' = None
 
     @classmethod
     def load(cls, path: str | Path, encoding: str = "cp1252") -> "Scenario":
@@ -32,10 +37,11 @@ class Scenario:
     def from_bytes(cls, raw: bytes, encoding: str = "cp1252", *, embedded: bool = False) -> "Scenario":
         if len(raw) >= 2 and raw[0] in (0, 1) and raw[1] in (4, 5, 6):
             raw = decompress(raw)
-        if len(raw) < 736 or raw[:8] not in ((b"BICXVER#", b"BICQVER#") if embedded else (b"BICXVER#",)) or _integer(raw, 24) != 12:
+        valid_signature = raw[:8] == b"BICXVER#" or (embedded and raw[:8] == b"BICQVER#")
+        if len(raw) < 736 or not valid_signature or _integer(raw, 24) != 12:
             raise ValueError("Expected a Civilization III Conquests version 12 BIQ")
-        data = memoryview(raw)
-        sections: dict[str, list[memoryview]] = {}
+        data = raw
+        sections: dict[str, list[bytes]] = {}
         offset = 736
         while offset < len(data):
             if offset + 8 > len(data):
@@ -53,6 +59,7 @@ class Scenario:
             if not 0 <= count <= (len(data) - offset) // minimum_size:
                 raise ValueError(f"Invalid record count in {name}")
             for _ in range(count):
+                size = 0
                 if name == "FLAV":
                     relationships = _integer(data, offset + 260)
                     if relationships < 0:

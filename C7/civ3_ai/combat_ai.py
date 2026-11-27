@@ -46,7 +46,7 @@ def plan_camp_attack(game: GameState, unit: Unit) -> CombatPlan | None:
     if origin is None:
         raise ValueError('Attacker is outside the map')
     nearby = {tile for radius in range(1, 4) for tile in ring(game.world, origin, radius)}
-    camps = sorted((tile for tile in nearby if tile is not origin and _known_camp(game, unit.owner, tile)),
+    camps = sorted((tile for tile in nearby if (tile.x, tile.y) != (origin.x, origin.y) and _known_camp(game, unit.owner, tile)),
                    key=lambda tile: (distance(game.world, origin, tile), tile.y, tile.x))
     for camp in camps:
         if resolve_entry(game, unit, camp).forceable:
@@ -129,7 +129,7 @@ def advance_combat_plan(game: GameState, unit: Unit, plan: CombatPlan, *, rng: R
     The controller can call again while movement remains. Combat cancels the old
     route, allowing a fresh plan to account for casualties and changed targets.
     """
-    if not any(other is unit for other in game.units):
+    if not any(other.id == unit.id for other in game.units):
         return CombatStep(None)
     target = game.world.tile_at(*plan.path.destination)
     origin = game.world.tile_at(unit.x, unit.y)

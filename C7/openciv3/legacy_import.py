@@ -134,7 +134,7 @@ def assemble_legacy_game(save: LegacySave, definition: ScenarioDefinition) -> Ga
                        selected_difficulty=definition.difficulties[difficulty].name)
     rates = culture_rates(cities, players, world, rules, save.game.year)
     ownership = calculate_ownership(world, cities, 13, rates)
-    update_visibility(world, cities, units, rules, ownership, visibility)
+    visibility = update_visibility(world, cities, units, rules, ownership, visibility)
     diplomacy = initialize_diplomacy(scenario.options, players)
     for leader in active:
         owner = leader.civilization

@@ -1,5 +1,5 @@
 """Seeded river growth and desert flood plains on staggered generated maps."""
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 
 from strategy.height_map import HeightMap
 from .hydrology import is_water, river_edges
@@ -11,12 +11,25 @@ _OFFSETS = ((0, -2), (1, -1), (2, 0), (1, 1), (0, 2), (-1, 1), (-2, 0), (-1, -1)
 _INVALID = -2147483648
 
 
+def _default_random() -> MapRandom:
+    return MapRandom(0)
+
+
+def _default_heights() -> HeightMap:
+    return HeightMap(0, 2, 2, .1)
+
+
+@dataclass
 class _RiverGrowth:
-    def __init__(self, world: WorldMap) -> None:
-        self.world = world
-        self.random = MapRandom(seed32(world.seed + 0xabc12))
-        self.heights = HeightMap(seed32(world.seed + 0x21cba), world.width, world.height, .1)
-        self.flags = [tile.river_connections for tile in world.tiles]
+    world: WorldMap
+    random: MapRandom = field(default_factory=_default_random)
+    heights: HeightMap = field(default_factory=_default_heights)
+    flags: list[int] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.random = MapRandom(seed32(self.world.seed + 0xabc12))
+        self.heights = HeightMap(seed32(self.world.seed + 0x21cba), self.world.width, self.world.height, .1)
+        self.flags = [tile.river_connections for tile in self.world.tiles]
 
     def index(self, tile: Tile) -> int:
         return tile.y * (self.world.width // 2) + tile.x // 2

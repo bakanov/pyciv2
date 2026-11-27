@@ -3,10 +3,12 @@
 See _noise_tables.py for attribution and the public-domain dedication.
 No rendering or native numerical extension is required.
 """
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field as dataclass_field
 from math import floor
 
 from . import _noise_tables as tables
+from .wrapping import wrapping_add, wrapping_mul
 
 _STRETCH = {2: -0.211324865405187, 3: -1.0 / 6.0, 4: -0.138196601125011}
 _SQUISH = {2: 0.366025403784439, 3: 1.0 / 3.0, 4: 0.309016994374947}
@@ -43,10 +45,10 @@ _LOOKUPS = {
 
 
 def _signed64(value: int) -> int:
-    return (value + (1 << 63)) % (1 << 64) - (1 << 63)
+    return value
 
 
-def _sum(values: tuple[float, ...]) -> float:
+def _sum(values: Sequence[float]) -> float:
     # Python's compensated built-in sum changes rounding from C#'s additions.
     result = 0.0
     for value in values:
@@ -54,20 +56,25 @@ def _sum(values: tuple[float, ...]) -> float:
     return result
 
 
+@dataclass
 class OpenSimplexNoise:
-    def __init__(self, seed: int) -> None:
+    seed: int
+    permutation: list[int] = dataclass_field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        seed = self.seed
         source = list(range(256))
         self.permutation = [0] * 256
         for _ in range(3):
-            seed = _signed64(seed * 6364136223846793005 + 1442695040888963407)
+            seed = _signed64(wrapping_add(wrapping_mul(seed, 6364136223846793005), 1442695040888963407))
         for index in range(255, -1, -1):
-            seed = _signed64(seed * 6364136223846793005 + 1442695040888963407)
+            seed = _signed64(wrapping_add(wrapping_mul(seed, 6364136223846793005), 1442695040888963407))
             # C# uses signed remainder and then corrects a negative remainder.
             selected = _signed64(seed + 31) % (index + 1)
             self.permutation[index] = source[selected]
             source[selected] = source[index]
 
-    def evaluate(self, *coordinates: float) -> float:
+    def evaluate(self, coordinates: list[float]) -> float:
         dimension = len(coordinates)
         if dimension not in _STRETCH:
             raise ValueError('OpenSimplex noise requires 2, 3 or 4 coordinates')
@@ -79,6 +86,7 @@ class OpenSimplexNoise:
         inside = tuple(axis - base for axis, base in zip(stretched, cell))
         total = _sum(inside)
         x, y = inside[:2]
+        key = 0
         if dimension == 2:
             key = int(x - y + 1) | int(total) << 1 | int(total + y) << 2 | int(total + x) << 4
         elif dimension == 3:
