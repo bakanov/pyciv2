@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from enum import Enum
 from random import Random
 
-from openciv3.city_founding import can_found_city, found_city
+from openciv3.city_founding import can_found_city, found_city_state
 from openciv3.city_names import next_city_name
 from openciv3.city_growth import can_join_city, join_city
 from openciv3.unit_entry import can_defend_on_land
@@ -35,6 +35,7 @@ class SettlerStep:
     status: SettlerStatus
     movement: MoveResult | None = None
     city: int | None = None
+    game: GameState | None = None
 
 
 def _retarget(game: GameState, settler: Unit) -> SettlerStep:
@@ -87,8 +88,8 @@ def advance_settler(game: GameState, settler: Unit, *, rng: Random) -> SettlerSt
     if (settler.x, settler.y) == mission.destination:
         if not can_found_city(game, settler):
             return _retarget(game, settler)
-        city = found_city(game, settler, next_city_name(game, settler.owner), rng=rng)
-        return SettlerStep(SettlerStatus.FOUNDED, city=city.id)
+        game, city = found_city_state(game, settler, next_city_name(game, settler.owner), rng=rng)
+        return SettlerStep(SettlerStatus.FOUNDED, city=city.id, game=game)
     if mission.escort is None:
         settler.movement_remaining = 0.0
         return SettlerStep(SettlerStatus.WAITING)

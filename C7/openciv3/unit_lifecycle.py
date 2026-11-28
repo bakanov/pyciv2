@@ -39,13 +39,22 @@ def remove_unit(game: GameState, unit: Unit) -> RemovalResult:
     return remove_units(game, (unit,))
 
 
+def remove_unit_state(game: GameState, unit: Unit) -> tuple[GameState, RemovalResult]:
+    return remove_units_state(game, (unit,))
+
+
 def remove_units(game: GameState, units: Sequence[Unit]) -> RemovalResult:
+    game, result = remove_units_state(game, units)
+    return result
+
+
+def remove_units_state(game: GameState, units: Sequence[Unit]) -> tuple[GameState, RemovalResult]:
     """Remove a group and its cargo before checking elimination and visibility.
 
     Outside Regicide, a civilization survives with a populated city or a settler.
     """
     if not units:
-        return RemovalResult((), ())
+        return game, RemovalResult((), ())
     live = {unit.id: unit for unit in game.units}
     if any(unit.id not in live for unit in units):
         raise ValueError("Unit is not in this game")
@@ -75,7 +84,7 @@ def remove_units(game: GameState, units: Sequence[Unit]) -> RemovalResult:
         dead.fortified = False
         dead.skipped_with_full_movement = False
         dead.defensive_bombards_remaining = 0
-        game.units.remove(dead)
+        game.units.remove(next(unit for unit in game.units if unit.id == dead.id))
         removed.append(dead.id)
         if any(other.id in live for other in pending):
             continue
@@ -101,7 +110,7 @@ def remove_units(game: GameState, units: Sequence[Unit]) -> RemovalResult:
             game.diplomacy.relationships = {pair: relation for pair, relation in game.diplomacy.relationships.items()
                                            if owner not in pair}
     game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
-    return RemovalResult(tuple(removed), tuple(defeated))
+    return game, RemovalResult(tuple(removed), tuple(defeated))
 
 
 def disband_unit(game: GameState, unit: Unit, *, shield_rate: float | None = None) -> RemovalResult:

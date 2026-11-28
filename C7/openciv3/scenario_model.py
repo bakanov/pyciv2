@@ -312,7 +312,9 @@ class ScenarioDefinition:
 
     @property
     def era_count(self) -> int:
-        eras = self.scenario.sections.get('ERAS', self.defaults.sections.get('ERAS'))
+        eras = self.scenario.sections.get('ERAS')
+        if eras is None:
+            eras = self.defaults.sections.get('ERAS')
         if eras is not None:
             return len(eras)
         return max((technology.era for technology in self.rules.technologies), default=0) + 1

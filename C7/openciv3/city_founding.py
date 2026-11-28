@@ -4,15 +4,15 @@ from random import Random
 
 from .building_rules import BuildingEffect
 from .cities import City, CityBuilding, Resident
-from .citizen_allocation import allocate_citizens
+from .citizen_allocation import allocate_citizens_result
 from .citizen_moods import recalculate_moods
-from .city_culture import refresh_ownership
+from .city_culture import refresh_ownership_state
 from .city_roads import connect_city_roads
 from .corruption import corruption_levels
 from .game_state import GameState
 from civ3_ai.production_ai import choose_production, worker_production_types
 from .rules import FoliageAction
-from .unit_lifecycle import remove_unit
+from .unit_lifecycle import remove_unit_state
 from .unit_rules import UnitOrder
 from .units import Unit
 from .world import Overlay
@@ -32,6 +32,11 @@ def can_found_city(game: GameState, settler: Unit) -> bool:
 
 
 def found_city(game: GameState, settler: Unit, name: str, *, rng: Random) -> City:
+    game, city = found_city_state(game, settler, name, rng=rng)
+    return city
+
+
+def found_city_state(game: GameState, settler: Unit, name: str, *, rng: Random) -> tuple[GameState, City]:
     if not can_found_city(game, settler):
         raise ValueError('Settler cannot found a city here')
     if not name.strip():
@@ -66,12 +71,13 @@ def found_city(game: GameState, settler: Unit, name: str, *, rng: Random) -> Cit
         for resident in other.residents:
             if resident.tile_worked == (city.x, city.y):
                 resident.tile_worked = None
-    refresh_ownership(game)
-    allocate_citizens(game.scenario, game.cities, game.players, game.ownership)
+    game = refresh_ownership_state(game)
+    game.cities = allocate_citizens_result(game.scenario, game.cities, game.players, game.ownership)
+    city = next(candidate for candidate in game.cities if candidate.id == city.id)
     workers = worker_production_types(game)
     corruption = corruption_levels(game)[city.id]
     recalculate_moods(game, city, corruption, enter_disorder=None)
     choose_production(game, city, corruption, rng=rng,
                       worker_types=workers).apply(city)
-    remove_unit(game, settler)
-    return city
+    game, removal = remove_unit_state(game, settler)
+    return game, city

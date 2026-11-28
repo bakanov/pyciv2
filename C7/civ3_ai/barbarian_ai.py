@@ -7,7 +7,7 @@ from .combat_ai import advance_combat_plan, plan_combat
 from .explorer_ai import advance_exploration_plan, plan_exploration
 from openciv3.game_state import GameState
 from openciv3.pathfinding import EPSILON
-from openciv3.turn_phases import end_player_movement
+from openciv3.turn_phases import end_player_movement_state
 from openciv3.unit_movement import MoveResult, MoveStatus
 from openciv3.unit_turns import fortify_unit, wake_unit
 from openciv3.units import Unit
@@ -86,10 +86,15 @@ def play_barbarian_unit(game: GameState, unit: Unit, *, rng: Random) -> Barbaria
 
 
 def play_barbarian_turn(game: GameState, *, rng: Random) -> tuple[BarbarianTurn, ...]:
+    game, reports = play_barbarian_turn_state(game, rng=rng)
+    return reports
+
+
+def play_barbarian_turn_state(game: GameState, *, rng: Random) -> tuple[GameState, tuple[BarbarianTurn, ...]]:
     """Play the barbarian movement phase once; the initial skipped phase stays skipped."""
     if game.players[0].has_played_current_turn:
         raise ValueError('Barbarian movement phase already ended')
     reports = tuple(play_barbarian_unit(game, unit, rng=rng) for unit in list(game.units)
                     if unit.owner == 0 and any(other.id == unit.id for other in game.units))
-    end_player_movement(game, 0, rng=rng)
-    return reports
+    game, movement_end = end_player_movement_state(game, 0, rng=rng)
+    return game, reports

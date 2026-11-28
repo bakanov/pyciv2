@@ -13,12 +13,17 @@ from .world import Overlay
 
 
 def acquire_technology(game: GameState, player: Player, technology: int, *, start_queued: bool = True) -> bool:
+    player, acquired = acquire_technology_result(game, player, technology, start_queued=start_queued)
+    return acquired
+
+
+def acquire_technology_result(game: GameState, player: Player, technology: int, *, start_queued: bool = True) -> tuple[Player, bool]:
     """Grant a discovery or traded advance; preserve unrelated research progress."""
     technologies = game.scenario.rules.technologies
     if not 0 <= technology < len(technologies):
         raise ValueError('Invalid technology index')
     if technology in player.known_technologies:
-        return False
+        return player, False
     tech = technologies[technology]
     if tech.effects & TechnologyEffect.FIRST_DISCOVERY_BONUS and not any(
             technology in other.known_technologies for other in game.players):
@@ -41,7 +46,7 @@ def acquire_technology(game: GameState, player: Player, technology: int, *, star
     player.research_queue = [item for item in player.research_queue if item not in player.known_technologies]
     if start_queued:
         start_queued_research(game, player)
-    return True
+    return player, True
 
 
 def claim_free_technology(game: GameState, player: Player, technology: int) -> bool:
@@ -90,13 +95,18 @@ def acquire_technologies(game: GameState, player: Player, technologies: Iterable
 
 
 def advance_research(game: GameState, player: Player, *, income: int | None = None) -> int | None:
+    player, technology = advance_research_result(game, player, income=income)
+    return technology
+
+
+def advance_research_result(game: GameState, player: Player, *, income: int | None = None) -> tuple[Player, int | None]:
     """Apply one science-income/update phase; return a completed technology ID.
 
     The future turn coordinator must call this once, before city growth.
     Completed human research waits for the selection popup; AI picks immediately.
     """
     if player.barbarian:
-        return None
+        return player, None
     current_income = player_commerce(game, player).beakers
     if income is None:
         income = current_income
@@ -105,22 +115,23 @@ def advance_research(game: GameState, player: Player, *, income: int | None = No
     player.beakers += income
     technology = player.researching
     if technology is None:
-        return None
+        return player, None
     player.turns_researched += 1
     # Preserve the legacy zero-income rule and elapsed-turn counter behavior.
     if current_income == 0:
-        return None
+        return player, None
     rules = game.scenario.rules.global_rules[0]
     if player.turns_researched < rules.minimum_research_time:
-        return None
+        return player, None
     if remaining_research_cost(game, player, technology) > 0 and player.turns_researched < rules.maximum_research_time:
-        return None
-    acquire_technology(game, player, technology, start_queued=False)
+        return player, None
+    player, acquired = acquire_technology_result(game, player, technology, start_queued=False)
+    player.researching = None
     scoring = game.scenario.victory_point_rules
     if scoring is not None and not game.game_over:
         player.victory_points += scoring.research * max(0, game.scenario.rules.technologies[technology].cost) // 10
     pick_ai_research(game, player)
-    return technology
+    return player, technology
 
 
 def research_path(game: GameState, player: Player, technology: int) -> list[int]:

@@ -1,7 +1,7 @@
 from dataclasses import replace
 import unittest
 
-from civ3_ai.production_ai import score_building, weak_economy
+from civ3_ai.production_ai import UNAVAILABLE_SCORE, score_building, weak_economy
 from openciv3.building_rules import BuildingEffect as E
 from openciv3.cities import CitizenMood
 from openciv3.diplomacy import Relationship
@@ -54,6 +54,6 @@ class ProductionAITests(unittest.TestCase):
     def test_corruption_building_is_rejected_in_capital(self):
         game, city, building = self.fixture()
         game.scenario.rules = replace(game.scenario.rules, buildings=(replace(building, effects=E.REDUCES_CORRUPTION),))
-        self.assertEqual(score_building(game, city, 0, 0.5, expanding=False), float('-inf'))
+        self.assertEqual(score_building(game, city, 0, 0.5, expanding=False), UNAVAILABLE_SCORE)
         city.capital = False
         self.assertGreater(score_building(game, city, 0, 0.5, expanding=False), 18)

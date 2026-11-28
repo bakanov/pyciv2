@@ -11,6 +11,11 @@ from .world import Overlay
 
 
 def refresh_ownership(game: GameState) -> None:
+    refresh_ownership_state(game)
+    return
+
+
+def refresh_ownership_state(game: GameState) -> GameState:
     rates = culture_rates(game.cities, game.players, game.world, game.scenario.rules, game.year)
     game.ownership = calculate_ownership(game.world, game.cities, 13, rates)
     owners = {city.id: city.owner for city in game.cities}
@@ -50,6 +55,7 @@ def refresh_ownership(game: GameState) -> None:
         allocate_citizens(game.scenario, game.cities, game.players, game.ownership)
     game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules,
                                         game.ownership, game.visibility)
+    return game
 
 
 def advance_city_culture(game: GameState, city: City) -> bool:

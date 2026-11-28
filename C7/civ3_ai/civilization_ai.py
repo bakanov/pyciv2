@@ -23,7 +23,7 @@ from openciv3.research import pick_ai_research
 from .settler_ai import SettlerStatus, advance_settler, play_escort, recruit_escort
 from .strategic_ai import StrategyUpdate, reevaluate_priorities
 from openciv3.trading import TradeDeal, execute_deal, propose_resource_trade, propose_technology_trade
-from openciv3.turn_phases import end_player_movement
+from openciv3.turn_phases import end_player_movement_state
 from openciv3.unit_missions import plan_settler
 from openciv3.unit_movement import MoveResult
 from openciv3.unit_entry import can_defend_on_land
@@ -119,6 +119,7 @@ class CivilizationAI:
     plans: dict[int, UnitPlan] = field(default_factory=dict)
     strategy_updates: dict[int, StrategyUpdate] = field(default_factory=dict)
     _trade_session: _TradeSession | None = field(default=None, init=False, repr=False)
+    last_game: GameState | None = field(default=None, init=False, repr=False)
 
     @property
     def pending_trade(self) -> AITradePause | None:
@@ -225,25 +226,27 @@ class CivilizationAI:
                     return exploration
         return plan_city_defense(game, unit, 2**31 - 1) or defend_in_place(unit)
 
-    def _step(self, game: GameState, unit: Unit, plan: UnitPlan, rng: Random) -> tuple[UnitPlan | None, tuple[MoveResult, ...]]:
+    def _step(self, game: GameState, unit: Unit, plan: UnitPlan, rng: Random) -> tuple[GameState, UnitPlan | None, tuple[MoveResult, ...]]:
         if isinstance(plan, CombatPlan):
             combat = advance_combat_plan(game, unit, plan, rng=rng)
-            return combat.plan, () if combat.movement is None else (combat.movement,)
+            return game, combat.plan, () if combat.movement is None else (combat.movement,)
         if isinstance(plan, DefensePlan):
             defense = advance_defense_plan(game, unit, plan, rng=rng)
-            return defense.plan, () if defense.movement is None else (defense.movement,)
+            return game, defense.plan, () if defense.movement is None else (defense.movement,)
         if isinstance(plan, ExplorationPlan):
             exploration = advance_exploration_plan(game, unit, plan, rng=rng)
-            return exploration.plan, () if exploration.movement is None else (exploration.movement,)
+            return game, exploration.plan, () if exploration.movement is None else (exploration.movement,)
         if isinstance(plan, WorkerPlan):
             worker = advance_worker_plan(game, unit, plan, rng=rng)
-            return worker.plan, () if worker.movement is None else (worker.movement,)
+            return game, worker.plan, () if worker.movement is None else (worker.movement,)
         if plan == MissionTask.SETTLER:
             settler = advance_settler(game, unit, rng=rng)
+            if settler.game is not None:
+                game = settler.game
             done = settler.status in (SettlerStatus.REPLAN, SettlerStatus.FOUNDED, SettlerStatus.REMOVED)
-            return None if done else plan, () if settler.movement is None else (settler.movement,)
+            return game, None if done else plan, () if settler.movement is None else (settler.movement,)
         moves = play_escort(game, unit, rng=rng)
-        return plan if unit.escorting is not None else None, moves
+        return game, plan if unit.escorting is not None else None, moves
 
     def play_movement(self, game: GameState, owner: int, *, rng: Random,
                       automated_human: bool = False) -> tuple[AIUnitTurn, ...]:
@@ -290,7 +293,7 @@ class CivilizationAI:
                 self.plans[unit.id] = plan
                 while unit.movement_remaining > EPSILON and not unit.fortified and unit.transported_by is None:
                     before = (unit.x, unit.y, unit.movement_remaining, unit.worker_job, unit.fortified)
-                    remaining, step_moves = self._step(game, unit, plan, rng)
+                    game, remaining, step_moves = self._step(game, unit, plan, rng)
                     moves.extend(step_moves)
                     if remaining is None or unit.transported_by is not None:
                         self._clear(game, unit)
@@ -303,5 +306,6 @@ class CivilizationAI:
                 if not any(other.id == unit.id for other in game.units) or unit.fortified or unit.id in self.plans:
                     break
             reports.append(AIUnitTurn(unit.id, tuple(moves)))
-        end_player_movement(game, owner, rng=rng)
+        game, movement_end = end_player_movement_state(game, owner, rng=rng)
+        self.last_game = game
         return tuple(reports)

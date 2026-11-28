@@ -71,7 +71,6 @@ class TradeNetwork:
             if player.civilization not in requested and player.civilization not in trading:
                 continue
             networks: dict[int, TradeNetworkSegment] = {}
-            self.segments[player.civilization] = networks
             seen: set[Point] = set()
             centers = cities_by_owner.get(player.civilization, {})
             if not centers:
@@ -152,6 +151,7 @@ class TradeNetwork:
                         if connected:
                             seen.add(position)
                             pending.append(neighbor)
+            self.segments[player.civilization] = networks
         self._capitals = {city.owner: self.segments[city.owner][city.id] for city in game.cities
                           if city.capital and city.owner in self.segments}
         self._apply_resource_deals(deals)

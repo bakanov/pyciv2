@@ -6,12 +6,12 @@ UI callers to render updates between phases and show victory declarations.
 from dataclasses import dataclass, field, replace
 from random import Random
 
-from civ3_ai.barbarian_ai import BarbarianTurn, play_barbarian_turn
+from civ3_ai.barbarian_ai import BarbarianTurn, play_barbarian_turn_state
 from civ3_ai.civilization_ai import AITradePause, AIUnitTurn, CivilizationAI
 from .diplomacy_actions import WarDeclaration
 from .game_state import GameState
 from .deal_lifecycle import expire_deals
-from .turn_phases import MovementEnd, PlayerRound, advance_economic_round, end_player_movement
+from .turn_phases import MovementEnd, PlayerRound, advance_economic_round_state, end_player_movement_state
 from .victory import VictoryResult, check_victory, launch_spaceship
 
 
@@ -89,9 +89,14 @@ class TurnController:
                 self._human_turn = HumanTurn(player.civilization, game.turn, player.defeated)
                 return self._human_turn
             if player.barbarian:
-                return BarbariansMoved(play_barbarian_turn(game, rng=self.rng))
+                game, barbarian_reports = play_barbarian_turn_state(game, rng=self.rng)
+                self.game = game
+                return BarbariansMoved(barbarian_reports)
             previous = self.ai.strategy_updates.get(player.civilization)
             result = self.ai.play_turn(game, player.civilization, rng=self.rng)
+            if self.ai.last_game is not None:
+                self.game = self.ai.last_game
+                game = self.game
             update = self.ai.strategy_updates.get(player.civilization)
             declaration = (update.declaration if update is not None and update.declaration is not None
                            and (previous is None or update.declaration != previous.declaration) else None)
@@ -99,7 +104,8 @@ class TurnController:
                 self._pending_declaration = declaration
                 return result
             return CivilizationMoved(player.civilization, result, declaration)
-        reports = advance_economic_round(game, rng=self.rng)
+        game, reports = advance_economic_round_state(game, rng=self.rng)
+        self.game = game
         return RoundAdvanced(game.turn, game.year, reports, check_victory(game))
 
     def launch_human_spaceship(self, *, turn: int) -> VictoryResult:
@@ -113,7 +119,8 @@ class TurnController:
         waiting = self._human_turn
         if waiting is None or turn != waiting.turn or turn != self.game.turn:
             raise ValueError('No matching human turn is waiting to end')
-        completed = end_player_movement(self.game, waiting.owner, rng=self.rng)
+        updated_game, completed = end_player_movement_state(self.game, waiting.owner, rng=self.rng)
+        self.game = updated_game
         self._human_turn = None
         return completed
 
@@ -123,6 +130,8 @@ class TurnController:
         if waiting is None or waiting.defeated or turn != waiting.turn or turn != self.game.turn:
             raise ValueError('No matching human turn is waiting for automation')
         result = self.ai.play_turn(self.game, waiting.owner, rng=self.rng, automated_human=True)
+        if self.ai.last_game is not None:
+            self.game = self.ai.last_game
         if isinstance(result, AITradePause):
             raise RuntimeError('Automated human produced an unexpected trade pause')
         self._human_turn = None

@@ -1,5 +1,6 @@
 """Initial citizen assignment using the existing food-aware tile scoring policy."""
 from collections.abc import Mapping
+from dataclasses import replace
 
 from .building_effects import effective_buildings
 from .cities import City
@@ -13,6 +14,12 @@ from .yields import tile_assignment_score, tile_yield
 
 def allocate_citizens(definition: ScenarioDefinition, cities: list[City], players: list[Player],
                       ownership: Mapping[tuple[int, int], int], *, workable_rank: int | None = None) -> None:
+    allocate_citizens_result(definition, cities, players, ownership, workable_rank=workable_rank)
+    return
+
+
+def allocate_citizens_result(definition: ScenarioDefinition, cities: list[City], players: list[Player],
+                      ownership: Mapping[tuple[int, int], int], *, workable_rank: int | None = None) -> list[City]:
     world = definition.world
     if world is None:
         raise ValueError("Citizen allocation requires a map")
@@ -20,7 +27,7 @@ def allocate_citizens(definition: ScenarioDefinition, cities: list[City], player
     if workable_rank is None:
         workable_rank = rules.workable_rank
     if not cities:
-        return
+        return cities
     hydro = Hydrology.from_world(world)
     city_ids = {city.id: city for city in cities}
     centers = {(city.x, city.y) for city in cities}
@@ -29,7 +36,7 @@ def allocate_citizens(definition: ScenarioDefinition, cities: list[City], player
         civilization = definition.civilizations[player.civilization]
         specialists = [i for i, citizen in enumerate(rules.citizens) if not citizen.default_citizen
                        and (citizen.prerequisite < 0 or citizen.prerequisite in player.known_technologies)]
-        for city in cities:
+        for city_index, city in enumerate(cities):
             if city.owner != player.civilization:
                 continue
             center = world.tile_at(city.x, city.y)
@@ -49,7 +56,8 @@ def allocate_citizens(definition: ScenarioDefinition, cities: list[City], player
             candidates = [tile for tile in within_rank(world, center, workable_rank)
                           if (point := (tile.x, tile.y)) not in centers and point in ownership
                           and city_ids[ownership[point]].owner == city.owner]
-            for resident in city.residents:
+            updated_residents = list(city.residents)
+            for resident_index, resident in enumerate(updated_residents):
                 if resident.tile_worked is not None or not rules.citizens[resident.citizen_type].default_citizen:
                     continue
                 target_food = city.size * rules.food_per_citizen + 2 - food
@@ -71,3 +79,6 @@ def allocate_citizens(definition: ScenarioDefinition, cities: list[City], player
                     occupied.add(resident.tile_worked)
                     food += tile_yield(best, player, civilization, rules, city_buildings=buildings,
                                        river=bool(river_edges(world, best))).food
+                updated_residents[resident_index] = resident
+            cities[city_index] = replace(city, residents=updated_residents)
+    return cities

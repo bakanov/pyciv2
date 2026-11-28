@@ -4,7 +4,7 @@ from random import Random
 
 from .barbarian_spawning import spawn_barbarians
 from .city_culture import advance_city_culture
-from .city_growth import advance_city_growth
+from .city_growth import advance_city_growth_result
 from .city_lifecycle import destroy_city
 from .city_production import advance_building_production, advance_unit_production
 from .citizen_moods import recalculate_moods
@@ -14,7 +14,7 @@ from .hydrology import Hydrology
 from .history import record_player_history
 from .naval_risk import hazardous_waters, safe_sea_travel
 from civ3_ai.production_ai import choose_production, worker_production_types
-from .research import advance_research
+from .research import advance_research_result
 from .starting_bonus import spawn_starting_bonus
 from .trade_network import TradeNetwork
 from .treasury import TreasuryUpdate, settle_treasury
@@ -61,6 +61,11 @@ def _sink_exposed_ships(game: GameState, owner: int, rng: Random) -> tuple[str, 
 
 
 def end_player_movement(game: GameState, owner: int, *, rng: Random) -> MovementEnd:
+    game, result = end_player_movement_state(game, owner, rng=rng)
+    return result
+
+
+def end_player_movement_state(game: GameState, owner: int, *, rng: Random) -> tuple[GameState, MovementEnd]:
     """Commit worker contributions, resolve shipwrecks, and end movement once."""
     player = game.players[owner]
     if player.has_played_current_turn:
@@ -72,11 +77,16 @@ def end_player_movement(game: GameState, owner: int, *, rng: Random) -> Movement
             if result is not None:
                 completed.append(result)
     shipwrecks = _sink_exposed_ships(game, owner, rng)
-    player.has_played_current_turn = True
-    return MovementEnd(tuple(completed), shipwrecks)
+    game.players[owner].has_played_current_turn = True
+    return game, MovementEnd(tuple(completed), shipwrecks)
 
 
 def advance_economic_round(game: GameState, *, rng: Random, year: int | None = None) -> tuple[PlayerRound, ...]:
+    game, reports = advance_economic_round_state(game, rng=rng, year=year)
+    return reports
+
+
+def advance_economic_round_state(game: GameState, *, rng: Random, year: int | None = None) -> tuple[GameState, tuple[PlayerRound, ...]]:
     """Run one completed round's economy and reset units for the next movement.
 
     The turn controller supplies movement; victory remains a pending phase.
@@ -107,7 +117,8 @@ def advance_economic_round(game: GameState, *, rng: Random, year: int | None = N
             city.pop_rush_unhappiness_turns = max(0, city.pop_rush_unhappiness_turns - 1)
             recalculate_moods(game, city, corruption[city.id], network.luxury_count(city), hydro, enter_disorder=True)
         treasury = settle_treasury(game, player, rng=rng)
-        discovery = advance_research(game, player, income=treasury.science_income)
+        player, discovery = advance_research_result(game, player, income=treasury.science_income)
+        game.players[player.civilization] = player
         expanded: list[int] = []
         population: list[tuple[int, int]] = []
         created_buildings: list[tuple[int, int]] = []
@@ -116,7 +127,9 @@ def advance_economic_round(game: GameState, *, rng: Random, year: int | None = N
         for city in cities:
             if advance_city_culture(game, city):
                 expanded.append(city.id)
-            change = advance_city_growth(game, city, hydro)
+            city, change = advance_city_growth_result(game, city, hydro)
+            city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
+            game.cities[city_index] = city
             if change:
                 population.append((city.id, change))
             if city.size == 0:
@@ -146,5 +159,5 @@ def advance_economic_round(game: GameState, *, rng: Random, year: int | None = N
             tuple(population), tuple(created_units), tuple(created_buildings), tuple(destroyed), tuple(destroyed_names)))
     for player in game.players:
         begin_player_unit_turn(game, player.civilization)
-        player.has_played_current_turn = False
-    return tuple(reports)
+        game.players[player.civilization].has_played_current_turn = False
+    return game, tuple(reports)

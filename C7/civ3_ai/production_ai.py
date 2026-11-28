@@ -32,6 +32,9 @@ from openciv3.unit_missions import reserved_settlements as mission_reservations
 from openciv3.worker_rules import is_worker_prototype
 
 
+UNAVAILABLE_SCORE: float = -1e300
+
+
 @dataclass(frozen=True)
 class ProductionChoice:
     kind: Literal['unit', 'building', 'wealth', 'idle']
@@ -108,23 +111,23 @@ def score_unit(game: GameState, city: City, index: int, corruption: float, *,
     guarded = any(other.owner == city.owner and (other.x, other.y) == (city.x, city.y)
                   and can_defend_on_land(game, other) for other in game.units)
     if (not guarded or unescorted_settler) and unit.defense == 0:
-        return float('-inf')
+        return UNAVAILABLE_SCORE
     hydro = hydro if hydro is not None else Hydrology.from_world(game.world)
     center = game.world.tile_at(city.x, city.y)
     if center is None:
         raise ValueError('City is outside the map')
     if unit.domain == UnitDomain.SEA:
         if at_war or not hydro.coastal(game.world, center):
-            return float('-inf')
+            return UNAVAILABLE_SCORE
         targets = game.visibility[city.owner].exploration_targets
         explorers = sum(other.owner == city.owner and other.id in targets
                         and rules.units[other.prototype].domain == UnitDomain.SEA for other in game.units)
         if explorers >= 4:
-            return float('-inf')
+            return UNAVAILABLE_SCORE
         candidate = Unit(-1, index, city.owner, city.owner, unit.name, city.x, city.y,
                          city.x, city.y, rules.global_rules[0].default_unit_experience, 1, float(unit.movement))
         if plan_exploration(game, candidate, reserve=False) is None:
-            return float('-inf')
+            return UNAVAILABLE_SCORE
     production = city_production(game, city, corruption, hydro)
     cost = unit_cost(unit, player.human, game.scenario.difficulties[game.difficulty])
     turns = production_turns(cost, city.shields_stored, production.useful)
@@ -133,12 +136,12 @@ def score_unit(game: GameState, city: City, index: int, corruption: float, *,
     # Legacy timing uses -1 for starvation and MaxValue for stalled growth.
     growth = 2147483647 if food.turns is None else food.turns
     if unit.population_cost >= city.size and not (unit.population_cost == city.size and turn_penalty >= growth):
-        return float('-inf')
+        return UNAVAILABLE_SCORE
     weight = 15 if at_war else 10
     population_penalty = 10 * unit.population_cost
     # Zero maxima contribute zero instead of the legacy 0/0 NaN.
-    score = (unit.attack / best_attack if best_attack else 0) * weight
-    score += (unit.defense / best_defense if best_defense else 0) * weight
+    score: float = (unit.attack / best_attack if best_attack else 0.0) * weight
+    score += (unit.defense / best_defense if best_defense else 0.0) * weight
     score -= turn_penalty + population_penalty
     support = unit_support(game, player).cost
     if support > 0 and not at_war and not expanding:
@@ -149,7 +152,7 @@ def score_unit(game: GameState, city: City, index: int, corruption: float, *,
         settlers_building = sum(other.producing_unit is not None and bool(rules.units[other.producing_unit].orders & UnitOrder.BUILD_CITY)
                                 for other in own_cities)
         if open_city_spots <= settlers_building:
-            return float('-inf')
+            return UNAVAILABLE_SCORE
         if open_city_spots > len(own_cities):
             score += population_penalty * min(3, open_city_spots // len(own_cities))
         if game.scenario.world_size is not None and len(own_cities) > game.scenario.world_size.optimal_cities:
@@ -197,7 +200,7 @@ def score_building(game: GameState, city: City, index: int, corruption: float, *
     production = city_production(game, city, corruption, hydro)
     if flags & E.REDUCES_CORRUPTION:
         if city.capital:
-            return float('-inf')
+            return UNAVAILABLE_SCORE
         if production.useful > 0 and production.lost / production.useful > 0.15:
             score += production.lost * 8
     if building.content_faces > 0:

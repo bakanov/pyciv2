@@ -205,7 +205,7 @@ def find_path(game: GameState, unit: Unit, destination: Tile,
             if edge < 0:
                 raise ValueError("Negative movement cost")
             candidate = cost + min(1.0, edge / kind.movement)
-            if candidate < costs.get(other, float('inf')):
+            if candidate < costs.get(other, 1e300):
                 costs[other] = candidate
                 previous[other] = point
                 heappush(pending, (candidate, next(serial), other))
