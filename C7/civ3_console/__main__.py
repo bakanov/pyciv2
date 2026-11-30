@@ -5,11 +5,17 @@ from random import Random
 import sys
 
 from openciv3.game_state import GameState
-from openciv3.savegame import load
+from openciv3.savegame import load, save
 from openciv3.scenario_model import ScenarioDefinition
 from openciv3.turn_controller import TurnController
 
 from .session import ConsoleSession
+from .terminal import run_session
+
+
+class PersistentConsoleSession(ConsoleSession):
+    def save(self, path: Path) -> None:
+        save(self.controller, path)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -29,14 +35,14 @@ def parser() -> argparse.ArgumentParser:
 
 def create_session(arguments: argparse.Namespace) -> ConsoleSession:
     if arguments.load is not None:
-        return ConsoleSession(load(arguments.load))
+        return PersistentConsoleSession(load(arguments.load))
     rules = arguments.rules or arguments.scenario
     definition = ScenarioDefinition.load(arguments.scenario, rules, seed=arguments.seed)
     civilization = arguments.civilization or definition.playable[0].name
     difficulty = arguments.difficulty or definition.difficulties[0].name
     definition.select(civilization, difficulty)
     game = GameState.from_scenario(definition)
-    return ConsoleSession(TurnController(game, Random(game.seed)))
+    return PersistentConsoleSession(TurnController(game, Random(game.seed)))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -47,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
         if arguments.script is not None:
             commands.extend(line.strip() for line in arguments.script.read_text().splitlines()
                             if line.strip() and not line.lstrip().startswith("#"))
-        session.run(sys.stdin, sys.stdout, initial=commands, interactive=not arguments.batch)
+        run_session(session, sys.stdin, sys.stdout, initial=commands, interactive=not arguments.batch)
     except (OSError, ValueError) as error:
         print(f"Could not start console game: {error}", file=sys.stderr)
         return 1

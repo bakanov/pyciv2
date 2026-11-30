@@ -43,4 +43,7 @@ class HumanEconomy:
             raise ValueError('Science and luxury spending cannot exceed 100% combined')
         player.science_rate, player.luxury_rate = science, luxury
         player.tax_rate = 10 - science - luxury
+        game = self.controller.game
+        game.players[player.civilization] = player
+        self.controller.game = game
         recalculate_all_moods(self.controller.game)

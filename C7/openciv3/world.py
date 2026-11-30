@@ -4,6 +4,7 @@ from enum import IntEnum, IntFlag
 
 from .binary import Record
 from .scenario import Scenario
+from strategy.random import MapRandom
 
 
 class OwnerKind(IntEnum):
@@ -221,6 +222,13 @@ class WorldMap:
     def neighbors(self, tile: Tile) -> tuple[Tile, ...]:
         offsets = ((0, -2), (1, -1), (2, 0), (1, 1), (0, 2), (-1, 1), (-2, 0), (-1, -1))
         return tuple(neighbor for dx, dy in offsets if (neighbor := self.tile_at(tile.x + dx, tile.y + dy)) is not None)
+
+
+def shuffled_tiles(random: MapRandom, values: list[Tile]) -> list[Tile]:
+    for index in range(len(values) - 1):
+        other = random.next_range(index, len(values))
+        values[index], values[other] = values[other], values[index]
+    return values
 
 
 def resolve_owner(kind: OwnerKind, owner: int, assigned: tuple[int, ...], civ_count: int) -> int | None:

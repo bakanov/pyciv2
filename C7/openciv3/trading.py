@@ -2,11 +2,11 @@
 from dataclasses import dataclass, replace
 
 from .citizen_moods import recalculate_all_moods
-from .deal_lifecycle import register_deal
-from .diplomacy_actions import accepts_contact, establish_contact, sign_peace
+from .deal_lifecycle import register_deal_state
+from .diplomacy_actions import accepts_contact, establish_contact_state, sign_peace_state
 from .game_state import GameState
 from .player_economy import player_commerce
-from .research import acquire_technologies, remaining_research_cost
+from .research import acquire_technologies_state, remaining_research_cost
 from .recurring_deals import DealDirection, DealKind, DealType, RecurringDeal
 from .rules import ResourceKind, TechnologyEffect
 from .trade_network import TradeNetwork
@@ -175,41 +175,48 @@ def suggest_terms(game: GameState, deal: TradeDeal) -> TradeDeal:
                                        technologies=tuple(technologies)))
 
 
-def execute_deal(game: GameState, deal: TradeDeal) -> None:
+def execute_deal_state(game: GameState, deal: TradeDeal) -> GameState:
     """Apply an agreed offer; revalidate stale offers before changing either side."""
     validate_deal(game, deal)
     duration = game.scenario.rules.deal_duration
     if deal.gives.peace:
-        sign_peace(game, deal.proposer, deal.recipient)
+        game = sign_peace_state(game, deal.proposer, deal.recipient)
     else:
-        establish_contact(game, deal.proposer, deal.recipient)
+        game = establish_contact_state(game, deal.proposer, deal.recipient)
     if deal.right_of_passage:
-        register_deal(game, deal.proposer, deal.recipient, RecurringDeal(
+        game = register_deal_state(game, deal.proposer, deal.recipient, RecurringDeal(
             DealType.DIPLOMATIC_AGREEMENT, DealKind.RIGHT_OF_PASSAGE, DealDirection.EXCHANGE,
             duration=duration, start=game.turn))
     if deal.embargo_target is not None:
-        register_deal(game, deal.proposer, deal.recipient, RecurringDeal(
+        game = register_deal_state(game, deal.proposer, deal.recipient, RecurringDeal(
             DealType.EMBARGO, DealKind.TRADE_EMBARGO, DealDirection.EXCHANGE,
             duration=duration, start=game.turn, against=deal.embargo_target))
     left, right = game.players[deal.proposer], game.players[deal.recipient]
     left.gold += deal.receives.gold - deal.gives.gold
     right.gold += deal.gives.gold - deal.receives.gold
-    acquire_technologies(game, right, deal.gives.technologies)
-    acquire_technologies(game, left, deal.receives.technologies)
+    right = acquire_technologies_state(game, right, deal.gives.technologies)
+    left = acquire_technologies_state(game, left, deal.receives.technologies)
+    game.players[deal.proposer] = left
+    game.players[deal.recipient] = right
     for seller, buyer, offer in ((left, right, deal.gives), (right, left, deal.receives)):
         if offer.gold_per_turn:
-            register_deal(game, seller.civilization, buyer.civilization, RecurringDeal(
+            game = register_deal_state(game, seller.civilization, buyer.civilization, RecurringDeal(
                 DealType.GOLD, DealKind.GOLD_PER_TURN, DealDirection.OUTBOUND,
                 gold=offer.gold_per_turn, duration=duration, start=game.turn))
         for index in offer.resources:
             resource = game.scenario.rules.resources[index]
             luxury = resource.kind == ResourceKind.LUXURY
-            register_deal(game, seller.civilization, buyer.civilization, RecurringDeal(
+            game = register_deal_state(game, seller.civilization, buyer.civilization, RecurringDeal(
                 DealType.LUXURY if luxury else DealType.RESOURCE,
                 DealKind.LUXURY_PER_TURN if luxury else DealKind.RESOURCE_PER_TURN,
                 DealDirection.OUTBOUND, resource=resource.name, duration=duration, start=game.turn))
     if deal.gives.resources or deal.receives.resources or deal.embargo_target is not None:
         recalculate_all_moods(game, enter_disorder=None)
+    return game
+
+
+def execute_deal(game: GameState, deal: TradeDeal) -> None:
+    execute_deal_state(game, deal)
 
 
 def propose_technology_trade(game: GameState, owner: int, other: int) -> TradeDeal | None:

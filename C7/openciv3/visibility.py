@@ -1,6 +1,6 @@
 """Exploration and current visibility on the Conquests staggered grid."""
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .cities import City
 from strategy.grid import ring
@@ -40,7 +40,7 @@ class TileKnowledge:
         self.visible = set(visible)
         self.reveal(world, visible)
 
-    def reveal(self, world: WorldMap, points: set[Point]) -> None:
+    def reveal(self, world: WorldMap, points: set[Point]) -> "TileKnowledge":
         """Remember supplied terrain without granting active sight."""
         newly_known = points - self.known
         # Older or manually constructed knowledge can omit overlay history.
@@ -61,10 +61,12 @@ class TileKnowledge:
             newly_known = self.known
         else:
             self.frontier.difference_update(newly_known)
+        known = self.known.copy()
         self.frontier.update((neighbor.x, neighbor.y) for point in newly_known
                              if (tile := world.tile_at(*point)) is not None
                              for neighbor in world.neighbors(tile)
-                             if (neighbor.x, neighbor.y) not in self.known)
+                             if (neighbor.x, neighbor.y) not in known)
+        return self
 
 
 def unit_sight(world: WorldMap, center: Tile, *, radar: bool = False, radar_radius: int = 2,
@@ -95,6 +97,10 @@ def unit_sight(world: WorldMap, center: Tile, *, radar: bool = False, radar_radi
                     or outer_height + 1 <= unit_height and inner_height + 2 <= unit_height):
                 visible.add((outer.x, outer.y))
     return visible
+
+
+def empty_tile_knowledge() -> TileKnowledge:
+    return TileKnowledge()
 
 
 def update_visibility(world: WorldMap, cities: Sequence[City], units: Sequence[Unit], rules: RuleCatalog,
@@ -147,8 +153,8 @@ def update_visibility(world: WorldMap, cities: Sequence[City], units: Sequence[U
         sight.update(unit_sight(world, tile, radar=True, radar_radius=radius))
         visible[outpost_owner] = sight
     for owner, sight in visible.items():
-        refreshed = knowledge[owner]
+        refreshed = replace(knowledge[owner])
         refreshed.visible = set(sight)
-        refreshed.reveal(world, sight)
+        refreshed = refreshed.reveal(world, sight)
         knowledge[owner] = refreshed
     return knowledge

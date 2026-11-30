@@ -13,9 +13,7 @@ class CitizenAssignment:
     tile: tuple[int, int] | None
 
 
-def assignments(game: GameState, city: City, resident: Resident) -> tuple[CitizenAssignment, ...]:
-    if not any(other.id == city.id for other in game.cities) or not any(other is resident for other in city.residents):
-        raise ValueError('City or resident no longer exists')
+def _assignment_choices(game: GameState, city: City, resident: Resident) -> tuple[CitizenAssignment, ...]:
     player = game.players[city.owner]
     kinds = game.scenario.rules.citizens
     choices = [CitizenAssignment(index, None) for index, kind in enumerate(kinds)
@@ -37,9 +35,36 @@ def assignments(game: GameState, city: City, resident: Resident) -> tuple[Citize
     return tuple(choices)
 
 
-def assign_citizen(game: GameState, city: City, resident: Resident, choice: CitizenAssignment) -> None:
+def assignments(game: GameState, city: City, resident: Resident) -> tuple[CitizenAssignment, ...]:
+    if not any(other.id == city.id for other in game.cities) or not any(other is resident for other in city.residents):
+        raise ValueError('City or resident no longer exists')
+    return _assignment_choices(game, city, resident)
+
+
+def assignments_at(game: GameState, city: City, resident_index: int) -> tuple[CitizenAssignment, ...]:
+    if not any(other.id == city.id for other in game.cities) or not 0 <= resident_index < len(city.residents):
+        raise ValueError('City or resident no longer exists')
+    return _assignment_choices(game, city, city.residents[resident_index])
+
+
+def assign_citizen_at_state(game: GameState, city: City, resident_index: int, choice: CitizenAssignment) -> City:
+    if choice not in assignments_at(game, city, resident_index):
+        raise ValueError('This resident assignment is no longer available')
+    resident = city.residents[resident_index]
+    resident.citizen_type = choice.citizen_type
+    resident.tile_worked = choice.tile
+    recalculate_all_moods(game)
+    return city
+
+
+def assign_citizen_state(game: GameState, city: City, resident: Resident, choice: CitizenAssignment) -> City:
     if choice not in assignments(game, city, resident):
         raise ValueError('This resident assignment is no longer available')
     resident.citizen_type = choice.citizen_type
     resident.tile_worked = choice.tile
     recalculate_all_moods(game)
+    return city
+
+
+def assign_citizen(game: GameState, city: City, resident: Resident, choice: CitizenAssignment) -> None:
+    assign_citizen_state(game, city, resident, choice)

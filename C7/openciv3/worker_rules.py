@@ -39,7 +39,7 @@ def order_key(job: WorkerJob) -> str:
 
 def is_worker_prototype(kind: UnitPrototype) -> bool:
     if kind.worker_jobs is not None:
-        return bool(kind.worker_jobs)
+        return len(kind.worker_jobs) > 0
     return bool((kind.strategies & UnitStrategy.TERRAFORM or kind.orders & UnitOrder.AUTOMATE)
                 and kind.orders & WORKER_ORDERS)
 

@@ -14,7 +14,7 @@ from strategy.grid import distance, ring
 from openciv3.hydrology import is_water
 from openciv3.pathfinding import UnitPath, find_path
 from openciv3.unit_entry import resolve_entry
-from openciv3.unit_movement import MoveResult, MoveStatus, move_unit
+from openciv3.unit_movement import MoveResult, MoveStatus, apply_move_result, move_unit
 from openciv3.unit_rules import UnitDomain
 from openciv3.units import Unit
 from openciv3.world import Overlay, Tile
@@ -30,6 +30,7 @@ class CombatPlan:
 class CombatStep:
     plan: CombatPlan | None
     movement: MoveResult | None = None
+    unit: Unit | None = None
 
 
 def _known_camp(game: GameState, owner: int, tile: Tile) -> bool:
@@ -143,9 +144,10 @@ def advance_combat_plan(game: GameState, unit: Unit, plan: CombatPlan, *, rng: R
         if replacement is not None and replacement.path.destination != plan.path.destination:
             plan = replacement
     result = move_unit(game, unit, game.world.tile_at(*plan.path.steps[0]), rng=rng)
+    unit = apply_move_result(unit, plan.path.steps[0], result)
     if result.status == MoveStatus.EXHAUSTED:
-        return CombatStep(plan, result)
+        return CombatStep(plan, result, unit)
     if result.status != MoveStatus.MOVED or result.combat is not None or result.raid is not None:
-        return CombatStep(None, result)
+        return CombatStep(None, result, unit)
     steps = plan.path.steps[1:]
-    return CombatStep(replace(plan, path=replace(plan.path, steps=steps)) if steps else None, result)
+    return CombatStep(replace(plan, path=replace(plan.path, steps=steps)) if steps else None, result, unit)

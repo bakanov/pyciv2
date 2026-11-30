@@ -9,7 +9,7 @@ from .rules import TechnologyEffect, Terrain
 from .unit_entry import EntryIntent, resolve_entry
 from .unit_rules import UnitAbility, UnitDomain
 from .units import Unit
-from .visibility import DIRECTIONS, TileKnowledge
+from .visibility import DIRECTIONS, TileKnowledge, empty_tile_knowledge
 from .world import Overlay, Tile
 
 Point = tuple[int, int]
@@ -36,7 +36,7 @@ class _MovementCosts:
     prototype: int | None
     respect_fog: bool
     preview: bool = False
-    knowledge: TileKnowledge = field(default_factory=TileKnowledge)
+    knowledge: TileKnowledge = field(default_factory=empty_tile_knowledge)
     terrains: tuple[Terrain, ...] = ()
     exempt: frozenset[int] = frozenset()
     all_terrain_as_roads: bool = False

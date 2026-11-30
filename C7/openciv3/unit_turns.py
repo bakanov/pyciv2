@@ -51,16 +51,28 @@ def skip_unit_turn(game: GameState, unit: Unit) -> None:
     unit.movement_remaining = 0.0
 
 
-def fortify_unit(unit: Unit) -> None:
+def fortify_unit_state(unit: Unit) -> Unit:
     unit.fortified = True
+    return unit
+
+
+def fortify_unit(unit: Unit) -> None:
+    fortify_unit_state(unit)
+    return
+
+
+def wake_unit_state(unit: Unit) -> Unit:
+    unit.fortified = False
+    return unit
 
 
 def wake_unit(unit: Unit) -> None:
-    unit.fortified = False
+    wake_unit_state(unit)
+    return
 
 
-def begin_unit_turn(game: GameState, unit: Unit, *, skip: bool = False,
-                    rates: HealingRates | None = None) -> int:
+def begin_unit_turn_state(game: GameState, unit: Unit, *, skip: bool = False,
+                          rates: HealingRates | None = None) -> tuple[Unit, int]:
     """Heal eligible resting units, reset movement/bombardment, return HP gained.
 
     A forced skipped turn grants no healing. Explicitly skipping with all moves
@@ -77,7 +89,25 @@ def begin_unit_turn(game: GameState, unit: Unit, *, skip: bool = False,
     unit.skipped_with_full_movement = False
     unit.movement_remaining = 0.0 if skip else float(movement)
     unit.defensive_bombards_remaining = 1
+    return unit, healed
+
+
+def begin_unit_turn(game: GameState, unit: Unit, *, skip: bool = False,
+                    rates: HealingRates | None = None) -> int:
+    _, healed = begin_unit_turn_state(game, unit, skip=skip, rates=rates)
     return healed
+
+
+def begin_player_unit_turn_state(game: GameState, owner: int, *, skip: bool = False,
+                                 rates: HealingRates | None = None) -> tuple[GameState, int]:
+    healed = 0
+    for index, unit in enumerate(game.units):
+        if unit.owner != owner:
+            continue
+        updated, gained = begin_unit_turn_state(game, unit, skip=skip, rates=rates)
+        game.units[index] = updated
+        healed += gained
+    return game, healed
 
 
 def begin_player_unit_turn(game: GameState, owner: int, *, skip: bool = False,

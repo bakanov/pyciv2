@@ -27,6 +27,7 @@ def hurry_quote(game: GameState, city: City) -> HurryQuote:
     rules = game.scenario.rules
     player = game.players[city.owner]
     difficulty = game.scenario.difficulties[game.difficulty]
+    cost = 0
     if city.producing_unit is not None:
         cost = unit_cost(rules.units[city.producing_unit], player.human, difficulty)
     elif city.producing_building is not None:
@@ -66,12 +67,19 @@ def hurry_quote(game: GameState, city: City) -> HurryQuote:
                       cost, gold, population, unhappiness)
 
 
-def hurry_production(game: GameState, city: City, quote: HurryQuote) -> None:
+def hurry_production_state(game: GameState, city: City, quote: HurryQuote) -> City:
     if hurry_quote(game, city) != quote:
         raise ValueError('Hurry cost or production changed; request a new quote')
     game.players[city.owner].gold -= quote.gold
     if quote.population:
-        del city.residents[-quote.population:]
+        residents = city.residents
+        del residents[-quote.population:]
+        city.residents = residents
         city.pop_rush_unhappiness_turns += quote.unhappiness
         recalculate_moods(game, city, corruption_levels(game)[city.id], enter_disorder=None)
     city.shields_stored = quote.shields
+    return city
+
+
+def hurry_production(game: GameState, city: City, quote: HurryQuote) -> None:
+    hurry_production_state(game, city, quote)

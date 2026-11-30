@@ -6,9 +6,10 @@ from .air_missions import AirBase, rebase_aircraft
 from .bombardment import BombardResult, damage_improvement, fire_bombardment
 from .cities import City
 from .city_growth import can_join_city, join_city
-from .city_founding import can_found_city, found_city
+from .city_founding import can_found_city, found_city_state
+from .combat import CombatOutcome
 from .city_names import next_city_name
-from .diplomacy_actions import declare_war
+from .diplomacy_actions import declare_war, establish_contact_state
 from civ3_ai.explorer_ai import advance_exploration_plan, plan_exploration
 from .hydrology import land_strip
 from .pathfinding import EPSILON, find_path
@@ -16,7 +17,7 @@ from .turn_controller import TurnController
 from .unit_entry import EntryIntent, resolve_entry, transported_units, transports_to_board
 from .unit_lifecycle import RemovalResult, disband_reward, disband_unit, regicide_survival_after_removal
 from .unit_missions import clear_unit_missions
-from .unit_movement import MoveResult, MoveStatus, PathProgress, follow_path, move_unit
+from .unit_movement import MoveResult, MoveStatus, PathProgress, apply_move_result, follow_path, move_unit
 from .unit_rules import UnitDomain, UnitOrder
 from .unit_turns import fortify_unit, max_hit_points, skip_unit_turn, wake_unit
 from .unit_upgrade import UpgradeQuote, upgrade_quote
@@ -26,6 +27,10 @@ from civ3_ai.worker_ai import advance_worker_plan, plan_worker
 from .worker_jobs import JobCompletion, assign_worker_job, cancel_worker_job, turns_to_finish
 from .worker_rules import can_work
 from .world import Overlay, Tile
+
+
+def _ignore_move(movement: MoveResult) -> None:
+    return
 
 
 @dataclass(frozen=True)
@@ -156,7 +161,7 @@ class HumanUnits:
         if unit is None or len(roster) < 2:
             return ()
         game = self.controller.game
-        passengers = roster[1:] if unit is roster[0] else (unit,)
+        passengers = roster[1:] if unit.id == roster[0].id else (unit,)
         if any(city.owner == unit.owner and (city.x, city.y) == (unit.x, unit.y) for city in game.cities):
             return passengers
         tile = game.world.tile_at(unit.x, unit.y)
@@ -221,6 +226,7 @@ class HumanUnits:
     def next_unit(self) -> Unit | None:
         available = self._selection_queue()
         candidates = [unit for unit in available if unit.id not in self._waiting]
+        unit: Unit | None = None
         if candidates:
             ids = [unit.id for unit in candidates]
             index = (ids.index(self.selected) + 1) % len(ids) if self.selected in ids else 0
@@ -230,7 +236,7 @@ class HumanUnits:
             unit = next(unit for unit in available if unit.id == identifier)
         else:
             unit = None
-        self.selected = unit.id if unit else None
+        self.selected = unit.id if unit is not None else None
         return unit
 
     def after_order(self) -> Unit | None:
@@ -263,7 +269,7 @@ class HumanUnits:
         cancel_worker_job(unit)
         wake_unit(unit)
 
-    def move_to(self, x: int, y: int) -> PathProgress:
+    def move_to_state(self, x: int, y: int) -> tuple[TurnController, PathProgress]:
         unit = self._require()
         if unit.movement_remaining <= EPSILON:
             raise ValueError('This unit has no movement remaining')
@@ -278,18 +284,66 @@ class HumanUnits:
         unit.goto_destination = (tile.x, tile.y)
         result = follow_path(game, unit, path, rng=self.controller.rng)
         self._retain_route(unit, result)
+        for index, movement in enumerate(result.moves):
+            if movement.combat is not None or movement.raid is not None:
+                raise ValueError('Combat movement requires the full game controller')
+            unit.previous_x, unit.previous_y = unit.x, unit.y
+            unit.x, unit.y = path.steps[index]
+            unit.movement_remaining = max(0.0, unit.movement_remaining - movement.cost)
+            unit.worker_job = None
+            unit.worker_progress = 0.0
+            unit.fortified = False
+        unit_index = next(index for index, candidate in enumerate(game.units) if candidate.id == unit.id)
+        game.units[unit_index] = unit
+        game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership,
+                                            game.visibility, only_owner=unit.owner)
+        self.controller.game = game
+        return self.controller, result
+
+    def move_to(self, x: int, y: int) -> PathProgress:
+        _, result = self.move_to_state(x, y)
         return result
 
-    def move_step(self, x: int, y: int) -> MoveResult:
+    def move_step_state(self, x: int, y: int) -> tuple[TurnController, MoveResult]:
         unit = self._require()
         game = self.controller.game
         tile = game.world.tile_at(x, y)
         result = move_unit(game, unit, tile, passage=game.diplomacy.passage_grants(unit.owner),
                            rng=self.controller.rng)
+        for contact in result.contacts:
+            game = establish_contact_state(game, unit.owner, contact)
         if result.status in (MoveStatus.MOVED, MoveStatus.COMBAT):
             self._cancel(unit)
             if unit.transported_by is not None:
                 fortify_unit(unit)
+        removed = -1
+        if result.combat is not None and result.combat.attacker_state is not None:
+            unit = result.combat.attacker_state
+        if result.combat is not None and result.combat.defender_state is not None and result.attack_cue is not None:
+            defender = result.combat.defender_state
+            if any(candidate.id == defender.id for candidate in game.units):
+                defender_index = next(index for index, candidate in enumerate(game.units)
+                                      if candidate.id == defender.id)
+                game.units[defender_index] = defender
+        if result.combat is not None and result.attack_cue is not None:
+            if result.combat.outcome is CombatOutcome.ATTACKER_KILLED:
+                removed = unit.id
+            elif result.combat.outcome is CombatOutcome.DEFENDER_KILLED:
+                removed = result.attack_cue.defender
+        if removed >= 0:
+            game.units = [candidate for candidate in game.units if candidate.id != removed]
+        if result.status is MoveStatus.MOVED:
+            unit = apply_move_result(unit, (x, y), result)
+        if any(candidate.id == unit.id for candidate in game.units):
+            unit_index = next(index for index, candidate in enumerate(game.units) if candidate.id == unit.id)
+            game.units[unit_index] = unit
+        game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership,
+                                            game.visibility, only_owner=unit.owner)
+        self.controller.game = game
+        return self.controller, result
+
+    def move_step(self, x: int, y: int) -> MoveResult:
+        _, result = self.move_step_state(x, y)
         return result
 
     def request_war_move(self, x: int, y: int) -> WarMoveRequest | None:
@@ -418,17 +472,34 @@ class HumanUnits:
                           game.visibility, only_owner=unit.owner)
         return f'{source.name} upgraded to {target.name} for {quote.gold} gold'
 
-    def skip(self) -> None:
+    def skip_state(self) -> TurnController:
         unit = self._require()
         self._cancel(unit)
-        skip_unit_turn(self.controller.game, unit)
+        unit.skipped_with_full_movement |= unit.movement_remaining >= self.controller.game.scenario.rules.units[unit.prototype].movement
+        unit.movement_remaining = 0.0
+        game = self.controller.game
+        unit_index = next(index for index, candidate in enumerate(game.units) if candidate.id == unit.id)
+        game.units[unit_index] = unit
+        self.controller.game = game
+        return self.controller
 
-    def fortify(self) -> None:
+    def skip(self) -> None:
+        self.skip_state()
+
+    def fortify_state(self) -> TurnController:
         unit = self._require()
         if not self.controller.game.scenario.rules.units[unit.prototype].orders & UnitOrder.FORTIFY:
             raise ValueError('This unit cannot fortify')
         self._cancel(unit)
-        fortify_unit(unit)
+        unit.fortified = True
+        game = self.controller.game
+        unit_index = next(index for index, candidate in enumerate(game.units) if candidate.id == unit.id)
+        game.units[unit_index] = unit
+        self.controller.game = game
+        return self.controller
+
+    def fortify(self) -> None:
+        self.fortify_state()
 
     def wake(self) -> None:
         self._cancel(self._require())
@@ -458,14 +529,26 @@ class HumanUnits:
                      for index, job in enumerate(game.scenario.rules.worker_jobs)
                      if can_work(game, unit, index))
 
-    def work(self, job: int) -> JobCompletion | None:
+    def work_state(self, job: int) -> tuple[TurnController, JobCompletion | None]:
         unit = self._require()
         if job not in {choice.job for choice in self.worker_choices()}:
             raise ValueError('This worker job is unavailable here')
         # Validate before replacing a mission; assign_worker_job preserves work
         # already invested in the same job and resets progress for a new one.
         clear_unit_missions(self.controller.game, unit)
-        return assign_worker_job(self.controller.game, unit, job)
+        completion = assign_worker_job(self.controller.game, unit, job)
+        unit.worker_job = job
+        unit.movement_remaining = 0.0
+        unit.fortified = False
+        game = self.controller.game
+        unit_index = next(index for index, candidate in enumerate(game.units) if candidate.id == unit.id)
+        game.units[unit_index] = unit
+        self.controller.game = game
+        return self.controller, completion
+
+    def work(self, job: int) -> JobCompletion | None:
+        _, completion = self.work_state(job)
+        return completion
 
     def can_found(self) -> bool:
         unit = self.current()
@@ -484,7 +567,8 @@ class HumanUnits:
         if (request.unit != unit.id or request.turn != self.controller.game.turn
                 or request.point != (unit.x, unit.y) or not self.can_found()):
             raise ValueError('The settler or turn has changed; choose Found City again')
-        city = found_city(self.controller.game, unit, name.strip(), rng=self.controller.rng)
+        updated_game, city = found_city_state(self.controller.game, unit, name.strip(), rng=self.controller.rng)
+        self.controller.game = updated_game
         self.selected = None
         return city
 
@@ -493,7 +577,7 @@ class HumanUnits:
                 or result.stopped.status != MoveStatus.EXHAUSTED):
             unit.goto_destination = None
 
-    def toggle_exploration(self, *, report_move: Callable[[MoveResult], None] | None = None) -> str:
+    def toggle_exploration(self, *, report_move: Callable[[MoveResult], None] = _ignore_move) -> str:
         unit = self._require()
         game = self.controller.game
         if unit.exploring:
@@ -507,7 +591,7 @@ class HumanUnits:
         self.continue_exploration(unit, report_move=report_move)
         return 'Exploring' if unit.exploring else 'Exploration stopped'
 
-    def continue_exploration(self, unit: Unit, *, report_move: Callable[[MoveResult], None] | None = None) -> None:
+    def continue_exploration(self, unit: Unit, *, report_move: Callable[[MoveResult], None] = _ignore_move) -> None:
         game = self.controller.game
         if unit.movement_remaining <= EPSILON:
             return
@@ -518,7 +602,7 @@ class HumanUnits:
         while plan is not None and unit.movement_remaining > EPSILON:
             step = advance_exploration_plan(game, unit, plan, rng=None)
             movement = step.movement
-            if report_move is not None and movement is not None:
+            if movement is not None:
                 report_move(movement)
             if movement is not None and (movement.status not in (MoveStatus.MOVED, MoveStatus.EXHAUSTED)
                                          or movement.combat is not None or movement.raid is not None
@@ -529,7 +613,7 @@ class HumanUnits:
                 return
             plan = step.plan
 
-    def toggle_worker_automation(self, *, report_move: Callable[[MoveResult], None] | None = None) -> str:
+    def toggle_worker_automation(self, *, report_move: Callable[[MoveResult], None] = _ignore_move) -> str:
         unit = self._require()
         game = self.controller.game
         if unit.automating:
@@ -545,7 +629,7 @@ class HumanUnits:
         self.continue_automated_work(unit, report_move=report_move)
         return 'Worker automated' if unit.automating else 'No reachable improvements'
 
-    def continue_automated_work(self, unit: Unit, *, report_move: Callable[[MoveResult], None] | None = None) -> None:
+    def continue_automated_work(self, unit: Unit, *, report_move: Callable[[MoveResult], None] = _ignore_move) -> None:
         game = self.controller.game
         if unit.worker_job is not None or unit.movement_remaining <= EPSILON:
             return
@@ -555,7 +639,7 @@ class HumanUnits:
             return
         while plan is not None and unit.movement_remaining > EPSILON:
             step = advance_worker_plan(game, unit, plan, rng=None, work_en_route=False)
-            if report_move is not None and step.movement is not None:
+            if step.movement is not None:
                 report_move(step.movement)
             if step.started_job is not None:
                 return
@@ -568,7 +652,7 @@ class HumanUnits:
             plan = step.plan
 
     def continue_routes(
-        self, *, report_automated_move: Callable[[MoveResult], None] | None = None,
+        self, *, report_automated_move: Callable[[MoveResult], None] = _ignore_move,
     ) -> tuple[tuple[int, PathProgress], ...]:
         if not self.active:
             raise ValueError('Movement continuation requires your active turn')

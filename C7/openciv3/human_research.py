@@ -52,7 +52,12 @@ class HumanResearch:
             # Confirming an unchanged target must not discard invested research.
             if player.research_queue == path and player.researching == path[0]:
                 return
-            if path == [player.researching]:
+            if len(path) == 1 and path[0] == player.researching:
                 player.research_queue = path
                 return
-            queue_research(game, player, technology)
+            player.research_queue = path
+            player.researching = path[0]
+            player.beakers = 0
+            player.turns_researched = 0
+            game.players[player.civilization] = player
+            self.controller.game = game

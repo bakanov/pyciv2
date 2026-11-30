@@ -78,3 +78,17 @@ class MapRandom:
         for index in range(len(values) - 1):
             other = self.next_range(index, len(values))
             values[index], values[other] = values[other], values[index]
+
+
+def shuffled_indices(random: MapRandom, values: list[int]) -> list[int]:
+    for index in range(len(values) - 1):
+        other = random.next_range(index, len(values))
+        values[index], values[other] = values[other], values[index]
+    return values
+
+
+def shuffled_points(random: MapRandom, values: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    for index in range(len(values) - 1):
+        other = random.next_range(index, len(values))
+        values[index], values[other] = values[other], values[index]
+    return values

@@ -20,9 +20,9 @@ config/icon="res://icon.png"
 
 [autoload]
 
-GlobalSingleton="*res://GlobalSingleton.py"
-LogManager="*res://LogManager.py"
-GlobalAudioManager="*res://Audio/AudioManager.tscn"
+GlobalSingleton="*res://native/global_singleton.gd"
+LogManager="*res://native/log_manager.gd"
+GlobalAudioManager="*res://native/audio_manager.tscn"
 
 [display]
 

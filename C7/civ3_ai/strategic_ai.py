@@ -86,13 +86,13 @@ def rank_priorities(weights: tuple[tuple[StrategicPriority, float], ...], rng: R
     return tuple(ranked)
 
 
-def reevaluate_priorities(game: GameState, player: Player, *, rng: Random,
-                          automated_human: bool = False) -> StrategyUpdate | None:
+def reevaluate_priorities_state(game: GameState, player: Player, *, rng: Random,
+                                automated_human: bool = False) -> tuple[Player, StrategyUpdate | None]:
     if (player.human and not automated_human) or player.barbarian or player.defeated or not player.included:
         raise ValueError('Strategic priorities require an active AI civilization')
     if player.turns_until_priority_reevaluation > 0:
         player.turns_until_priority_reevaluation -= 1
-        return None
+        return player, None
     own_cities = [city for city in game.cities if city.owner == player.civilization]
     percent = game.turn * 100 // 540
     land = available_land_score(game, player) if len(own_cities) >= 2 else 0.0
@@ -114,4 +114,10 @@ def reevaluate_priorities(game: GameState, player: Player, *, rng: Random,
     for unit in game.units:
         if unit.owner == player.civilization:
             unit.fortified = False
-    return StrategyUpdate(player.strategic_priorities, weights, declaration)
+    return player, StrategyUpdate(player.strategic_priorities, weights, declaration)
+
+
+def reevaluate_priorities(game: GameState, player: Player, *, rng: Random,
+                          automated_human: bool = False) -> StrategyUpdate | None:
+    _, update = reevaluate_priorities_state(game, player, rng=rng, automated_human=automated_human)
+    return update

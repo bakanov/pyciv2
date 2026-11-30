@@ -4,7 +4,7 @@ from enum import Enum
 
 from strategy.height_map import HeightMap
 from .hydrology import is_water
-from strategy.random import MapRandom, seed32
+from strategy.random import MapRandom, seed32, shuffled_indices, shuffled_points
 from .world import Tile, WorldMap
 from .world_elevation import HILLS, MOUNTAINS, VOLCANO
 from .world_vegetation import Climate
@@ -30,7 +30,7 @@ def split_regions(world: WorldMap) -> tuple[int, ...]:
     """Return row-ordered region IDs; water and elevated tiles retain -1."""
     random = MapRandom(seed32(world.seed + 0xba11))
     order = list(range(len(world.tiles)))
-    random.shuffle(order)
+    order = shuffled_indices(random, order)
     regions = [-1] * len(world.tiles)
     eligible = [not is_water(t) and t.overlay_terrain not in _HILLY for t in world.tiles]
 
@@ -50,7 +50,7 @@ def split_regions(world: WorldMap) -> tuple[int, ...]:
             regions[index(current)] = next_region
             walked.append(current)
             directions = [(0, -2), (0, 2), (2, 0), (-2, 0)]
-            random.shuffle(directions)
+            directions = shuffled_points(random, directions)
             found = False
             for dx, dy in directions:
                 neighbor = world.tile_at(current.x + dx, current.y + dy)
@@ -99,7 +99,7 @@ def assign_biomes(world: WorldMap, regions: tuple[int, ...], temperature: Temper
     desert_low = heights.find_sea_level(45)
     desert_high = heights.find_sea_level(desert_high + (5 if climate == Climate.ARID else 0))
     order = list(range(len(world.tiles)))
-    MapRandom(seed32(world.seed + 0xba5e)).shuffle(order)
+    order = shuffled_indices(MapRandom(seed32(world.seed + 0xba5e)), order)
     assignments: dict[int, int] = {}
     for index in order:
         region = regions[index]

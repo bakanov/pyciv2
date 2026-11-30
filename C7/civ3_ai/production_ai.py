@@ -41,23 +41,24 @@ class ProductionChoice:
     index: int | None
     score: float
 
-    def apply(self, city: City) -> None:
+    def apply(self, city: City) -> City:
         if self.kind == 'wealth':
-            city.select_inflow(Inflow.WEALTH)
+            city = city.select_inflow(Inflow.WEALTH)
         elif self.kind == 'idle':
-            city.select_inflow(None)
+            city = city.select_inflow(None)
         elif self.index is None:
             raise ValueError('Unit/building choice requires an index')
         elif self.kind == 'unit':
-            city.select_unit(self.index)
+            city = city.select_unit(self.index)
         else:
-            city.select_building(self.index)
+            city = city.select_building(self.index)
+        return city
 
 
 def choose_production(game: GameState, city: City, corruption: float, *, rng: Random,
                       worker_types: frozenset[int],
                       reserved_settlements: frozenset[tuple[int, int]] | None = None,
-                      unescorted_settler: bool | None = None) -> ProductionChoice:
+                      unescorted_settler: bool = False) -> ProductionChoice:
     """Rank legal targets with legacy 90–109% random score variation.
 
     The caller supplies this player's actual mission state and persistent RNG.
@@ -67,9 +68,10 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
     player = game.players[city.owner]
     if reserved_settlements is None:
         reserved_settlements = mission_reservations(game, city.owner)
-    if unescorted_settler is None:
+    if not unescorted_settler:
         unescorted_settler = any(unit.owner == city.owner and (unit.x, unit.y) == (city.x, city.y)
             and unit.settler_mission is not None and unit.settler_mission.escort is None for unit in game.units)
+    unescorted = True if unescorted_settler else False
     network = TradeNetwork(game, owner=city.owner)
     hydro = Hydrology.from_world(game.world)
     units = [index for index in range(len(rules.units)) if can_train(game, city, index, network=network)]
@@ -83,7 +85,7 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
     choices: list[ProductionChoice] = []
     for index in units:
         score = score_unit(game, city, index, corruption, best_attack=best_attack, best_defense=best_defense,
-            open_city_spots=open_sites, expanding=expanding, unescorted_settler=unescorted_settler,
+            open_city_spots=open_sites, expanding=expanding, unescorted_settler=unescorted,
             worker_types=worker_types, network=network, hydro=hydro)
         choices.append(ProductionChoice('unit', index, score * rng.randrange(90, 110) / 100))
     for index in buildings:

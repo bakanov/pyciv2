@@ -70,7 +70,7 @@ def reassign_city_citizens(game: GameState, city: City, *, corruption: float,
                     return resident_score(tile, food_target)
                 target = workers[min(range(len(workers)), key=lambda index: worker_resident_score(index))]
             if target.tile_worked is not None:
-                occupied.remove(target.tile_worked)
+                occupied.discard(target.tile_worked)
             target.tile_worked = None
             target.citizen_type = entertainer
     recalculate_moods(game, city, corruption, luxury_count, hydro)

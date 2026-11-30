@@ -43,10 +43,10 @@ def _single(value: float) -> float:
     return float(unpack('<f', pack('<f', value))[0])
 
 
-def record_player_history(game: 'GameState', owner: int) -> HistoryRecord | None:
+def record_player_history_state(game: 'GameState', owner: int) -> tuple['GameState', HistoryRecord | None]:
     """Append the player’s score after city updates. Power retains its legacy placeholder."""
     if game.game_over or owner not in game.history:
-        return None
+        return game, None
     records = game.history[owner]
     last = records[-1] if records else None
     previous = last.score if last is not None else 0
@@ -58,4 +58,10 @@ def record_player_history(game: 'GameState', owner: int) -> HistoryRecord | None
         sum(city.culture.get(owner, 0) for city in game.cities if city.owner == owner),
         game.players[owner].victory_points)
     records.append(record)
+    game.history[owner] = records
+    return game, record
+
+
+def record_player_history(game: 'GameState', owner: int) -> HistoryRecord | None:
+    _, record = record_player_history_state(game, owner)
     return record

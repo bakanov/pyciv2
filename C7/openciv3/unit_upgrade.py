@@ -53,14 +53,14 @@ def upgrade_quote(game: GameState, unit: Unit) -> UpgradeQuote | None:
     predecessors: set[int] = set()
     for candidate in available:
         visited = {candidate}
-        pending = list(links[candidate])
+        pending: list[int] = list(links[candidate])
         while pending:
             successor = pending.pop()
             if successor in visited:
                 continue
             visited.add(successor)
             if unit.owner in rules.units[successor].available_to:
-                pending.extend(links[successor])
+                pending.extend(list(links[successor]))
         if any(other != candidate and other in visited for other in available):
             predecessors.add(candidate)
     target = max((index for index in available if index not in predecessors),

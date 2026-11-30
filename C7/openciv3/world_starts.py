@@ -8,7 +8,7 @@ from strategy.grid import distance, within_rank
 from .hydrology import is_water, river_edges
 from strategy.random import MapRandom, seed32
 from .rules import Resource, ResourceKind, Yield
-from .world import Overlay, Tile, WorldMap
+from .world import Overlay, Tile, WorldMap, shuffled_tiles
 
 Point = tuple[int, int]
 
@@ -89,5 +89,5 @@ def choose_starts(world: WorldMap, resources: Sequence[Resource], terrains: Sequ
             counts[tile.continent] += 1
         if len(selected) == world.civilization_count:
             break
-    MapRandom(seed32(world.seed + 0x1337)).shuffle(selected)
+    selected = shuffled_tiles(MapRandom(seed32(world.seed + 0x1337)), selected)
     return StartLocations(tuple((t.x, t.y) for t in selected), world.civilization_count)

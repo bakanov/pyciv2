@@ -38,12 +38,12 @@ class TurnControllerTests(unittest.TestCase):
         update = StrategyUpdate(('war',), (('war', 1000.0),), declaration)
         controller.advance()
         controller.end_human_turn(turn=game.turn)
-        with patch('civ3_ai.civilization_ai.reevaluate_priorities', return_value=update):
+        with patch('civ3_ai.civilization_ai.reevaluate_priorities_state', return_value=(opponent, update)):
             first = controller.advance()
         self.assertIsInstance(first, CivilizationMoved)
         self.assertEqual(first.declaration, declaration)
         opponent.has_played_current_turn = False
-        with patch('civ3_ai.civilization_ai.reevaluate_priorities', return_value=None):
+        with patch('civ3_ai.civilization_ai.reevaluate_priorities_state', return_value=(opponent, None)):
             following = controller.advance()
         self.assertIsInstance(following, CivilizationMoved)
         self.assertIsNone(following.declaration)

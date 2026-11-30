@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from strategy.grid import distance, within_rank
 from .hydrology import is_water
-from strategy.random import MapRandom, seed32
+from strategy.random import MapRandom, seed32, shuffled_indices
 from .rules import Resource, ResourceKind
 from .world import Overlay, WorldMap
 
@@ -13,7 +13,7 @@ from .world import Overlay, WorldMap
 def add_bonus_grassland(world: WorldMap) -> WorldMap:
     random = MapRandom(seed32(world.seed + 0x7361))
     order = list(range(len(world.tiles)))
-    random.shuffle(order)
+    order = shuffled_indices(random, order)
     tiles = list(world.tiles)
     for index in order:
         tile = tiles[index]
@@ -36,7 +36,7 @@ def add_barbarian_camps(world: WorldMap, resources: Sequence[Resource], activity
     maximum = 0 if activity == -1 else round(baseline * (1.25 if activity == 2 else 1.5 if activity == 3 else 1))
     random = MapRandom(seed32(world.seed + 0xba7b5))
     order = list(range(len(world.tiles)))
-    random.shuffle(order)
+    order = shuffled_indices(random, order)
     sizes = Counter(t.continent for t in world.tiles)
     camps = {(t.x, t.y) for t in world.tiles if t.overlays & Overlay.BARBARIAN_CAMP}
     added: set[tuple[int, int]] = set()

@@ -30,7 +30,7 @@ def anarchy_duration(game: GameState, owner: int, *, rng: Random) -> int:
     return min(result, limit) if not player.human and limit > 0 else result
 
 
-def start_revolution(game: GameState, owner: int, *, rng: Random) -> int:
+def start_revolution_state(game: GameState, owner: int, *, rng: Random) -> tuple[GameState, int]:
     from .citizen_moods import recalculate_all_moods
     player = game.players[owner]
     if not player.included or player.defeated:
@@ -46,11 +46,19 @@ def start_revolution(game: GameState, owner: int, *, rng: Random) -> int:
     duration = anarchy_duration(game, owner, rng=rng)
     player.government = transition
     player.anarchy_until = game.turn + duration
+    players = game.players
+    players[owner] = player
+    game.players = players
     recalculate_all_moods(game)
+    return game, duration
+
+
+def start_revolution(game: GameState, owner: int, *, rng: Random) -> int:
+    _, duration = start_revolution_state(game, owner, rng=rng)
     return duration
 
 
-def select_government(game: GameState, owner: int, government: int) -> None:
+def select_government_state(game: GameState, owner: int, government: int) -> GameState:
     from .citizen_moods import recalculate_all_moods
     player = game.players[owner]
     if not player.included or player.defeated:
@@ -63,4 +71,12 @@ def select_government(game: GameState, owner: int, government: int) -> None:
         raise ValueError('Government is not available')
     player.government = government
     player.anarchy_until = 0
+    players = game.players
+    players[owner] = player
+    game.players = players
     recalculate_all_moods(game)
+    return game
+
+
+def select_government(game: GameState, owner: int, government: int) -> None:
+    select_government_state(game, owner, government)

@@ -7,10 +7,10 @@ from .city_lifecycle import CityDestruction, destroy_city
 from .city_economy import city_production, production_turns
 from .corruption import corruption_levels
 from .production_cost import city_building_cost, unit_cost
-from .citizen_orders import CitizenAssignment, assignments, assign_citizen
+from .citizen_orders import CitizenAssignment, assignments, assignments_at, assign_citizen_at_state, assign_citizen_state
 from .hydrology import Hydrology
 from .inflows import Inflow, WealthRule
-from .hurry_production import HurryQuote, hurry_quote, hurry_production
+from .hurry_production import HurryQuote, hurry_quote, hurry_production_state
 from .production_eligibility import can_build, can_train
 from .trade_network import TradeNetwork
 from .turn_controller import TurnController
@@ -79,6 +79,7 @@ class HumanCities:
         labels: list[str] = []
         for option in options:
             name = option.name
+            cost = 0
             if option.kind == 'unit':
                 unit = rules.units[option.index]
                 attack = f'{unit.attack} ({unit.bombard_strength})' if unit.bombard_strength else str(unit.attack)
@@ -94,18 +95,23 @@ class HumanCities:
             labels.append(f'{name} · {cost} shields · {estimate}')
         return tuple(labels)
 
-    def choose(self, request: CityRequest, option: ProductionOption) -> None:
+    def choose(self, request: CityRequest, option: ProductionOption) -> TurnController:
         city = self.city(request)
         # Recompute eligibility: resources, advances, and competing wonders can
         # change while a dialog is open. Invalid choices never alter production.
         if option not in self.options(request):
             raise ValueError('This item can no longer be produced in this city')
         if option.kind == 'unit':
-            city.select_unit(option.index)
+            city = city.select_unit(option.index)
         elif option.kind == 'building':
-            city.select_building(option.index)
+            city = city.select_building(option.index)
         else:
-            city.select_inflow(Inflow.WEALTH)
+            city = city.select_inflow(Inflow.WEALTH)
+        game = self.controller.game
+        city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
+        game.cities[city_index] = city
+        self.controller.game = game
+        return self.controller
 
     def abandon(self, request: CityRequest) -> CityDestruction:
         city = self.city(request)
@@ -115,10 +121,42 @@ class HumanCities:
         return hurry_quote(self.controller.game, self.city(request))
 
     def hurry(self, request: CityRequest, quote: HurryQuote) -> None:
-        hurry_production(self.controller.game, self.city(request), quote)
+        self.hurry_state(request, quote)
+
+    def hurry_state(self, request: CityRequest, quote: HurryQuote) -> TurnController:
+        city = self.city(request)
+        city = hurry_production_state(self.controller.game, city, quote)
+        game = self.controller.game
+        city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
+        game.cities[city_index] = city
+        self.controller.game = game
+        return self.controller
 
     def citizen_choices(self, request: CityRequest, resident: Resident) -> tuple[CitizenAssignment, ...]:
         return assignments(self.controller.game, self.city(request), resident)
 
+    def citizen_choices_at(self, request: CityRequest, resident_index: int) -> tuple[CitizenAssignment, ...]:
+        return assignments_at(self.controller.game, self.city(request), resident_index)
+
+    def assign_resident_at_state(self, request: CityRequest, resident_index: int,
+                                 choice: CitizenAssignment) -> TurnController:
+        city = self.city(request)
+        city = assign_citizen_at_state(self.controller.game, city, resident_index, choice)
+        game = self.controller.game
+        city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
+        game.cities[city_index] = city
+        self.controller.game = game
+        return self.controller
+
     def assign_resident(self, request: CityRequest, resident: Resident, choice: CitizenAssignment) -> None:
-        assign_citizen(self.controller.game, self.city(request), resident, choice)
+        self.assign_resident_state(request, resident, choice)
+
+    def assign_resident_state(self, request: CityRequest, resident: Resident,
+                              choice: CitizenAssignment) -> TurnController:
+        city = self.city(request)
+        city = assign_citizen_state(self.controller.game, city, resident, choice)
+        game = self.controller.game
+        city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
+        game.cities[city_index] = city
+        self.controller.game = game
+        return self.controller

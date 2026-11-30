@@ -151,7 +151,8 @@ def _enter_tile(game: GameState, unit: Unit, destination: Tile, intent: EntryInt
         for knowledge in game.visibility.values():
             point = (cleared.x, cleared.y)
             if point in knowledge.known_overlays:
-                knowledge.known_overlays[point] &= ~Overlay.BARBARIAN_CAMP
+                overlays = knowledge.known_overlays[point]
+                knowledge.known_overlays[point] = overlays & ~Overlay.BARBARIAN_CAMP
     contacts = _discover_neighbors(game, unit, destination)
     # Movement and its passengers alter sight for this civilization. A camp
     # overlay change was already applied to every player's remembered tile.
@@ -192,6 +193,7 @@ def _combat_move(game: GameState, unit: Unit, source: Tile, destination: Tile,
     cost = movement_cost(game, unit.owner, source, destination, passage=passage,
                          prototype=unit.prototype, respect_fog=False)
     result = _enter_tile(game, unit, destination, EntryIntent.FIGHT, cost, camp_gold)
+    unit = apply_move_result(unit, (destination.x, destination.y), result)
     destroyed = None
     raid = None
     wars: tuple[WarDeclaration, ...] = ()
@@ -208,6 +210,14 @@ def _combat_move(game: GameState, unit: Unit, source: Tile, destination: Tile,
     return replace(result, status=MoveStatus.KILLED if raid is not None else MoveStatus.MOVED,
                    cost=cost + combat_cost, combat=battle, city_destroyed=destroyed, raid=raid,
                    attack_cue=cue, protection_wars=wars)
+
+
+def apply_move_result(unit: Unit, point: tuple[int, int], result: MoveResult) -> Unit:
+    if result.status == MoveStatus.MOVED and (unit.x, unit.y) != point:
+        unit.previous_x, unit.previous_y = unit.x, unit.y
+        unit.x, unit.y = point
+        unit.movement_remaining = max(0.0, unit.movement_remaining - result.cost)
+    return unit
 
 
 @dataclass(frozen=True)

@@ -19,6 +19,7 @@ C7/.godot/
 C7/Exports/
 Exports/
 build/
+C7/native/target/
 export.cfg
 *.tmp
 

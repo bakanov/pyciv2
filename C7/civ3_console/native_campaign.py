@@ -43,6 +43,9 @@ def main() -> int:
     game = GameState.from_scenario(definition)
     controller = TurnController(game, Random(game.seed))
     controller = advance_to_human(controller)
+    for unit in game.units:
+        print("Start unit " + str(unit.id) + ": " + unit.name + " at " + str(unit.x) + "," + str(unit.y)
+              + ", movement " + str(unit.movement_remaining) + ", fortified " + ("yes" if unit.fortified else "no"))
     game, founded = found_city_state(game, game.units[0], "Rome", rng=controller.rng)
     technology = next(index for index, item in enumerate(game.scenario.rules.technologies) if item.name == "Pottery")
     game.players[game.human_player].researching = technology
@@ -54,7 +57,17 @@ def main() -> int:
         if game.game_over:
             break
         controller.autoplay_human_turn(turn=game.turn)
+        if game.turn == 0 and controller.ai.last_game is not None:
+            for unit in controller.ai.last_game.units:
+                print("After AI " + str(unit.id) + ": " + str(unit.x) + "," + str(unit.y))
+                if unit.settler_mission is not None and unit.settler_mission.destination is not None:
+                    print("Destination " + str(unit.settler_mission.destination[0]) + "," + str(unit.settler_mission.destination[1]))
         controller = advance_to_human(controller)
+        if game.turn == 0:
+            for unit in controller.game.units:
+                print("After round " + str(unit.id) + ": " + str(unit.x) + "," + str(unit.y))
+                if unit.settler_mission is not None and unit.settler_mission.destination is not None:
+                    print("Destination " + str(unit.settler_mission.destination[0]) + "," + str(unit.settler_mission.destination[1]))
         game = controller.game
     player = game.players[game.human_player]
     print("Turn: " + str(game.turn))

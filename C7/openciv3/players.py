@@ -82,10 +82,13 @@ def initialize_players(definition: ScenarioDefinition) -> list[Player]:
             player.primary_color = slot.color
         player.known_technologies.update(definition.civilizations[civilization].starting_techs)
         player.known_technologies.update(slot.starting_techs)
+        players[civilization] = player
     if not definition.slots:
-        for player in players:
+        for civilization in range(len(players)):
+            player = players[civilization]
             if player.included and not player.barbarian:
-                player.known_technologies.update(definition.civilizations[player.civilization].starting_techs)
+                player.known_technologies.update(definition.civilizations[civilization].starting_techs)
+                players[civilization] = player
     for player in players:
         if any(not 0 <= technology < len(rules.technologies) for technology in player.known_technologies):
             raise ValueError(f"Civilization {player.civilization} has an invalid starting technology")
@@ -93,5 +96,7 @@ def initialize_players(definition: ScenarioDefinition) -> list[Player]:
     # and alliance/deal state are separate and must not be inferred here.
     with_embassies = {player.civilization for player in players if player.start_embassies and not player.barbarian}
     for civilization in with_embassies:
-        players[civilization].contacts.update(with_embassies - {civilization})
+        player = players[civilization]
+        player.contacts.update(with_embassies - {civilization})
+        players[civilization] = player
     return players

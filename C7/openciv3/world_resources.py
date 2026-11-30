@@ -6,7 +6,7 @@ from typing import Protocol
 
 from strategy.grid import within_rank
 from .hydrology import is_water
-from strategy.random import MapRandom, seed32
+from strategy.random import MapRandom, seed32, shuffled_indices
 from .rules import Resource, ResourceKind
 from .world import Tile, WorldMap
 
@@ -54,7 +54,7 @@ class _Placement:
             ratio = 50 + sum(self.random.next(11) for _ in range(5))
         return max(minimum, self.world.civilization_count * ratio // 100)
 
-    def place_rare(self, resource: int, luxury: bool) -> None:
+    def place_rare(self, resource: int, luxury: bool) -> '_Placement':
         target = self.appearance(resource, 1 if luxury else 2)
         count, continent = 0, -1
         spacing = max(2, min(10, (self.world.height + self.world.width) // (40 if luxury else 30)))
@@ -94,26 +94,28 @@ class _Placement:
                 neighbor = min(candidates, key=lambda _: self.random.next())
                 self.placed[self.index(neighbor)] = resource
                 count += 1
+        return self
 
-    def place_bonus(self, resource: int) -> bool:
+    def place_bonus(self, resource: int) -> tuple['_Placement', bool]:
         for index in self.order:
             tile = self.world.tiles[index]
             if (resource in self.allowed[tile.overlay_terrain] and self.placed[index] < 0
                     and not self.next_to_resource(tile) and self.coastal_enough(tile)):
                 self.placed[index] = resource
-                return True
-        return False
+                return self, True
+        return self, False
 
     def generate(self) -> WorldMap:
+        random = self.random
         resources = list(range(len(self.resources)))
-        self.random.shuffle(resources)
-        order = self.order
-        self.random.shuffle(order)
+        resources = shuffled_indices(random, resources)
+        order = shuffled_indices(random, self.order)
+        self.random = random
         self.order = order
         for kind in (ResourceKind.LUXURY, ResourceKind.STRATEGIC):
             for resource in resources:
                 if self.resources[resource].kind == kind:
-                    self.place_rare(resource, kind == ResourceKind.LUXURY)
+                    self = self.place_rare(resource, kind == ResourceKind.LUXURY)
         bonus = [r for r in resources if self.resources[r].kind == ResourceKind.BONUS]
         scores = {r: sum(4 if t in (11, 12, 13) else 1 for t, allowed in enumerate(self.allowed) if r in allowed)
                   for r in bonus}
@@ -121,14 +123,19 @@ class _Placement:
         for _ in range(32):
             if placed >= maximum:
                 break
-            self.random.shuffle(bonus)
+            random = self.random
+            bonus = shuffled_indices(random, bonus)
+            self.random = random
             for resource in bonus:
                 score = scores[resource]
                 if score == 0:
                     continue
                 probability = 16 if score < 2 else 50 if score > 3 else 25
-                if self.random.next(100) < probability and self.place_bonus(resource):
-                    placed += 1
+                if self.random.next(100) < probability:
+                    bonus_result = self.place_bonus(resource)
+                    self = bonus_result[0]
+                    if bonus_result[1]:
+                        placed += 1
         return replace(self.world, tiles=tuple(replace(t, resource=r) for t, r in zip(self.world.tiles, self.placed)))
 
 

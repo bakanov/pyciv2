@@ -45,7 +45,7 @@ def plan_settler(game: 'GameState', unit: 'Unit') -> SettlerMission:
     return mission
 
 
-def assign_escort(game: 'GameState', settler: 'Unit', escort: 'Unit') -> None:
+def assign_escort_state(game: 'GameState', settler: 'Unit', escort: 'Unit') -> tuple['Unit', 'Unit']:
     from .unit_rules import UnitDomain
     mission = settler.settler_mission
     kind = game.scenario.rules.units[escort.prototype]
@@ -56,7 +56,13 @@ def assign_escort(game: 'GameState', settler: 'Unit', escort: 'Unit') -> None:
     if mission.escort is not None or escort.escorting is not None:
         raise ValueError('Unit already has an escort assignment')
     mission.escort = escort.id
+    settler.settler_mission = mission
     escort.escorting = settler.id
+    return settler, escort
+
+
+def assign_escort(game: 'GameState', settler: 'Unit', escort: 'Unit') -> None:
+    assign_escort_state(game, settler, escort)
 
 
 def clear_unit_missions(game: 'GameState', unit: 'Unit') -> None:

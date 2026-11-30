@@ -10,4 +10,12 @@ cd "$project_root/C7"
 if [[ ! -d "$project_root/C7/.godot/imported" ]]; then
     "$godot_bin" --path "$project_root/C7" --headless --import
 fi
-exec "$godot_bin" --path "$project_root/C7" "$@"
+args=("$@")
+if [[ " $* " == *" res://native/native_shell.tscn "* ]]; then
+    if [[ " $* " == *" -- "* ]]; then
+        args+=(--native)
+    else
+        args+=(-- --native)
+    fi
+fi
+exec "$godot_bin" --path "$project_root/C7" "${args[@]}"

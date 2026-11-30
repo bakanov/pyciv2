@@ -44,7 +44,8 @@ def encode(value: object) -> JsonValue:
 
 @cache
 def _hints(model: type[object]) -> dict[str, object]:
-    return cast(dict[str, object], get_type_hints(model))
+    from .world import WorldMap
+    return cast(dict[str, object], get_type_hints(model, localns={'WorldMap': WorldMap}))
 
 
 def _array(value: object) -> list[object]:

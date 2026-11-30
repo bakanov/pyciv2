@@ -41,8 +41,10 @@ def settlement_scores(game: GameState, player: Player, start: Point, *,
         raise ValueError('Invalid settlement origin or workable radius')
     blocked: set[Point] = set(excluded)
 
-    def block_near(point: Point, land_only: bool) -> None:
-        center = world.tile_at(*point)
+    exclusions = [(city.x, city.y, False) for city in game.cities]
+    exclusions.extend((point[0], point[1], True) for point in reserved)
+    for x, y, land_only in exclusions:
+        center = world.tile_at(x, y)
         if center is None:
             raise ValueError('Invalid city or reserved destination')
         blocked.add((center.x, center.y))
@@ -50,11 +52,6 @@ def settlement_scores(game: GameState, player: Player, start: Point, *,
         for tile in first:
             blocked.add((tile.x, tile.y))
             blocked.update((other.x, other.y) for other in world.neighbors(tile) if not land_only or not is_water(other))
-
-    for city in game.cities:
-        block_near((city.x, city.y), False)
-    for point in reserved:
-        block_near(point, True)
     memo: dict[Point, float] = {}
 
     def yield_score(tile: Tile) -> float:

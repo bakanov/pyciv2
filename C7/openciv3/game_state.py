@@ -4,7 +4,7 @@ from dataclasses import dataclass, field, replace
 from .borders import calculate_ownership
 from .building_effects import culture_rates
 from .cities import City, built_great_wonders, initialize_cities
-from .citizen_allocation import allocate_citizens
+from .citizen_allocation import allocate_citizens_result
 from .city_roads import connect_city_roads
 from .diplomacy import Diplomacy, initialize_diplomacy
 from .players import Player, initialize_players
@@ -85,12 +85,12 @@ class GameState:
         scenario.world = world
         rates = culture_rates(cities, players, world, scenario.rules, scenario.options.start_year)
         ownership = calculate_ownership(world, cities, 13, rates)
-        allocate_citizens(scenario, cities, players, ownership)
+        cities = allocate_citizens_result(scenario, cities, players, ownership)
         visibility = {player.civilization: TileKnowledge() for player in players}
         revealed = {(tile.x, tile.y) for tile in world.tiles if scenario.options.map_visible or tile.fog_of_war != 0}
         if revealed:
-            for knowledge in visibility.values():
-                knowledge.reveal(world, revealed)
+            for owner, knowledge in visibility.items():
+                visibility[owner] = knowledge.reveal(world, revealed)
         visibility = update_visibility(world, cities, units, scenario.rules, ownership, visibility)
         state = cls(scenario, world, players, units, cities, ownership, visibility,
                     built_great_wonders(cities, scenario), diplomacy, next(player.civilization for player in players if player.human),

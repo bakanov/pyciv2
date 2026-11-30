@@ -58,7 +58,7 @@ def refresh_ownership_state(game: GameState) -> GameState:
     return game
 
 
-def advance_city_culture(game: GameState, city: City) -> bool:
+def advance_city_culture_state(game: GameState, city: City) -> tuple[City, bool]:
     """Accumulate owner culture and return whether the border level changed.
 
     Run before growth so newborn citizens can use newly acquired territory.
@@ -72,6 +72,11 @@ def advance_city_culture(game: GameState, city: City) -> bool:
         item.total_culture += game.scenario.rules.buildings[item.building].culture
     city.culture[city.owner] = city.culture.get(city.owner, 0) + rates[city.id]
     expanded = before != expansion_level(city)
+    return city, expanded
+
+
+def advance_city_culture(game: GameState, city: City) -> bool:
+    city, expanded = advance_city_culture_state(game, city)
     if expanded:
         refresh_ownership(game)
     return expanded

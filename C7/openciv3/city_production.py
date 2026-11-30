@@ -114,8 +114,8 @@ def create_city_unit(game: GameState, city: City, prototype: int) -> Unit:
     return unit
 
 
-def advance_unit_production(game: GameState, city: City, corruption: float,
-                            hydro: Hydrology | None = None) -> Unit | None:
+def advance_unit_production_state(game: GameState, city: City, corruption: float,
+                                  hydro: Hydrology | None = None) -> tuple[City, Unit | None]:
     """Apply shields to a unit target and create it when population permits.
 
     Returns the completed unit for the future turn controller to notify the UI
@@ -132,11 +132,17 @@ def advance_unit_production(game: GameState, city: City, corruption: float,
     stored = city.shields_stored + production.useful
     if stored < production.cost or city.size <= prototype.population_cost:
         city.shields_stored = min(stored, production.cost)
-        return None
+        return city, None
     # Construct before consuming population, so invalid prototype/rank data
     # cannot remove citizens without delivering a unit.
     unit = create_city_unit(game, city, city.producing_unit)
     city.shields_stored = 0
     if prototype.population_cost:
         del city.residents[-prototype.population_cost:]
+    return city, unit
+
+
+def advance_unit_production(game: GameState, city: City, corruption: float,
+                            hydro: Hydrology | None = None) -> Unit | None:
+    _, unit = advance_unit_production_state(game, city, corruption, hydro)
     return unit

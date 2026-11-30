@@ -1,21 +1,23 @@
 """Text frontend over the same commands and turn events used by Godot."""
-from collections.abc import Iterable
+from dataclasses import dataclass, field
 from pathlib import Path
 import shlex
-from typing import TextIO
 
-from civ3_ai.civilization_ai import AITradePause
+from civ3_ai.civilization_ai import AITradePause, UnitPlan
+from civ3_ai.combat_ai import CombatPlan
+from civ3_ai.defender_ai import DefensePlan
+from civ3_ai.explorer_ai import ExplorationPlan
+from civ3_ai.worker_ai import WorkerPlan
 from openciv3.cities import City
 from openciv3.city_economy import city_food, city_production
 from openciv3.corruption import corruption_levels
-from openciv3.diplomacy_actions import declare_war
+from openciv3.diplomacy_actions import accepts_contact, declare_war_state, set_right_of_passage_state, sign_peace_state
 from openciv3.game_state import GameState
-from openciv3.government_transition import available_governments, select_government, start_revolution
+from openciv3.government_transition import available_governments, select_government_state, start_revolution_state
 from openciv3.human_cities import CityRequest, HumanCities
 from openciv3.human_economy import HumanEconomy
 from openciv3.human_research import HumanResearch
 from openciv3.human_units import HumanUnits
-from openciv3.savegame import save
 from openciv3.turn_controller import HumanTurn, RoundAdvanced, TurnController
 from openciv3.unit_movement import MoveResult
 from openciv3.units import Unit
@@ -48,6 +50,7 @@ HELP = """Commands:
   war CIVILIZATION       Declare war on a civilization
   plans                  Show the AI's persistent unit-plan types
   auto [TURNS]           Autoplay 1–10000 turns with the normal AI policy
+  contacts               Show civilizations met by the human player
   victory                Show victory progress and any declared winner
   launch                 Launch a completed spaceship
   end                    End the human turn and process all other players
@@ -56,32 +59,95 @@ HELP = """Commands:
   quit                   Exit without saving"""
 
 
+def plan_name(plan: UnitPlan) -> str:
+    if isinstance(plan, CombatPlan):
+        return "CombatPlan"
+    if isinstance(plan, DefensePlan):
+        return "DefensePlan"
+    if isinstance(plan, ExplorationPlan):
+        return "ExplorationPlan"
+    if isinstance(plan, WorkerPlan):
+        return "WorkerPlan"
+    return "MissionTask"
+
+
+@dataclass
 class ConsoleSession:
     """A testable command interpreter with no graphical-runtime dependency."""
 
-    def __init__(self, controller: TurnController) -> None:
-        self.controller = controller
-        self.units = HumanUnits(controller)
-        self.cities = HumanCities(controller)
-        self.research = HumanResearch(controller)
-        self.economy = HumanEconomy(controller)
+    controller: TurnController
+    _units: HumanUnits | None = field(init=False, default=None)
+    _cities: HumanCities | None = field(init=False, default=None)
+    _research: HumanResearch | None = field(init=False, default=None)
+    _economy: HumanEconomy | None = field(init=False, default=None)
+
+    def __post_init__(self) -> None:
+        self._units = HumanUnits(self.controller)
+        self._cities = HumanCities(self.controller)
+        self._research = HumanResearch(self.controller)
+        self._economy = HumanEconomy(self.controller)
+
+    def _unit_controls(self) -> HumanUnits:
+        assert self._units is not None
+        self._units.controller = self.controller
+        return self._units
+
+    def _city_controls(self) -> HumanCities:
+        assert self._cities is not None
+        self._cities.controller = self.controller
+        return self._cities
+
+    def _research_controls(self) -> HumanResearch:
+        assert self._research is not None
+        self._research.controller = self.controller
+        return self._research
+
+    def _economy_controls(self) -> HumanEconomy:
+        assert self._economy is not None
+        self._economy.controller = self.controller
+        return self._economy
+
+    @property
+    def units(self) -> HumanUnits:
+        return self._unit_controls()
+
+    @property
+    def cities(self) -> HumanCities:
+        return self._city_controls()
+
+    @property
+    def research(self) -> HumanResearch:
+        return self._research_controls()
+
+    @property
+    def economy(self) -> HumanEconomy:
+        return self._economy_controls()
 
     @property
     def game(self) -> GameState:
         return self.controller.game
 
-    def advance_to_human(self) -> str:
+    def advance_to_human(self, interactive_trade: bool = False) -> str:
         messages: list[str] = []
         for _ in range(1000):
             event = self.controller.advance()
             if isinstance(event, AITradePause):
                 proposer = self.game.scenario.civilizations[event.offer.proposer].name
+                if interactive_trade:
+                    gives = event.offer.gives
+                    receives = event.offer.receives
+                    messages.append(f"{proposer} proposed a trade; respond with trade accept or trade decline")
+                    messages.append(f"They offer {gives.gold} gold, {len(gives.technologies)} technologies, "
+                                    f"{len(gives.resources)} resources; they request {receives.gold} gold, "
+                                    f"{len(receives.technologies)} technologies, {len(receives.resources)} resources")
+                    return "\n".join(messages)
                 messages.append(f"{proposer} proposed a trade; declined in console mode")
                 event = self.controller.respond_to_trade(accept=False)
             if isinstance(event, HumanTurn):
-                unit = self.units.begin_turn()
+                unit = self._unit_controls().begin_turn()
                 if unit is not None:
-                    self.units.selected = unit.id
+                    assert self._units is not None
+                    self._units.selected = unit.id
                 messages.append(f"Human turn {event.turn} ready" + (" (defeated observer)" if event.defeated else ""))
                 return "\n".join([*messages, self.status()])
             if isinstance(event, RoundAdvanced):
@@ -111,7 +177,7 @@ class ConsoleSession:
         for unit in self.game.units:
             if unit.owner != self.game.human_player:
                 continue
-            marker = "*" if unit.id == self.units.selected else " "
+            marker = "*" if unit.id == self._unit_controls().selected else " "
             rows.append(f"{marker}{unit.id:4d} {unit.name:24.24s} ({unit.x:3d},{unit.y:3d}) "
                         f"HP {unit.hit_points} moves {unit.movement_remaining:g}")
         return "\n".join(rows) if rows else "No human units"
@@ -139,15 +205,19 @@ class ConsoleSession:
                      and item.owner == self.game.human_player), None)
         if unit is None:
             raise ValueError("No human unit with that ID")
-        self.units.selected = identifier
+        assert self._units is not None
+        self._units.selected = identifier
         return f"Selected {unit.name} at ({unit.x},{unit.y})"
 
     def move(self, x: int, y: int) -> str:
-        progress = self.units.move_to(x, y)
-        messages = [f"Move: {move.status.name.lower()}" for move in progress.moves]
+        controls = self._unit_controls()
+        moved = controls.move_to_state(x, y)
+        self.controller = moved[0]
+        progress = moved[1]
+        messages = [f"Move: {movement.status.name.lower()}" for movement in progress.moves]
         if progress.stopped is not None:
             messages.append(f"Stopped: {progress.stopped.status.name.lower()}")
-        current = self.units.current()
+        current = self._unit_controls().current()
         if current is not None:
             messages.append(f"{current.name} now at ({current.x},{current.y}), moves {current.movement_remaining:g}")
         return "\n".join(messages) if messages else "No movement performed"
@@ -156,25 +226,29 @@ class ConsoleSession:
         player = self.game.players[self.game.human_player]
         lines = [self.status(), "Available: " + ", ".join(
             tech.name for index, tech in enumerate(self.game.scenario.rules.technologies)
-            if index in self.research.options(self.research.open()))]
+            if index in self._research_controls().options(self._research_controls().open()))]
+        lines.append("Known: " + ", ".join(tech.name for index, tech in enumerate(self.game.scenario.rules.technologies)
+                                           if index in player.known_technologies))
         if player.free_technologies:
             lines.append(f"Free discoveries: {player.free_technologies}; choose one with research NAME")
         return "\n".join(lines)
 
     def choose_research(self, name: str) -> str:
-        request = self.research.open()
-        options = self.research.options(request)
+        request = self._research_controls().open()
+        options = self._research_controls().options(request)
         matches = [index for index in options
                    if self.game.scenario.rules.technologies[index].name.casefold() == name.casefold()]
         if len(matches) != 1:
             raise ValueError("Technology is not available; use an exact available name")
-        self.research.choose(request, matches[0])
+        controls = self._research_controls()
+        controls.choose(request, matches[0])
+        self.controller = controls.controller
         technology = self.game.scenario.rules.technologies[matches[0]].name
         return f"Research target set to {technology}"
 
     def text_map(self, center_x: int | None = None, center_y: int | None = None) -> str:
         game = self.game
-        center: Unit | City | None = self.units.current()
+        center: Unit | City | None = self._unit_controls().current()
         if center is None and game.cities:
             center = next((city for city in game.cities if city.owner == game.human_player), None)
         x = center.x if center is not None and center_x is None else center_x
@@ -195,7 +269,7 @@ class ConsoleSession:
                     cells.append("?")
                 elif any(city.x == tile.x and city.y == tile.y for city in game.cities):
                     cells.append("C")
-                elif self.units.selected is not None and any(unit.id == self.units.selected
+                elif self._unit_controls().selected is not None and any(unit.id == self._unit_controls().selected
                         and (unit.x, unit.y) == point for unit in game.units):
                     cells.append("S")
                 elif any(unit.owner == game.human_player and (unit.x, unit.y) == point for unit in game.units):
@@ -208,62 +282,107 @@ class ConsoleSession:
             rows.append("".join(cells))
         return "\n".join(rows)
 
-    def format_move(self, move: MoveResult) -> str:
-        text = move.status.name.lower()
-        if move.combat is not None:
-            text += f"; combat {move.combat.outcome.name.lower()} in {move.combat.rounds} rounds"
-            if move.combat.promotion is not None:
-                text += f"; promoted to {move.combat.promotion.rank}"
+    def format_move(self, movement: MoveResult) -> str:
+        text = movement.status.name.lower()
+        if movement.combat is not None:
+            text += f"; combat {movement.combat.outcome.name.lower()} in {movement.combat.rounds} rounds"
+            if movement.combat.promotion is not None:
+                text += f"; promoted to {movement.combat.promotion.rank}"
         return text
 
     def attack(self, x: int, y: int) -> str:
-        request = self.units.request_war_move(x, y)
-        result = self.units.confirm_war_move(request) if request is not None else self.units.move_step(x, y)
+        request = self._unit_controls().request_war_move(x, y)
+        controls = self._unit_controls()
+        if request is None:
+            state = controls.move_step_state(x, y)
+            self.controller = state[0]
+            return self.format_move(state[1])
+        result = controls.confirm_war_move(request)
         return self.format_move(result)
 
     def found(self, name: str = "") -> str:
-        request = self.units.request_founding()
-        city = self.units.confirm_founding(request, name or request.suggested_name)
+        controls = self._unit_controls()
+        request = controls.request_founding()
+        city = controls.confirm_founding(request, name or request.suggested_name)
+        self.controller = controls.controller
         return f"Founded {city.name} at ({city.x},{city.y})"
 
     def work(self, name: str) -> str:
-        choices = self.units.worker_choices()
+        choices = self._unit_controls().worker_choices()
         if not name:
             return "Available jobs: " + (", ".join(choice.name for choice in choices) or "none")
         matches = [choice for choice in choices if choice.name.casefold() == name.casefold()]
         if len(matches) != 1:
             raise ValueError("Job unavailable; use an exact name from: " + ", ".join(choice.name for choice in choices))
-        completion = self.units.work(matches[0].job)
+        controls = self._unit_controls()
+        result = controls.work_state(matches[0].job)
+        self.controller = result[0]
+        completion = result[1]
         return matches[0].name + (" completed" if completion is not None else " started")
 
     def produce(self, identifier: int, name: str = "") -> str:
+        controls = self._city_controls()
         request = CityRequest(identifier, self.game.turn)
-        city = self.cities.city(request)
-        options = self.cities.options(request)
+        city = controls.city(request)
+        options = controls.options(request)
         if not name:
-            return f"{city.name} production options:\n" + "\n".join(self.cities.production_labels(request, options))
+            return f"{city.name} production options:\n" + "\n".join(controls.production_labels(request, options))
         matches = [option for option in options if option.name.casefold() == name.casefold()]
         if len(matches) != 1:
             raise ValueError("Production is unavailable; use an exact option name")
-        self.cities.choose(request, matches[0])
+        self.controller = controls.choose(request, matches[0])
         return f"{city.name} produces {matches[0].name}"
+
+    def hurry_cost_info(self, identifier: int) -> str:
+        quote = self._city_controls().hurry_cost(CityRequest(identifier, self.game.turn))
+        if quote.gold:
+            return f"Hurry cost: {quote.gold} gold"
+        return f"Hurry cost: {quote.population} population"
 
     def hurry(self, identifier: int) -> str:
         request = CityRequest(identifier, self.game.turn)
-        quote = self.cities.hurry_cost(request)
-        self.cities.hurry(request, quote)
+        quote = self._city_controls().hurry_cost(request)
+        self.controller = self._city_controls().hurry_state(request, quote)
         cost = f"{quote.gold} gold" if quote.gold else f"{quote.population} population"
         return f"Hurried production for {cost}"
 
+    def citizen_choices(self, identifier: int, resident_index: int) -> str:
+        city = self.game.cities[identifier]
+        resident = city.residents[resident_index]
+        choices = self._city_controls().citizen_choices_at(CityRequest(identifier, self.game.turn), resident_index)
+        rows = []
+        for index, choice in enumerate(choices):
+            label = ""
+            if choice.tile is not None:
+                label = f"tile {choice.tile[0]},{choice.tile[1]}"
+            else:
+                label = self.game.scenario.rules.citizens[choice.citizen_type].singular_name
+            rows.append(f"{index}: {label}")
+        return f"{city.name} resident {resident_index} choices:\n" + "\n".join(rows)
+
+    def assign_citizen(self, identifier: int, resident_index: int, choice_index: int) -> str:
+        city = self.game.cities[identifier]
+        resident = city.residents[resident_index]
+        controls = self._city_controls()
+        choices = controls.citizen_choices_at(CityRequest(identifier, self.game.turn), resident_index)
+        if not 0 <= choice_index < len(choices):
+            raise ValueError("Invalid citizen assignment")
+        self.controller = controls.assign_resident_at_state(CityRequest(identifier, self.game.turn), resident_index,
+                                                            choices[choice_index])
+        return f"Assigned {city.name} resident {resident_index}"
+
     def economy_info(self) -> str:
-        request = self.economy.open()
-        forecast = self.economy.forecast(request)
+        request = self._economy_controls().open()
+        forecast = self._economy_controls().forecast(request)
         player = self.game.players[self.game.human_player]
         return (f"Science {player.science_rate}/10, luxury {player.luxury_rate}/10, tax {player.tax_rate}/10 | "
                 f"Forecast {forecast.net_gold:+d} gold, {forecast.beakers:+d} science")
 
     def set_economy(self, science: int, luxury: int) -> str:
-        self.economy.apply(self.economy.open(), science, luxury)
+        controls = self._economy_controls()
+        request = controls.open()
+        controls.apply(request, science, luxury)
+        self.controller = controls.controller
         return self.economy_info()
 
     def governments(self) -> str:
@@ -279,7 +398,7 @@ class ConsoleSession:
                    if self.game.scenario.rules.governments[index].name.casefold() == name.casefold()]
         if len(matches) != 1:
             raise ValueError("Government is not available")
-        select_government(self.game, self.game.human_player, matches[0])
+        self.controller.game = select_government_state(self.game, self.game.human_player, matches[0])
         return self.governments()
 
     def declare_war(self, name: str) -> str:
@@ -287,8 +406,40 @@ class ConsoleSession:
                    if not player.barbarian and self.game.scenario.civilizations[player.civilization].name.casefold() == name.casefold()]
         if len(matches) != 1:
             raise ValueError("Unknown civilization")
-        declaration = declare_war(self.game, self.game.human_player, matches[0], rng=self.controller.rng)
+        declaration_state = declare_war_state(self.game, self.game.human_player, matches[0], rng=self.controller.rng)
+        self.controller.game = declaration_state[0]
+        declaration = declaration_state[1]
         return f"Declared war on {name}; contact refused until turn {declaration.refuse_contact_until_turn}"
+
+    def sign_peace(self, name: str) -> str:
+        matches = [player.civilization for player in self.game.players
+                   if not player.barbarian and self.game.scenario.civilizations[player.civilization].name.casefold() == name.casefold()]
+        if len(matches) != 1:
+            raise ValueError("Unknown civilization")
+        if not accepts_contact(self.game, matches[0], self.game.human_player):
+            raise ValueError("The civilization refuses to negotiate")
+        self.controller.game = sign_peace_state(self.game, self.game.human_player, matches[0])
+        return f"Signed peace with {name}"
+
+    def grant_passage(self, name: str) -> str:
+        matches = [player.civilization for player in self.game.players
+                   if not player.barbarian and self.game.scenario.civilizations[player.civilization].name.casefold() == name.casefold()]
+        if len(matches) != 1:
+            raise ValueError("Unknown civilization")
+        if matches[0] in self.game.diplomacy.passage_grants(self.game.human_player):
+            raise ValueError("Right of passage is already granted")
+        self.controller.game = set_right_of_passage_state(self.game, self.game.human_player, matches[0], True)
+        return f"Granted right of passage with {name}"
+
+    def contacts_report(self) -> str:
+        player = self.game.players[self.game.human_player]
+        names = sorted(self.game.scenario.civilizations[owner].name
+                       + (" (war" if self.game.diplomacy.at_war(self.game.human_player, owner) else " (peace")
+                       + ("+passage)" if owner in self.game.diplomacy.passage_grants(self.game.human_player) else ")")
+                       for owner in player.contacts
+                       if owner != self.game.human_player and not self.game.players[owner].barbarian)
+        return "Contacts: " + (", ".join(names) if names else "none")
+
 
     def victory_report(self) -> str:
         if self.game.winner is not None:
@@ -302,7 +453,7 @@ class ConsoleSession:
                         f"score {status.score}, culture {status.culture}, VP {status.victory_points}, rivals {status.rivals_alive}")
         return "\n".join(rows) if rows else "No living civilizations"
 
-    def autoplay(self, turns: int) -> str:
+    def autoplay(self, turns: int, interactive_trade: bool = False) -> str:
         if not 1 <= turns <= 10000:
             raise ValueError("Autoplay requires 1–10000 turns")
         reports = 0
@@ -312,11 +463,14 @@ class ConsoleSession:
         for _ in range(turns):
             if self.game.game_over:
                 break
-            unit_turns = self.controller.autoplay_human_turn(turn=self.game.turn)
+            turn = self.game.turn
+            unit_turns = self.controller.autoplay_human_turn(turn=turn)
             reports += len(unit_turns)
-            battles += sum(move.combat is not None for turn in unit_turns for move in turn.moves)
+            battles += sum(movement.combat is not None for turn in unit_turns for movement in turn.moves)
             completed += 1
-            messages.append(self.advance_to_human())
+            messages.append(self.advance_to_human(interactive_trade=interactive_trade))
+            if interactive_trade and self.controller.ai.pending_trade is not None:
+                break
         messages.append(f"Autoplay completed {completed} turns with {reports} unit phases and {battles} human battles")
         messages.append(self.victory_report() if self.game.game_over else self.status())
         return "\n".join(messages)
@@ -326,11 +480,14 @@ class ConsoleSession:
         for identifier, plan in self.controller.ai.plans.items():
             unit = next((item for item in self.game.units if item.id == identifier), None)
             if unit is not None:
-                grouped.setdefault(unit.owner, []).append(f"{unit.name}#{identifier}: {type(plan).__name__}")
+                grouped.setdefault(unit.owner, []).append(f"{unit.name}#{identifier}: {plan_name(plan)}")
         rows = []
         for owner, plans in sorted(grouped.items()):
             rows.append(f"{self.game.scenario.civilizations[owner].name}: " + ", ".join(plans))
         return "\n".join(rows) if rows else "No persistent AI unit plans"
+
+    def save(self, path: Path) -> None:
+        raise ValueError("Saving is unavailable in this console frontend")
 
     def execute(self, line: str) -> str:
         parts = shlex.split(line)
@@ -354,36 +511,42 @@ class ConsoleSession:
         if command == "attack" and len(arguments) == 2:
             return self.attack(int(arguments[0]), int(arguments[1]))
         if command == "bombard" and len(arguments) == 2:
-            bombard_result = self.units.bombard(int(arguments[0]), int(arguments[1]))
+            bombard_result = self._unit_controls().bombard(int(arguments[0]), int(arguments[1]))
             return bombard_result.description
         if command == "rebase" and len(arguments) == 2:
-            base = self.units.rebase(int(arguments[0]), int(arguments[1]))
+            base = self._unit_controls().rebase(int(arguments[0]), int(arguments[1]))
             return f"Rebased to {base.name}"
         if command == "found":
             return self.found(" ".join(arguments))
         if command == "work":
             return self.work(" ".join(arguments))
         if command == "explore" and not arguments:
-            return self.units.toggle_exploration()
+            return self._unit_controls().toggle_exploration()
         if command == "automate" and not arguments:
-            return self.units.toggle_worker_automation()
+            return self._unit_controls().toggle_worker_automation()
         if command == "upgrade" and not arguments:
-            return self.units.upgrade()
+            return self._unit_controls().upgrade()
         if command == "pillage" and not arguments:
-            return self.units.pillage()
+            return self._unit_controls().pillage()
         if command == "join" and not arguments:
-            city = self.units.join_city()
+            city = self._unit_controls().join_city()
             return f"Joined {city.name}"
         if command == "disband" and not arguments:
-            self.units.confirm_disband(self.units.request_disband())
+            self._unit_controls().confirm_disband(self._unit_controls().request_disband())
             return "Unit disbanded"
         if command == "transport" and len(arguments) <= 1:
             carrier = int(arguments[0]) if arguments else None
-            return self.units.apply_transport_order(carrier)
+            return self._unit_controls().apply_transport_order(carrier)
         if command == "produce" and arguments:
             return self.produce(int(arguments[0]), " ".join(arguments[1:]))
+        if command == "hurrycost" and len(arguments) == 1:
+            return self.hurry_cost_info(int(arguments[0]))
         if command == "hurry" and len(arguments) == 1:
             return self.hurry(int(arguments[0]))
+        if command == "citizens" and len(arguments) == 2:
+            return self.citizen_choices(int(arguments[0]), int(arguments[1]))
+        if command == "citizen" and len(arguments) == 3:
+            return self.assign_citizen(int(arguments[0]), int(arguments[1]), int(arguments[2]))
         if command == "economy" and not arguments:
             return self.economy_info()
         if command == "economy" and len(arguments) == 2:
@@ -393,69 +556,57 @@ class ConsoleSession:
         if command == "government" and arguments:
             return self.choose_government(" ".join(arguments))
         if command == "revolution" and not arguments:
-            duration = start_revolution(self.game, self.game.human_player, rng=self.controller.rng)
+            revolution_state = start_revolution_state(self.game, self.game.human_player, rng=self.controller.rng)
+            self.controller.game = revolution_state[0]
+            duration = revolution_state[1]
             return f"Revolution started; anarchy lasts {duration} turns"
         if command == "war" and arguments:
             return self.declare_war(" ".join(arguments))
+        if command == "peace" and arguments:
+            return self.sign_peace(" ".join(arguments))
+        if command == "passage" and arguments:
+            return self.grant_passage(" ".join(arguments))
+        if command == "contacts" and not arguments:
+            return self.contacts_report()
         if command == "victory" and not arguments:
             return self.victory_report()
         if command == "launch" and not arguments:
             victory = self.controller.launch_human_spaceship(turn=self.game.turn)
             return f"Spaceship launched by {victory_name(self.game, victory.owner)}"
+        if command == "trade" and len(arguments) == 1 and arguments[0] in ("accept", "decline"):
+            self.controller.respond_to_trade(accept=arguments[0] == "accept")
+            return self.advance_to_human(interactive_trade=True)
         if command == "auto" and len(arguments) <= 1:
             return self.autoplay(int(arguments[0]) if arguments else 1)
-        if command == "map" and len(arguments) in (0, 2):
-            return self.text_map(*(int(value) for value in arguments))
+        if command == "map" and len(arguments) == 2:
+            return self.text_map(int(arguments[0]), int(arguments[1]))
+        if command == "map" and not arguments:
+            return self.text_map()
         if command == "fortify" and not arguments:
-            unit = self.units.current()
+            unit = self._unit_controls().current()
             if unit is None:
                 raise ValueError("Select a unit first")
-            self.units.fortify()
+            controls = self._unit_controls()
+            self.controller = controls.fortify_state()
             return f"{unit.name} fortified"
         if command == "skip" and not arguments:
-            unit = self.units.current()
+            unit = self._unit_controls().current()
             if unit is None:
                 raise ValueError("Select a unit first")
-            self.units.skip()
+            controls = self._unit_controls()
+            self.controller = controls.skip_state()
             return f"{unit.name} skipped"
         if command == "research" and not arguments:
             return self.research_info()
         if command == "research" and arguments:
             return self.choose_research(" ".join(arguments))
         if command == "end" and not arguments:
-            self.controller.end_human_turn(turn=self.game.turn)
+            turn = self.game.turn
+            self.controller.end_human_turn(turn=turn)
             return self.advance_to_human()
         if command == "save" and len(arguments) == 1:
-            save(self.controller, Path(arguments[0]))
+            self.save(Path(arguments[0]))
             return f"Saved {arguments[0]}"
         if command in ("quit", "exit") and not arguments:
             return "quit"
         raise ValueError("Unknown command or wrong arguments; enter help")
-
-    def run(self, source: TextIO, output: TextIO, *, initial: Iterable[str] = (), interactive: bool = True) -> None:
-        output.write(self.advance_to_human() + "\n" + HELP + "\n")
-        output.flush()
-
-        def process(line: str) -> bool:
-            try:
-                result = self.execute(line)
-            except (ValueError, OSError) as error:
-                result = f"Error: {error}"
-            output.write(result + "\n")
-            output.flush()
-            return result == "quit"
-
-        for line in initial:
-            output.write(f"civ3> {line}\n")
-            if process(line):
-                return
-        if not interactive:
-            return
-        while True:
-            output.write("civ3> ")
-            output.flush()
-            line = source.readline()
-            if not line:
-                return
-            if process(line):
-                return

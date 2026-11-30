@@ -10,7 +10,7 @@ from civ3_ai.barbarian_ai import BarbarianTurn, play_barbarian_turn_state
 from civ3_ai.civilization_ai import AITradePause, AIUnitTurn, CivilizationAI
 from .diplomacy_actions import WarDeclaration
 from .game_state import GameState
-from .deal_lifecycle import expire_deals
+from .deal_lifecycle import expire_deals_state
 from .turn_phases import MovementEnd, PlayerRound, advance_economic_round_state, end_player_movement_state
 from .victory import VictoryResult, check_victory, launch_spaceship
 
@@ -84,7 +84,7 @@ class TurnController:
             if game.turn == 0 and (player.barbarian or player.skip_first_turn):
                 continue
             if not player.barbarian:
-                expire_deals(game, player.civilization)
+                game = expire_deals_state(game, player.civilization)[0]
             if player.civilization == game.human_player:
                 self._human_turn = HumanTurn(player.civilization, game.turn, player.defeated)
                 return self._human_turn
@@ -140,11 +140,13 @@ class TurnController:
     def respond_to_trade(self, *, accept: bool) -> CivilizationMoved | AITradePause:
         pending = self.ai.pending_trade
         if pending is None:
-            raise ValueError('No human trade offer is pending')
+            raise ValueError('No human trade offer is pending in the turn controller')
         owner = pending.offer.proposer
         result = self.ai.respond_to_trade(self.game, accept=accept)
         if isinstance(result, AITradePause):
             return result
         declaration = self._pending_declaration
         self._pending_declaration = None
+        if self.ai.last_game is not None:
+            self.game = self.ai.last_game
         return CivilizationMoved(owner, result, declaration)

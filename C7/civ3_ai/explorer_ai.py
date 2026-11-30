@@ -8,9 +8,10 @@ from openciv3.hydrology import is_water, land_strip
 from openciv3.naval_risk import SINKING_FLAGS, hazardous_waters, safe_sea_travel
 from openciv3.pathfinding import EPSILON, UnitPath, find_path, movement_cost
 from openciv3.unit_entry import resolve_entry
-from openciv3.unit_movement import MoveResult, MoveStatus, move_unit
+from openciv3.unit_movement import MoveResult, MoveStatus, apply_move_result, move_unit
 from openciv3.unit_rules import UnitDomain, UnitPrototype
 from openciv3.units import Unit
+from openciv3.visibility import update_visibility
 from openciv3.world import Tile
 
 
@@ -24,6 +25,8 @@ class ExplorationPlan:
 class ExplorationStep:
     plan: ExplorationPlan | None
     movement: MoveResult | None = None
+    unit: Unit | None = None
+    game: GameState | None = None
 
 
 def exploration_score(game: GameState, unit: Unit, tile: Tile) -> int | None:
@@ -106,17 +109,23 @@ def advance_exploration_plan(game: GameState, unit: Unit, plan: ExplorationPlan,
     if (not any(other.id == unit.id for other in game.units) or (plan.path.destination in knowledge.known and not endangered)
             or (unit.x, unit.y) == plan.path.destination or not plan.path.steps):
         knowledge.exploration_targets.pop(unit.id, None)
-        return ExplorationStep(None)
+        return ExplorationStep(None, game=game)
     destination = game.world.tile_at(*plan.path.steps[0])
     entering_risk = avoid_wreck and destination is not None and hazardous_waters(kind, destination, safe_sea=safe_sea)
     if entering_risk and not _safe_naval_route(game, unit, kind, plan.path, safe_sea=safe_sea):
         knowledge.exploration_targets.pop(unit.id, None)
-        return ExplorationStep(None)
+        return ExplorationStep(None, game=game)
     result = move_unit(game, unit, destination, rng=rng)
+    unit = apply_move_result(unit, plan.path.steps[0], result)
+    unit_index = next((index for index, candidate in enumerate(game.units) if candidate.id == unit.id), None)
+    if unit_index is not None:
+        game.units[unit_index] = unit
+    game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership,
+                                        game.visibility, only_owner=unit.owner)
     if result.status == MoveStatus.EXHAUSTED:
-        return ExplorationStep(plan, result)
+        return ExplorationStep(plan, result, unit, game)
     if (result.status != MoveStatus.MOVED or result.combat is not None or result.raid is not None
             or (plan.path.destination in knowledge.known and not entering_risk) or len(plan.path.steps) == 1):
         knowledge.exploration_targets.pop(unit.id, None)
-        return ExplorationStep(None, result)
-    return ExplorationStep(replace(plan, path=replace(plan.path, steps=plan.path.steps[1:])), result)
+        return ExplorationStep(None, result, unit, game)
+    return ExplorationStep(replace(plan, path=replace(plan.path, steps=plan.path.steps[1:])), result, unit, game)

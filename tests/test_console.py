@@ -4,7 +4,8 @@ from random import Random
 import tempfile
 import unittest
 
-from civ3_console import ConsoleSession
+from civ3_console.session import ConsoleSession
+from civ3_console.__main__ import PersistentConsoleSession
 from openciv3.savegame import load
 from openciv3.turn_controller import TurnController
 import test_research
@@ -31,7 +32,7 @@ class ConsoleTests(unittest.TestCase):
     def test_round_and_save_restore_preserve_console_state(self) -> None:
         game, city = test_turn_phases.TurnPhaseTests().fixture()
         game.scenario.options = replace(game.scenario.options, victory_flags=0, turn_limit=10000)
-        session = ConsoleSession(TurnController(game, Random(0)))
+        session = PersistentConsoleSession(TurnController(game, Random(0)))
         session.advance_to_human()
         self.assertIn(city.name, session.execute("cities"))
         self.assertIn("Human turn 1 ready", session.execute("end"))

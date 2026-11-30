@@ -40,6 +40,8 @@ class CombatResult:
     protection_wars: tuple[WarDeclaration, ...] = ()
     captured_unit: int | None = None
     golden_age_started: int | None = None
+    attacker_state: Unit | None = None
+    defender_state: Unit | None = None
 
     @property
     def promoted(self) -> int | None:
@@ -149,7 +151,8 @@ def fight(game: GameState, attacker: Unit, defender: Unit, *, rng: Random) -> Co
                 dy = axis_delta(target.y, origin.y, game.world.height, game.world.wrap_y)
                 destination = game.world.tile_at(target.x + dx, target.y + dy)
                 if move_unit(game, defender, destination).status == MoveStatus.MOVED:
-                    return CombatResult(CombatOutcome.DEFENDER_RETREATED, rounds, fired, hit, protection_wars=wars)
+                    return CombatResult(CombatOutcome.DEFENDER_RETREATED, rounds, fired, hit, protection_wars=wars,
+                                    attacker_state=attacker, defender_state=defender)
             defender.hit_points -= 1
             if defender.hit_points <= 0:
                 outcome = CombatOutcome.DEFENDER_KILLED
@@ -157,7 +160,8 @@ def fight(game: GameState, attacker: Unit, defender: Unit, *, rng: Random) -> Co
                 break
         else:
             if attacker.hit_points == 1 and rng.random() < retreat_chance(game, attacker, defender):
-                return CombatResult(CombatOutcome.ATTACKER_RETREATED, rounds, fired, hit, protection_wars=wars)
+                return CombatResult(CombatOutcome.ATTACKER_RETREATED, rounds, fired, hit, protection_wars=wars,
+                                    attacker_state=attacker, defender_state=defender)
             attacker.hit_points -= 1
             if attacker.hit_points <= 0:
                 outcome = CombatOutcome.ATTACKER_KILLED
@@ -179,4 +183,5 @@ def fight(game: GameState, attacker: Unit, defender: Unit, *, rng: Random) -> Co
         age_started = survivor.owner
     captured = _capture_defeated_unit(game, survivor, dead, rng)
     removal = remove_unit(game, dead)
-    return CombatResult(outcome, rounds, fired, hit, promotion, removal, wars, captured, age_started)
+    return CombatResult(outcome, rounds, fired, hit, promotion, removal, wars, captured, age_started,
+                        attacker_state=attacker, defender_state=defender)

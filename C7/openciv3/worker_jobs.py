@@ -48,7 +48,7 @@ def turns_to_finish(game: GameState, unit: Unit, job: int) -> int | None:
     return max(0, ceil(remaining / speed)) if speed > 0 else None
 
 
-def assign_worker_job(game: GameState, unit: Unit, job: int) -> JobCompletion | None:
+def assign_worker_job_state(game: GameState, unit: Unit, job: int) -> tuple[GameState, Unit, JobCompletion | None]:
     if not any(other.id == unit.id for other in game.units) or not can_work(game, unit, job):
         raise ValueError('Worker cannot perform this job')
     if unit.worker_job != job:
@@ -59,20 +59,30 @@ def assign_worker_job(game: GameState, unit: Unit, job: int) -> JobCompletion | 
     tile = game.world.tile_at(unit.x, unit.y)
     assert tile is not None
     workers = _workers(game, unit, job)
-    pending = sum(other.worker_progress + worker_speed(game, other) for other in workers)
+    pending = 0.0
+    for other in workers:
+        pending += other.worker_progress + worker_speed(game, other)
     # Match the immediate-completion check used when assigning extra workers.
     if pending == worker_job_cost(game, tile, game.scenario.rules.worker_jobs[job]):
-        return _complete(game, unit, job, tile)
-    return None
+        game, completion = _complete_state(game, unit, job, tile)
+        return game, unit, completion
+    return game, unit, None
 
 
-def _forest_shields(game: GameState, tile: Tile) -> tuple[int | None, int]:
+def assign_worker_job(game: GameState, unit: Unit, job: int) -> JobCompletion | None:
+    _, _, completion = assign_worker_job_state(game, unit, job)
+    return completion
+
+
+def _forest_shields_state(game: GameState, tile: Tile) -> tuple[GameState, int | None, int]:
     point = (tile.x, tile.y)
     if point in game.cleared_forests:
-        return None, 0
-    game.cleared_forests.add(point)
+        return game, None, 0
+    cleared = game.cleared_forests
+    cleared.add(point)
+    game.cleared_forests = cleared
     if point not in game.ownership:
-        return None, 0
+        return game, None, 0
     cities = {(city.x, city.y): city for city in game.cities}
     rules = game.scenario.rules
     for nearby in within_rank(game.world, tile, rules.workable_rank):
@@ -94,11 +104,18 @@ def _forest_shields(game: GameState, tile: Tile) -> tuple[int | None, int]:
         award = min(cost - city.shields_stored, rules.global_rules[0].forest_value_in_shields)
         if award > 0:
             city.shields_stored += award
-            return city.id, award
-    return None, 0
+            city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
+            game.cities[city_index] = city
+            return game, city.id, award
+    return game, None, 0
 
 
-def _complete(game: GameState, unit: Unit, job: int, tile: Tile) -> JobCompletion:
+def _forest_shields(game: GameState, tile: Tile) -> tuple[int | None, int]:
+    _, city, shields = _forest_shields_state(game, tile)
+    return city, shields
+
+
+def _complete_state(game: GameState, unit: Unit, job: int, tile: Tile) -> tuple[GameState, JobCompletion]:
     worker_job = game.scenario.rules.worker_jobs[job]
     key = order_key(worker_job)
     improvement = improvement_for(worker_job)
@@ -108,7 +125,10 @@ def _complete(game: GameState, unit: Unit, job: int, tile: Tile) -> JobCompletio
     effects = worker_job.effects if worker_job.effects is not None else DEFAULT_EFFECTS.get(key, ())
     for effect in effects:
         if effect is WorkerEffect.CLEAR_FOREST:
-            city, awarded = _forest_shields(game, tile)
+            forest_state = _forest_shields_state(game, tile)
+            game = forest_state[0]
+            city = forest_state[1]
+            awarded = forest_state[2]
             if city is not None:
                 shield_city, shields = city, awarded
         terrain = tile.base_terrain
@@ -149,21 +169,42 @@ def _complete(game: GameState, unit: Unit, job: int, tile: Tile) -> JobCompletio
         remove_unit(game, unit)
     else:
         game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
-    return JobCompletion(job, (tile.x, tile.y), tuple(other.id for other in workers), shield_city, shields)
+    return game, JobCompletion(job, (tile.x, tile.y), tuple(other.id for other in workers), shield_city, shields)
 
 
-def advance_worker(game: GameState, unit: Unit) -> JobCompletion | None:
+def _complete(game: GameState, unit: Unit, job: int, tile: Tile) -> JobCompletion:
+    _, completion = _complete_state(game, unit, job, tile)
+    return completion
+
+
+def advance_worker_game_state(game: GameState, unit: Unit) -> tuple[GameState, Unit, JobCompletion | None]:
     """Contribute once at this unit's end-of-turn phase."""
     if unit.worker_job is None:
-        return None
+        return game, unit, None
     job = unit.worker_job
     if not can_work(game, unit, job):
         cancel_worker_job(unit)
-        return None
+        return game, unit, None
     tile = game.world.tile_at(unit.x, unit.y)
     assert tile is not None
     unit.worker_progress += worker_speed(game, unit)
     unit.movement_remaining = 0.0
-    if int(sum(other.worker_progress for other in _workers(game, unit, job))) >= worker_job_cost(game, tile, game.scenario.rules.worker_jobs[job]):
-        return _complete(game, unit, job, tile)
-    return None
+    progress = 0.0
+    for other in _workers(game, unit, job):
+        progress += unit.worker_progress if other.id == unit.id else other.worker_progress
+    if int(progress) >= worker_job_cost(game, tile, game.scenario.rules.worker_jobs[job]):
+        game, completion = _complete_state(game, unit, job, tile)
+        unit.worker_job = None
+        unit.worker_progress = 0.0
+        return game, unit, completion
+    return game, unit, None
+
+
+def advance_worker_state(game: GameState, unit: Unit) -> tuple[Unit, JobCompletion | None]:
+    _, unit, completion = advance_worker_game_state(game, unit)
+    return unit, completion
+
+
+def advance_worker(game: GameState, unit: Unit) -> JobCompletion | None:
+    _, completion = advance_worker_state(game, unit)
+    return completion

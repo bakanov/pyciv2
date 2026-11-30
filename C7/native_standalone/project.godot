@@ -1,0 +1,25 @@
+; Native-only OpenCiv3 launch project. No Python extension is loaded.
+config_version=5
+
+[application]
+config/name="OpenCiv3 Native"
+config/version="0.3 Dutch 2"
+run/main_scene="res://native/native_shell.tscn"
+config/features=PackedStringArray("4.7")
+config/icon="res://icon.png"
+
+[autoload]
+GlobalSingleton="*res://native/global_singleton.gd"
+LogManager="*res://native/log_manager.gd"
+GlobalAudioManager="*res://native/audio_manager.tscn"
+
+[display]
+window/size/window_width_override=1152
+window/size/window_height_override=768
+window/dpi/allow_hidpi=false
+
+[gui]
+theme/custom="res://C7Theme.tres"
+
+[debug]
+gdextension/warnings/enable=false

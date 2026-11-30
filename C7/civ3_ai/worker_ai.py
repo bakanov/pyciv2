@@ -14,9 +14,9 @@ from openciv3.hydrology import Hydrology, is_water, river_edges
 from openciv3.pathfinding import EPSILON, UnitPath, find_path
 from openciv3.rules import ResourceKind, WorkerScore
 from openciv3.trade_network import TradeNetwork
-from openciv3.unit_movement import MoveResult, MoveStatus, move_unit
+from openciv3.unit_movement import MoveResult, MoveStatus, apply_move_result, move_unit
 from openciv3.units import Unit
-from openciv3.worker_jobs import JobCompletion, assign_worker_job
+from openciv3.worker_jobs import JobCompletion, assign_worker_job_state
 from openciv3.worker_rules import can_work, improvement_for, improvement_yield, order_key
 from openciv3.world import Overlay, Tile
 from openciv3.yields import tile_assignment_score, tile_yield
@@ -43,6 +43,8 @@ class WorkerStep:
     movement: MoveResult | None = None
     started_job: int | None = None
     completion: JobCompletion | None = None
+    unit: Unit | None = None
+    game: GameState | None = None
 
 
 def important_resource(game: GameState, owner: int, tile: Tile) -> bool:
@@ -134,8 +136,8 @@ def advance_worker_plan(game: GameState, unit: Unit, plan: WorkerPlan, *,
     if job is not None:
         if not can_work(game, unit, job):
             return WorkerStep(None)
-        completion = assign_worker_job(game, unit, job)
-        return WorkerStep(plan, started_job=job, completion=completion)
+        game, unit, completion = assign_worker_job_state(game, unit, job)
+        return WorkerStep(plan, started_job=job, completion=completion, unit=unit, game=game)
     if not plan.path.reachable or not plan.path.steps:
         return WorkerStep(None)
     movement = move_unit(game, unit, game.world.tile_at(*plan.path.steps[0]), rng=rng)
@@ -143,4 +145,5 @@ def advance_worker_plan(game: GameState, unit: Unit, plan: WorkerPlan, *,
         return WorkerStep(plan, movement)
     if movement.status != MoveStatus.MOVED or movement.combat is not None:
         return WorkerStep(None, movement)
-    return WorkerStep(replace(plan, path=replace(plan.path, steps=plan.path.steps[1:])), movement)
+    unit = apply_move_result(unit, plan.path.steps[0], movement)
+    return WorkerStep(replace(plan, path=replace(plan.path, steps=plan.path.steps[1:])), movement, unit=unit)

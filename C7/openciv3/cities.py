@@ -54,20 +54,23 @@ class City:
     producing_inflow: Inflow | None = None
     producing_building: int | None = None
 
-    def select_unit(self, unit: int) -> None:
+    def select_unit(self, unit: int) -> "City":
         self.producing_unit = unit
         self.producing_building = None
         self.producing_inflow = None
+        return self
 
-    def select_building(self, building: int) -> None:
+    def select_building(self, building: int) -> "City":
         self.producing_unit = None
         self.producing_building = building
         self.producing_inflow = None
+        return self
 
-    def select_inflow(self, inflow: Inflow | None) -> None:
+    def select_inflow(self, inflow: Inflow | None) -> "City":
         self.producing_unit = None
         self.producing_building = None
         self.producing_inflow = inflow
+        return self
 
     def validate_production(self, unit_count: int, building_count: int) -> None:
         if ((self.producing_unit is not None and self.producing_building is not None)

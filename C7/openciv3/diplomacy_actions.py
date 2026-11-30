@@ -14,25 +14,46 @@ def _validate_pair(game: GameState, left: int, right: int) -> None:
         raise ValueError('Diplomacy requires active civilizations')
 
 
-def establish_contact(game: GameState, left: int, right: int) -> None:
+def establish_contact_state(game: GameState, left: int, right: int) -> GameState:
     _validate_pair(game, left, right)
     diplomacy = game.diplomacy
     at_war = diplomacy.at_war(left, right) or diplomacy.at_war(right, left) or diplomacy.locked_war(left, right)
     for first, second in ((left, right), (right, left)):
-        game.players[first].contacts.add(second)
+        player = game.players[first]
+        contacts = player.contacts
+        contacts.add(second)
+        player.contacts = contacts
+        players = game.players
+        players[first] = player
+        game.players = players
         if (first, second) not in diplomacy.relationships:
             diplomacy.relationships[first, second] = Relationship(
                 at_war=at_war, deals=[] if at_war else [INITIAL_PEACE])
+    game.diplomacy = diplomacy
+    return game
 
 
-def set_right_of_passage(game: GameState, left: int, right: int, enabled: bool) -> None:
+def establish_contact(game: GameState, left: int, right: int) -> None:
+    establish_contact_state(game, left, right)
+
+
+def set_right_of_passage_state(game: GameState, left: int, right: int, enabled: bool) -> GameState:
     """Apply an agreed two-way passage grant; negotiation/expiry is separate."""
     _validate_pair(game, left, right)
     if enabled and game.diplomacy.at_war(left, right):
         raise ValueError('Cannot grant passage while at war')
-    establish_contact(game, left, right)
+    game = establish_contact_state(game, left, right)
+    diplomacy = game.diplomacy
     for pair in ((left, right), (right, left)):
-        game.diplomacy.relationships[pair].right_of_passage = enabled
+        relationship = diplomacy.relationships[pair]
+        relationship.right_of_passage = enabled
+        diplomacy.relationships[pair] = relationship
+    game.diplomacy = diplomacy
+    return game
+
+
+def set_right_of_passage(game: GameState, left: int, right: int, enabled: bool) -> None:
+    set_right_of_passage_state(game, left, right, enabled)
 
 
 @dataclass(frozen=True)
@@ -44,7 +65,7 @@ class WarDeclaration:
     refuse_contact_until_turn: int
 
 
-def declare_war(game: GameState, aggressor: int, defender: int, *, rng: Random) -> WarDeclaration:
+def declare_war_state(game: GameState, aggressor: int, defender: int, *, rng: Random) -> tuple[GameState, WarDeclaration]:
     _validate_pair(game, aggressor, defender)
     diplomacy = game.diplomacy
     if diplomacy.locked_peace(aggressor, defender):
@@ -57,7 +78,8 @@ def declare_war(game: GameState, aggressor: int, defender: int, *, rng: Random) 
                 and owners.get(game.ownership.get((unit.x, unit.y), -1)) == defender
                 for unit in game.units)
     refusal = game.turn + rng.randrange(5, 16 if sneak else 12)
-    establish_contact(game, aggressor, defender)
+    game = establish_contact_state(game, aggressor, defender)
+    diplomacy = game.diplomacy
     outgoing = diplomacy.relationships[aggressor, defender]
     incoming = diplomacy.relationships[defender, aggressor]
     broke_passage = outgoing.right_of_passage
@@ -67,14 +89,24 @@ def declare_war(game: GameState, aggressor: int, defender: int, *, rng: Random) 
     incoming.refuse_contact_until_turn = refusal
     # Preserve the current engine's absolute-turn halving, not duration halving.
     outgoing.refuse_contact_until_turn = refusal // 2
-    for relationship in (outgoing, incoming):
+    for pair in ((aggressor, defender), (defender, aggressor)):
+        relationship = diplomacy.relationships[pair]
         relationship.deals.clear()
         relationship.at_war = True
         relationship.mutual_protection = False
         relationship.right_of_passage = False
+        diplomacy.relationships[pair] = relationship
+    diplomacy.relationships[defender, aggressor].refuse_contact_until_turn = refusal
+    diplomacy.relationships[aggressor, defender].refuse_contact_until_turn = refusal // 2
     game.players[aggressor].turns_until_priority_reevaluation = 0
     game.players[defender].turns_until_priority_reevaluation = 0
-    return WarDeclaration(aggressor, defender, sneak, broke_passage, refusal)
+    game.diplomacy = diplomacy
+    return game, WarDeclaration(aggressor, defender, sneak, broke_passage, refusal)
+
+
+def declare_war(game: GameState, aggressor: int, defender: int, *, rng: Random) -> WarDeclaration:
+    _, declaration = declare_war_state(game, aggressor, defender, rng=rng)
+    return declaration
 
 
 def honor_mutual_protection(game: GameState, aggressor: int, defender: int,
@@ -109,9 +141,9 @@ def accepts_contact(game: GameState, receiver: int, sender: int) -> bool:
     return relationship is not None and game.turn >= relationship.refuse_contact_until_turn
 
 
-def sign_peace(game: GameState, left: int, right: int) -> None:
+def sign_peace_state(game: GameState, left: int, right: int) -> GameState:
     """Apply an agreed peace; caller handles negotiation and refusal checks."""
-    from .deal_lifecycle import register_deal
+    from .deal_lifecycle import register_deal_state
 
     _validate_pair(game, left, right)
     if game.diplomacy.locked_war(left, right):
@@ -121,4 +153,8 @@ def sign_peace(game: GameState, left: int, right: int) -> None:
     duration = game.scenario.rules.deal_duration
     deal = RecurringDeal(DealType.DIPLOMATIC_AGREEMENT, DealKind.PEACE, DealDirection.EXCHANGE,
                          duration=duration, start=game.turn)
-    register_deal(game, left, right, deal)
+    return register_deal_state(game, left, right, deal)
+
+
+def sign_peace(game: GameState, left: int, right: int) -> None:
+    sign_peace_state(game, left, right)

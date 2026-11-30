@@ -8,10 +8,10 @@ from .explorer_ai import advance_exploration_plan, plan_exploration
 from openciv3.game_state import GameState
 from openciv3.pathfinding import EPSILON
 from openciv3.turn_phases import end_player_movement_state
-from openciv3.unit_movement import MoveResult, MoveStatus
-from openciv3.unit_turns import fortify_unit, wake_unit
+from openciv3.unit_movement import MoveResult, MoveStatus, apply_move_result
+from openciv3.unit_turns import fortify_unit_state, wake_unit_state
 from openciv3.units import Unit
-from openciv3.visibility import unit_sight
+from openciv3.visibility import unit_sight, update_visibility
 from openciv3.world import Overlay
 
 
@@ -38,18 +38,18 @@ def should_wake(game: GameState, unit: Unit) -> bool:
         other.owner != unit.owner and (other.x, other.y) in visible for other in game.units)
 
 
-def play_barbarian_unit(game: GameState, unit: Unit, *, rng: Random) -> BarbarianTurn:
+def play_barbarian_unit_state(game: GameState, unit: Unit, *, rng: Random) -> tuple[Unit, BarbarianTurn]:
     if unit.owner != 0 or not any(other.id == unit.id for other in game.units):
         raise ValueError('Expected a live barbarian unit')
     activity = game.barbarian_activity
     if activity not in (-1, 0, 1, 2, 3):
         raise ValueError('Invalid barbarian activity')
     if activity == -1:
-        return BarbarianTurn(unit.id, BarbarianAction.SLEEP)
+        return unit, BarbarianTurn(unit.id, BarbarianAction.SLEEP)
     if should_wake(game, unit):
-        wake_unit(unit)
+        unit = wake_unit_state(unit)
     if unit.fortified:
-        return BarbarianTurn(unit.id, BarbarianAction.SLEEP)
+        return unit, BarbarianTurn(unit.id, BarbarianAction.SLEEP)
     tile = game.world.tile_at(unit.x, unit.y)
     assert tile is not None
     alone_in_camp = bool(tile.overlays & Overlay.BARBARIAN_CAMP) and sum(
@@ -61,28 +61,37 @@ def play_barbarian_unit(game: GameState, unit: Unit, *, rng: Random) -> Barbaria
         if engage:
             moves: list[MoveResult] = []
             while combat is not None and unit.movement_remaining > EPSILON:
+                point = combat.path.steps[0]
                 step = advance_combat_plan(game, unit, combat, rng=rng)
                 combat = step.plan
                 if step.movement is not None:
+                    unit = apply_move_result(unit, point, step.movement)
                     moves.append(step.movement)
                     if step.movement.status == MoveStatus.EXHAUSTED:
                         break
-            return BarbarianTurn(unit.id, BarbarianAction.ATTACK, tuple(moves))
+            return unit, BarbarianTurn(unit.id, BarbarianAction.ATTACK, tuple(moves))
         explore = activity != 0 and rng.randrange(100) < (50 if activity == 3 else 75)
         if explore:
             exploration = plan_exploration(game, unit)
             if exploration is not None:
                 moves = []
                 while exploration is not None and unit.movement_remaining > EPSILON:
+                    point = exploration.path.steps[0]
                     result = advance_exploration_plan(game, unit, exploration, rng=rng)
                     exploration = result.plan
                     if result.movement is not None:
+                        unit = apply_move_result(unit, point, result.movement)
                         moves.append(result.movement)
                         if result.movement.status == MoveStatus.EXHAUSTED:
                             break
-                return BarbarianTurn(unit.id, BarbarianAction.EXPLORE, tuple(moves))
-    fortify_unit(unit)
-    return BarbarianTurn(unit.id, BarbarianAction.DEFEND)
+                return unit, BarbarianTurn(unit.id, BarbarianAction.EXPLORE, tuple(moves))
+    unit = fortify_unit_state(unit)
+    return unit, BarbarianTurn(unit.id, BarbarianAction.DEFEND)
+
+
+def play_barbarian_unit(game: GameState, unit: Unit, *, rng: Random) -> BarbarianTurn:
+    _, report = play_barbarian_unit_state(game, unit, rng=rng)
+    return report
 
 
 def play_barbarian_turn(game: GameState, *, rng: Random) -> tuple[BarbarianTurn, ...]:
@@ -94,7 +103,17 @@ def play_barbarian_turn_state(game: GameState, *, rng: Random) -> tuple[GameStat
     """Play the barbarian movement phase once; the initial skipped phase stays skipped."""
     if game.players[0].has_played_current_turn:
         raise ValueError('Barbarian movement phase already ended')
-    reports = tuple(play_barbarian_unit(game, unit, rng=rng) for unit in list(game.units)
-                    if unit.owner == 0 and any(other.id == unit.id for other in game.units))
+    reports: list[BarbarianTurn] = []
+    for unit in list(game.units):
+        if unit.owner != 0 or not any(other.id == unit.id for other in game.units):
+            continue
+        unit, report = play_barbarian_unit_state(game, unit, rng=rng)
+        reports.append(report)
+        unit_index = next((index for index, candidate in enumerate(game.units) if candidate.id == unit.id), None)
+        if unit_index is not None:
+            game.units[unit_index] = unit
+    if reports:
+        game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules,
+                                            game.ownership, game.visibility, only_owner=0)
     game, movement_end = end_player_movement_state(game, 0, rng=rng)
-    return game, reports
+    return game, tuple(reports)
