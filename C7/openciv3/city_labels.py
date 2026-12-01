@@ -1,5 +1,6 @@
 """City label text backed by food and production calculations."""
 from dataclasses import dataclass
+
 from .city_economy import city_food, city_production
 from .corruption import corruption_levels
 from .game_state import GameState
@@ -18,7 +19,8 @@ class CityLabel:
 def format_label(name: str, size: int, capital: bool, growth: int | None,
                  production_name: str | None, production_turns: int | None) -> CityLabel:
     growth_text = '- -' if growth is None or growth < 0 else str(growth)
-    production = '-- : --' if production_name is None else f'{production_name} : {production_turns if production_turns is not None else "--"}'
+    turns_text = str(production_turns) if production_turns is not None else '--'
+    production = '-- : --' if production_name is None else f'{production_name} : {turns_text}'
     return CityLabel(f'{name} : {growth_text}', production, str(size),
                      growth is not None and growth < 0, capital)
 

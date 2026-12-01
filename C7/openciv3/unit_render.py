@@ -4,8 +4,7 @@ from dataclasses import dataclass
 from .combat_strength import CombatRole, combat_strength
 from .game_state import GameState
 from .map_view import MapCamera
-from .pedia import PediaIcons, UnitArt
-from .unit_media import art_name
+from .pedia import PediaIcons, UnitArt, art_name
 from .standalone import replacement_art
 from .units import Unit
 
@@ -53,12 +52,14 @@ def unit_draws(game: GameState, camera: MapCamera, pedia: PediaIcons, *,
             prototype = game.scenario.rules.units[unit.prototype]
             era = game.players[unit.owner].era
             era_name = game.scenario.era_identifier(era)
-            override = (UnitArt(prototype.animation_name, dict(prototype.animation_variants))
-                        if prototype.animation_name else None)
+            variants = {}
+            for key, value in prototype.animation_variants:
+                variants[key] = value
+            art_override = UnitArt(prototype.animation_name, variants) if prototype.animation_name else None
             names[unit.id] = (replacement_art(prototype.name) if standalone else
                 art_name(pedia, prototype.civilopedia_entry, era=era_name,
                          captive_worker=prototype.worker_strength > 0 and unit.nationality != unit.owner,
-                         override=override))
+                         art_override=art_override))
         sx, sy = camera.screen_position(x, y)
         result.append(UnitDraw(unit.id, unit.owner, names[unit.id], sx, sy, len(stacks[point])))
     return result

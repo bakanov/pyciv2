@@ -1485,6 +1485,19 @@ pub fn read_text_encoding(path: &str, encoding: &str) -> Result<String> {
     )?;
     Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned())
 }
+pub fn read_text_encoding_errors(path: &str, encoding: &str, errors: &str) -> Result<String> {
+    let bytes = std::fs::read(path)?;
+    let text = decode_bytes(
+        &bytes,
+        if encoding == "utf-8-sig" {
+            "utf-8"
+        } else {
+            encoding
+        },
+        errors,
+    )?;
+    Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned())
+}
 pub fn write_text(path: &str, value: &str) -> Result<()> {
     Ok(std::fs::write(path, value.as_bytes())?)
 }

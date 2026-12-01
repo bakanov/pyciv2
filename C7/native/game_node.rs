@@ -6,9 +6,10 @@ use crate::savegame::{inspect_python_save, load_python_session, SaveEnvelope, SA
 use godot::classes::ProjectSettings;
 use godot::prelude::*;
 use openciv3_engine::{
-    py__civ3_console__native_api__advance, py__civ3_console__native_api__create_biq_session,
-    py__civ3_console__native_api__create_session,
-    py__civ3_console__native_api__debug_advance_phase,
+    py__civ3_console__native_api__advance, py__civ3_console__native_api__city_interface_data,
+    py__civ3_console__native_api__civilization_pedia,
+    py__civ3_console__native_api__create_biq_session, py__civ3_console__native_api__create_session,
+    py__civ3_console__native_api__cycle_unit, py__civ3_console__native_api__debug_advance_phase,
     py__civ3_console__native_api__debug_autoplay_human,
     py__civ3_console__native_api__debug_establish_contact,
     py__civ3_console__native_api__debug_expire_passage,
@@ -20,7 +21,10 @@ use openciv3_engine::{
     py__civ3_console__native_api__debug_unlock_government,
     py__civ3_console__native_api__debug_unlock_passage,
     py__civ3_console__native_api__debug_war_refusal, py__civ3_console__native_api__execute,
-    py__civ3_console__native_api__map_data, py__civ3_console__native_api__status,
+    py__civ3_console__native_api__map_data, py__civ3_console__native_api__minimap_data,
+    py__civ3_console__native_api__render_data, py__civ3_console__native_api__select_tile,
+    py__civ3_console__native_api__selected_unit_id, py__civ3_console__native_api__status,
+    py__civ3_console__native_api__unit_interface_data,
 };
 
 type ConsoleSession = openciv3_engine::py__civ3_console__session__ConsoleSession;
@@ -66,7 +70,7 @@ impl INode for PythonGame {
         self.base_mut().add_child(&map);
         self.map = Some(map);
         let mut minimap = PythonMiniMap::new_alloc();
-        minimap.set_position(Vector2::new(960.0, 420.0));
+        minimap.set_position(Vector2::new(942.0, 591.0));
         self.base_mut().add_child(&minimap);
         self.minimap = Some(minimap);
         godot_print!("OpenCiv3 native game host ready");
@@ -103,6 +107,22 @@ impl PythonGame {
                 units.iter().copied().collect(),
                 known.iter().copied().collect(),
             );
+        let selected = py__civ3_console__native_api__selected_unit_id(&mut session.clone())
+            .map_err(|error| error.to_string())?;
+        self.map
+            .as_mut()
+            .expect("map initialized")
+            .bind_mut()
+            .sync_selected(selected);
+        let camera = self
+            .map
+            .as_ref()
+            .expect("map initialized")
+            .bind()
+            .camera_values();
+        let (mini_terrain, mini_cities, mini_known, ownership, colors, wrap_x, wrap_y) =
+            py__civ3_console__native_api__minimap_data(&mut session.clone())
+                .map_err(|error| error.to_string())?;
         self.minimap
             .as_mut()
             .expect("minimap initialized")
@@ -110,11 +130,147 @@ impl PythonGame {
             .set_map_data(
                 width,
                 height,
-                terrain.iter().copied().collect(),
-                cities.iter().copied().collect(),
-                known.iter().copied().collect(),
+                mini_terrain.iter().copied().collect(),
+                mini_cities.iter().copied().collect(),
+                mini_known.iter().copied().collect(),
+                ownership.iter().copied().collect(),
+                colors.iter().copied().collect(),
+            );
+        let world_width = width as f32 * 64.0 * camera[2];
+        let world_height = height as f32 * 32.0 * camera[2];
+        let left = if wrap_x {
+            (camera[0] / world_width).rem_euclid(1.0)
+        } else {
+            camera[0] / world_width
+        };
+        let top = if wrap_y {
+            (camera[1] / world_height).rem_euclid(1.0)
+        } else {
+            camera[1] / world_height
+        };
+        self.minimap
+            .as_mut()
+            .expect("minimap initialized")
+            .bind_mut()
+            .set_view(
+                left,
+                top,
+                camera[3] / world_width,
+                camera[4] / world_height,
+                wrap_x,
+                wrap_y,
+            );
+        let (commands, strings) = py__civ3_console__native_api__render_data(
+            &mut session.clone(),
+            camera[0] as f64,
+            camera[1] as f64,
+            camera[2] as f64,
+            camera[3] as f64,
+            camera[4] as f64,
+            camera[5] as i64,
+            -1,
+        )
+        .map_err(|error| error.to_string())?;
+        self.map
+            .as_mut()
+            .expect("map initialized")
+            .bind_mut()
+            .set_render_data(
+                commands.iter().copied().collect(),
+                strings.iter().map(|value| GString::from(value)).collect(),
             );
         Ok(())
+    }
+
+    #[func]
+    pub fn refresh_display(&mut self) {
+        if let Err(error) = self.refresh_map() {
+            self.remember(error);
+        }
+    }
+
+    #[func]
+    pub fn civilization_pedia(&self, civilization: GString) -> GString {
+        self.session
+            .as_ref()
+            .and_then(|session| {
+                py__civ3_console__native_api__civilization_pedia(
+                    &mut session.clone(),
+                    &civilization.to_string(),
+                )
+                .ok()
+            })
+            .unwrap_or_default()
+            .into()
+    }
+
+    #[func]
+    pub fn city_interface(&self, city_id: i64) -> GString {
+        match self.session.as_ref() {
+            Some(session) => match py__civ3_console__native_api__city_interface_data(
+                &mut session.clone(),
+                city_id,
+            ) {
+                Ok(data) => data.into(),
+                Err(error) => {
+                    godot_print!("City interface error: {error}");
+                    GString::new()
+                }
+            },
+            None => GString::new(),
+        }
+    }
+
+    #[func]
+    pub fn city_map_data(&mut self, city_id: i64) -> Array<Variant> {
+        let mut result = Array::<Variant>::new();
+        let Some(session) = self.session.as_ref() else {
+            return result;
+        };
+        let data = (|| {
+            let (_, _, _, cities, _, _, _) =
+                py__civ3_console__native_api__map_data(&mut session.clone())
+                    .map_err(|error| error.to_string())?;
+            let city = cities
+                .chunks_exact(4)
+                .find(|city| city[0] == city_id)
+                .ok_or_else(|| format!("Unknown city: {city_id}"))?;
+            let camera_x = (city[2] + 1) as f64 * 64.0 - 1024.0 / 2.0;
+            let camera_y = (city[3] + 1) as f64 * 32.0 - 419.0 / 2.0;
+            py__civ3_console__native_api__render_data(
+                &mut session.clone(),
+                camera_x,
+                camera_y,
+                1.0,
+                1024.0,
+                419.0,
+                -1,
+                city_id,
+            )
+            .map_err(|error| error.to_string())
+        })();
+        match data {
+            Ok((commands, strings)) => {
+                result.push(
+                    &commands
+                        .iter()
+                        .copied()
+                        .collect::<PackedFloat64Array>()
+                        .to_variant(),
+                );
+                result.push(
+                    &strings
+                        .iter()
+                        .map(|value| GString::from(value))
+                        .collect::<PackedStringArray>()
+                        .to_variant(),
+                );
+            }
+            Err(error) => {
+                self.remember(error);
+            }
+        }
+        result
     }
 
     #[func]
@@ -188,33 +344,120 @@ impl PythonGame {
         }
     }
 
+    fn cycle_selection(&mut self, wait: bool) -> GString {
+        let Some(session) = self.session.as_ref() else {
+            return "Start a campaign first".into();
+        };
+        match py__civ3_console__native_api__cycle_unit(&mut session.clone(), wait) {
+            Ok((session, message)) => {
+                self.session = Some(session);
+                if let Err(error) = self.refresh_map() {
+                    self.remember(error);
+                }
+                self.remember(message).into()
+            }
+            Err(error) => format!("Native command error: {error}").into(),
+        }
+    }
+
+    #[func]
+    pub fn next_unit(&mut self) -> GString {
+        self.cycle_selection(false)
+    }
+
+    #[func]
+    pub fn wait_unit(&mut self) -> GString {
+        self.cycle_selection(true)
+    }
+
+    #[func]
+    pub fn unit_interface(&self) -> GString {
+        self.session
+            .as_ref()
+            .and_then(|session| {
+                py__civ3_console__native_api__unit_interface_data(&mut session.clone()).ok()
+            })
+            .unwrap_or_else(|| "{}".into())
+            .into()
+    }
+
     #[func]
     pub fn map_clicked(&mut self, x: i64, y: i64, button: i64) {
         if button == 1 {
             let Some(session) = self.session.as_ref() else {
                 return;
             };
-            let (_, _, _, _, units, _, human) =
-                match py__civ3_console__native_api__map_data(&mut session.clone()) {
-                    Ok(data) => data,
-                    Err(_) => return,
-                };
-            if let Some(unit) = units
-                .chunks_exact(4)
-                .find(|unit| unit[1] == human && unit[2] == x && unit[3] == y)
-            {
-                let identifier = unit[0];
-                let message = self.command(format!("select {identifier}").into());
-                self.show_message(message);
-                self.map
-                    .as_mut()
-                    .expect("map initialized")
-                    .bind_mut()
-                    .set_selected(identifier);
+            match py__civ3_console__native_api__select_tile(&mut session.clone(), x, y) {
+                Ok((session, message)) => {
+                    self.session = Some(session);
+                    if let Err(error) = self.refresh_map() {
+                        self.remember(error);
+                    }
+                    self.remember(message);
+                }
+                Err(error) => {
+                    self.show_message(format!("Native command error: {error}").into());
+                }
             }
         } else if button == 2 {
             let message = self.command(format!("move {x} {y}").into());
             self.show_message(message);
+        }
+    }
+
+    #[func]
+    pub fn city_clicked(&mut self, x: i64, y: i64, screen_x: f32, screen_y: f32) {
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let (_, _, _, cities, _, _, _) =
+            match py__civ3_console__native_api__map_data(&mut session.clone()) {
+                Ok(data) => data,
+                Err(_) => return,
+            };
+        let mut selected = cities
+            .chunks_exact(4)
+            .find(|city| city[2] == x && city[3] == y)
+            .map(|city| city[0]);
+        if screen_x >= 0.0 {
+            let camera = self
+                .map
+                .as_ref()
+                .expect("map initialized")
+                .bind()
+                .camera_values();
+            let mut best = f32::MAX;
+            for city in cities.chunks_exact(4) {
+                let city_x = (city[2] + 1) as f32 * 64.0 * camera[2] - camera[0];
+                let city_y = (city[3] + 1) as f32 * 32.0 * camera[2] - camera[1];
+                let score = ((screen_x - city_x) / (96.0 * camera[2])).powi(2)
+                    + ((screen_y - city_y) / (90.0 * camera[2])).powi(2);
+                if score < best {
+                    best = score;
+                    selected = Some(city[0]);
+                }
+            }
+            if best > 1.0 {
+                selected = None;
+            }
+        }
+        if let Some(identifier) = selected {
+            if let Some(mut parent) = self.base().get_parent() {
+                parent.set("selected_city", &identifier.to_variant());
+                parent.call_deferred("show_production", &[]);
+            }
+        }
+    }
+
+    #[func]
+    pub fn center_on_tile(&mut self, x: i64, y: i64) {
+        self.map
+            .as_mut()
+            .expect("map initialized")
+            .bind_mut()
+            .center_tile(x, y);
+        if let Err(error) = self.refresh_map() {
+            self.remember(error);
         }
     }
 

@@ -34,7 +34,8 @@ def _city_connections(world: WorldMap, network: set[Point], cities: set[Point]) 
 
 
 def connection_mask(world: WorldMap, point: Point, network: set[Point],
-                    directions: tuple[Point, ...] = ROAD_DIRECTIONS) -> int:
+                    directions: tuple[Point, ...] = ((1, -1), (2, 0), (1, 1), (0, 2),
+                                                     (-1, 1), (-2, 0), (-1, -1), (0, -2))) -> int:
     return sum(1 << bit for bit, (dx, dy) in enumerate(directions)
                if (tile := world.tile_at(point[0] + dx, point[1] + dy)) is not None
                and (tile.x, tile.y) in network)
@@ -48,12 +49,21 @@ class ImprovementDraw:
     y: float
 
 
+def _append_improvement(layers: list[tuple[int, ImprovementDraw]], layer_order: dict[str, int],
+                        sx: float, sy: float, zoom: float, key: str, index: int = 0, columns: int = 1,
+                        *, layer: str = '') -> list[tuple[int, ImprovementDraw]]:
+    order = layer_order[layer or key.split('.')[0]]
+    layers.append((order, ImprovementDraw('terrain_improvements.' + key,
+        (index % columns * 128, index // columns * 64, 128, 64), sx - 64 * zoom, sy - 32 * zoom)))
+    return layers
+
+
 def improvement_draws(world: WorldMap, camera: MapCamera, seed: int,
                       snapshots: Mapping[Point, Overlay], cities: set[Point],
                       *, ruins: frozenset[Point] = frozenset(),
                       show_installations: bool = True,
                       draw_order: tuple[tuple[str, int], ...] = ()) -> list[ImprovementDraw]:
-    known_cities = cities & snapshots.keys()
+    known_cities = {point for point in cities if point in snapshots}
     roads = _city_connections(world, {p for p, flags in snapshots.items() if flags & Overlay.ROAD}, known_cities)
     railroads = {p for p, flags in snapshots.items() if flags & Overlay.RAILROAD}
     land_routes = roads | railroads
@@ -61,7 +71,9 @@ def improvement_draws(world: WorldMap, camera: MapCamera, seed: int,
     irrigation = {p for p, flags in snapshots.items() if flags & Overlay.IRRIGATION}
     damage_networks = {flag: {p for p, flags in snapshots.items() if flags & flag}
                        for flag in (Overlay.POLLUTION, Overlay.CRATERS)}
-    layer_order = _DEFAULT_DRAW_ORDER | dict(draw_order)
+    layer_order = dict(_DEFAULT_DRAW_ORDER)
+    for key, order in draw_order:
+        layer_order[key] = order
     result: list[ImprovementDraw] = []
     for tile, x, y in camera.visible_tiles(world):
         point = (tile.x, tile.y)
@@ -69,53 +81,53 @@ def improvement_draws(world: WorldMap, camera: MapCamera, seed: int,
         sx, sy = camera.screen_position(x, y)
         layers: list[tuple[int, ImprovementDraw]] = []
 
-        def append(key: str, index: int = 0, columns: int = 1, *, layer: str = '') -> None:
-            order = layer_order[layer or key.partition('.')[0]]
-            layers.append((order, ImprovementDraw('terrain_improvements.' + key,
-                (index % columns * 128, index // columns * 64, 128, 64),
-                sx - 64 * camera.zoom, sy - 32 * camera.zoom)))
         if flags & Overlay.IRRIGATION:
             ground = {0: 'desert', 1: 'plains', 4: 'tundra'}.get(tile.base_terrain, 'grass')
-            append('irrigation.' + ground, connection_mask(world, point, irrigation, IRRIGATION_DIRECTIONS), 4)
+            mask = connection_mask(world, point, irrigation, IRRIGATION_DIRECTIONS)
+            layers = _append_improvement(layers, layer_order, sx, sy, camera.zoom,
+                                         'irrigation.' + ground, mask, 4)
         if flags & Overlay.RAILROAD:
             # Rail replaces the road layer, except for branches to road-only neighbors.
             road_mask = connection_mask(world, point, road_only)
             if road_mask:
-                append('road', road_mask, 16)
+                layers = _append_improvement(layers, layer_order, sx, sy, camera.zoom, 'road', road_mask, 16)
             rail_mask = connection_mask(world, point, railroads)
             if rail_mask == 255:
                 variant = tile_random(tile_id(world, tile), seed, 17, 0x31C)
                 if variant:
                     rail_mask = 255 + variant
-            append('railroad', rail_mask, 16)
+            layers = _append_improvement(layers, layer_order, sx, sy, camera.zoom, 'railroad', rail_mask, 16)
         elif flags & Overlay.ROAD:
-            append('road', connection_mask(world, point, land_routes), 16)
+            mask = connection_mask(world, point, land_routes)
+            layers = _append_improvement(layers, layer_order, sx, sy, camera.zoom, 'road', mask, 16)
         if flags & Overlay.MINE:
-            append('mine')
+            layers = _append_improvement(layers, layer_order, sx, sy, camera.zoom, 'mine')
         if point in ruins:
             variant = tile_random(tile_id(world, tile), seed, 3, 0x054F)
             layers.append((layer_order['ruins'],
                            ImprovementDraw('terrain_improvements.ruins', (variant * 167, 0, 167, 95),
                                            sx - 83.5 * camera.zoom, sy - 47.5 * camera.zoom)))
-        def damage(flag: Overlay, key: str, salt: int) -> None:
-            if flags & flag:
-                mask = connection_mask(world, point, damage_networks[flag], DAMAGE_DIRECTIONS)
-                index = mask + 9 if mask else tile_random(tile_id(world, tile), seed, 10, salt)
-                append(key, index, 5)
-        damage(Overlay.CRATERS, 'craters', 0x24A5)
+        if flags & Overlay.CRATERS:
+            mask = connection_mask(world, point, damage_networks[Overlay.CRATERS], DAMAGE_DIRECTIONS)
+            index = mask + 9 if mask else tile_random(tile_id(world, tile), seed, 10, 0x24A5)
+            layers = _append_improvement(layers, layer_order, sx, sy, camera.zoom, 'craters', index, 5)
         if flags & Overlay.BARRICADE:
-            append('barricade')
+            layers = _append_improvement(layers, layer_order, sx, sy, camera.zoom, 'barricade')
         elif flags & Overlay.FORTRESS:
-            append('fortress')
+            layers = _append_improvement(layers, layer_order, sx, sy, camera.zoom, 'fortress')
         if show_installations:
             for flag, row, layer in ((Overlay.AIRFIELD, 0, 'airfield'), (Overlay.OUTPOST, 1, 'outpost'),
                                      (Overlay.RADAR_TOWER, 3, 'radarTower')):
                 if flags & flag:
-                    append('installations', row * 3, 3, layer=layer)
+                    layers = _append_improvement(layers, layer_order, sx, sy, camera.zoom,
+                                                 'installations', row * 3, 3, layer=layer)
         if flags & Overlay.BARBARIAN_CAMP:
             layers.append((layer_order['barbarianCamp'],
                            ImprovementDraw('terrain.barbarian_camp', (0, 0, 128, 64),
                                            sx - 64 * camera.zoom, sy - 32 * camera.zoom)))
-        damage(Overlay.POLLUTION, 'pollution', 0x11C8)
+        if flags & Overlay.POLLUTION:
+            mask = connection_mask(world, point, damage_networks[Overlay.POLLUTION], DAMAGE_DIRECTIONS)
+            index = mask + 9 if mask else tile_random(tile_id(world, tile), seed, 10, 0x11C8)
+            layers = _append_improvement(layers, layer_order, sx, sy, camera.zoom, 'pollution', index, 5)
         result.extend(draw for _, draw in sorted(layers, key=lambda entry: entry[0]))
     return result

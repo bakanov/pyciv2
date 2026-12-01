@@ -11,24 +11,30 @@ HILLY = (5, 6, 10)
 EDGES = ((-1, -1), (1, -1), (-1, 1), (1, 1))
 
 
+def _mul32(first: int, second: int) -> int:
+    low = (first & 0xFFFF) * (second & MASK)
+    high = ((first >> 16) & 0xFFFF) * (second & 0xFFFF)
+    return (low + (high << 16)) & MASK
+
+
 def _finish(value: int) -> int:
-    value = ((value ^ (value >> 16)) * 0x85EBCA6B) & MASK
-    value = ((value ^ (value >> 13)) * 0xC2B2AE35) & MASK
+    value = _mul32(value ^ (value >> 16), 0x85EBCA6B)
+    value = _mul32(value ^ (value >> 13), 0xC2B2AE35)
     return value ^ (value >> 16)
 
 
 def tile_random(identifier: int, seed: int, maximum: int, offset: int = 0) -> int:
     if maximum <= 0:
         raise ValueError("Random maximum must be positive")
-    value = (((seed & MASK) ^ (identifier & MASK)) * 0x85EBCA6B) & MASK
-    value = ((value ^ (offset & MASK)) * 0x9E3779B9) & MASK
+    value = _mul32((seed & MASK) ^ (identifier & MASK), 0x85EBCA6B)
+    value = _mul32(value ^ (offset & MASK), 0x9E3779B9)
     return _finish(value) % maximum
 
 
 def hill_connection(first: int, second: int, seed: int, probability: float = 0.7) -> bool:
-    value = (((seed & MASK) ^ min(first, second)) * 0x85EBCA6B) & MASK
-    value = ((value ^ max(first, second)) * 0xC2B2AE35) & MASK
-    value = ((value ^ 0x879) * 0x9E3779B9) & MASK
+    value = _mul32((seed & MASK) ^ min(first, second), 0x85EBCA6B)
+    value = _mul32(value ^ max(first, second), 0xC2B2AE35)
+    value = _mul32(value ^ 0x879, 0x9E3779B9)
     return _finish(value) / MASK < probability
 
 
@@ -55,13 +61,17 @@ def feature_sprite(world: WorldMap, tile: Tile, seed: int,
         return FeatureSprite('terrain.tnt', column, 3, 64, -32, 99)
     if terrain not in (5, 6, 7, 8, 9, 10):
         return None
-    neighbors = [world.tile_at(tile.x + dx, tile.y + dy) for dx, dy in EDGES]
+    neighbors = []
+    for dx, dy in EDGES:
+        neighbors.append(world.tile_at(tile.x + dx, tile.y + dy))
     if known_terrain is not None:
-        neighbors = [replace(n, overlay_terrain=known_terrain.get((n.x, n.y), n.base_terrain))
+        known = known_terrain
+        neighbors = [replace(n, overlay_terrain=known.get((n.x, n.y), n.base_terrain))
                      if n is not None else None for n in neighbors]
     large = all(n is not None and not is_water(n) and n.overlay_terrain not in HILLY for n in neighbors)
     identifier = tile_id(world, tile)
     if terrain in (7, 8):
+        key, columns, maximum, salt = "", 0, 1, 0
         if terrain == 8:
             key = 'terrain.jungle.' + ('large' if large else 'small')
             columns, maximum, salt = (4, 8, 0x542) if large else (6, 12, 0xB653)
@@ -88,7 +98,7 @@ def feature_sprite(world: WorldMap, tile: Tile, seed: int,
     vegetation = 'base'
     types = [n.overlay_terrain if n is not None else -1 for n in neighbors]
     forest, jungle = types.count(7), types.count(8)
-    if all(t in (*HILLY, 7, 8) for t in types) and forest + jungle:
+    if all(t in HILLY or t in (7, 8) for t in types) and forest + jungle:
         vegetation = ('forest' if forest > jungle else 'jungle' if jungle > forest
                       else 'forest' if tile_random(identifier, seed, 2, 0x7D4) else 'jungle')
     kind = {5: 'hill', 6: 'mountain', 10: 'volcano'}[terrain]
@@ -113,7 +123,8 @@ def feature_draws(world: WorldMap, camera: MapCamera, seed: int,
         if known is not None and (tile.x, tile.y) not in known:
             continue
         if known_terrain is not None:
-            tile = replace(tile, overlay_terrain=known_terrain.get((tile.x, tile.y), tile.overlay_terrain))
+            known_map = known_terrain
+            tile = replace(tile, overlay_terrain=known_map.get((tile.x, tile.y), tile.overlay_terrain))
         sprite = feature_sprite(world, tile, seed, known_terrain)
         if sprite is not None:
             sx, sy = camera.screen_position(x, y)

@@ -1,35 +1,62 @@
 """Owned-session API for the native Godot host, without redundant deep copies."""
+import json
 from dataclasses import replace
 from pathlib import Path
 from random import Random
 
-from openciv3.building_rules import BuildingEffect
-from openciv3.barbarian_spawning import select_spawn_tile, spawn_barbarians
-from openciv3.city_economy import city_food, city_production
-from openciv3.city_founding import can_found_city
 from civ3_ai.barbarian_ai import should_wake
 from civ3_ai.civilization_ai import AITradePause
 from civ3_ai.production_ai import choose_production, score_unit, worker_production_types
 from civ3_ai.settler_locations import count_open_sites, settlement_scores
-from openciv3.unit_missions import plan_settler, reserved_settlements
-from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder, UnitStrategy
-from openciv3.visibility import unit_sight, update_visibility
-from openciv3.worker_rules import worker_job_cost, worker_speed
+from openciv3.atlas import crop_region
+from openciv3.barbarian_spawning import select_spawn_tile, spawn_barbarians
+from openciv3.border_render import border_draws, player_colors
+from openciv3.building_effects import culture_rates, effective_buildings
+from openciv3.building_rules import BuildingEffect
+from openciv3.city_economy import city_commerce, city_food, city_production
+from openciv3.city_founding import can_found_city
+from openciv3.city_labels import city_labels
+from openciv3.city_render import city_draws
+from openciv3.corruption import corruption_levels
 from openciv3.deal_lifecycle import expire_deals_state, register_deal_state
 from openciv3.diplomacy_actions import establish_contact_state
-from openciv3.production_eligibility import can_build, can_train
+from openciv3.fog_render import fog_draws
 from openciv3.game_state import GameState
 from openciv3.government_rules import GovernmentRelation
+from openciv3.human_cities import CityRequest
 from openciv3.hydrology import Hydrology, river_edges
-from openciv3.json_io import read_object
+from openciv3.improvement_render import improvement_draws
+from openciv3.json_io import Json, read_object
 from openciv3.json_rules import decode_standalone_scenario
-from openciv3.standalone import standalone_ruleset
+from openciv3.map_view import MapCamera, terrain_draws
+from openciv3.pedia import PediaIcons, default_race
+from openciv3.production_eligibility import can_build, can_train
 from openciv3.recurring_deals import DealDirection, DealKind, DealType, RecurringDeal
+from openciv3.resource_render import resource_draws
+from openciv3.river_render import river_draws
 from openciv3.rules import ResourceKind, TechnologyEffect
-from openciv3.scenario_model import PlayerSlot, TRAITS
+from openciv3.scenario_model import TRAITS, PlayerSlot
+from openciv3.standalone import replacement_art, standalone_ruleset
+from openciv3.terrain_features import feature_draws
 from openciv3.trade_network import TradeNetwork
 from openciv3.turn_controller import TurnController
-from openciv3.world import Overlay, OwnerKind, PlacedCity, PlacedUnit, StartingLocation, Tile, WorldMap
+from openciv3.unit_animation import facing
+from openciv3.unit_indicators import indicators
+from openciv3.unit_missions import plan_settler, reserved_settlements
+from openciv3.unit_render import unit_draws
+from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder, UnitStrategy
+from openciv3.unit_turns import max_hit_points
+from openciv3.visibility import unit_sight, update_visibility
+from openciv3.worker_rules import worker_job_cost, worker_speed
+from openciv3.world import (
+    Overlay,
+    OwnerKind,
+    PlacedCity,
+    PlacedUnit,
+    StartingLocation,
+    Tile,
+    WorldMap,
+)
 from openciv3.yields import Yield, tile_yield
 
 from .session import ConsoleSession
@@ -551,7 +578,34 @@ def execute(session: ConsoleSession, command: str) -> tuple[ConsoleSession, str]
         result = session.autoplay(int(parts[1]) if len(parts) == 2 else 1, interactive_trade=True)
     else:
         result = session.execute(command)
+    if parts and parts[0] in {
+        "move", "attack", "bombard", "rebase", "found", "work", "explore", "automate",
+        "upgrade", "pillage", "join", "disband", "transport", "fortify", "skip",
+    }:
+        controls, _ = session.units.after_order_state()
+        session._units = controls
     return session, result
+
+
+def select_tile(session: ConsoleSession, x: int, y: int) -> tuple[ConsoleSession, str]:
+    controls, unit = session.units.select_tile_state(x, y)
+    session._units = controls
+    if unit is None:
+        return session, "No unit selected"
+    return session, f"Selected {unit.name} at ({unit.x},{unit.y})"
+
+
+def cycle_unit(session: ConsoleSession, wait: bool = False) -> tuple[ConsoleSession, str]:
+    controls, unit = session.units.next_unit_state(wait)
+    session._units = controls
+    if unit is None:
+        return session, "No units need orders"
+    return session, f"Selected {unit.name} at ({unit.x},{unit.y})"
+
+
+def selected_unit_id(session: ConsoleSession) -> int:
+    unit = session.units.current()
+    return unit.id if unit is not None else -1
 
 
 def status(session: ConsoleSession) -> str:
@@ -893,8 +947,363 @@ def debug_open_sites(session: ConsoleSession) -> str:
 
 def map_data(session: ConsoleSession) -> tuple[int, int, list[int], list[int], list[int], list[int], int]:
     game = session.game
-    terrain = [tile.overlay_terrain * 1000 + tile.texture_index for tile in game.world.tiles]
-    cities = [value for city in game.cities for value in (city.owner, city.x, city.y)]
-    units = [value for unit in game.units for value in (unit.id, unit.owner, unit.x, unit.y)]
+    terrain = [tile.overlay_terrain for tile in game.world.tiles]
+    cities = [value for city in game.cities for value in (city.id, city.owner, city.x, city.y)]
+    units = [value for unit in game.units for value in (unit.id, unit.owner, unit.x, unit.y, unit.prototype, 0)]
     known = [coordinate for point in game.visibility[game.human_player].known for coordinate in point]
     return game.world.width, game.world.height, terrain, cities, units, known, game.human_player
+
+
+def civilization_pedia(session: ConsoleSession, civilization: str) -> str:
+    for rule in session.game.scenario.civilizations:
+        if rule.name == civilization:
+            return rule.civilopedia_entry or default_race(rule.index)
+    return ""
+
+
+def minimap_data(session: ConsoleSession) -> tuple[list[int], list[int], list[int], list[int], list[int], bool, bool]:
+    game = session.game
+    city_owners = {city.id: city.owner for city in game.cities}
+    terrain = [tile.overlay_terrain for tile in game.world.tiles]
+    cities = [value for city in game.cities if city.size for value in (city.id, city.owner, city.x, city.y)]
+    known = [coordinate for point in game.visibility[game.human_player].known for coordinate in point]
+    ownership = [city_owners.get(game.ownership.get((tile.x, tile.y), -1), -1) for tile in game.world.tiles]
+    colors = [value for owner, color in player_colors(game.players).items() for value in (owner, color)]
+    return terrain, cities, known, ownership, colors, game.world.wrap_x, game.world.wrap_y
+
+
+def _render_intern(strings: list[str], value: str) -> tuple[list[str], float]:
+    if value not in strings:
+        strings.append(value)
+    return strings, float(strings.index(value))
+
+
+def _render_path_image(commands: list[float], strings: list[str], path: str,
+                       source: tuple[int, int, int, int], target: tuple[float, float, float, float],
+                       shadows: bool = True, pure_alpha: bool = False, border_transparent: bool = False,
+                       border_color: int = -1, recolor_border: bool = False) -> tuple[list[float], list[str]]:
+    strings, path_index = _render_intern(strings, path)
+    commands.extend([
+        0.0, target[0], target[1], float(source[0]), float(source[1]), float(source[2]), float(source[3]),
+        target[2], target[3], path_index,
+        1.0 if shadows else 0.0, 1.0 if pure_alpha else 0.0,
+        1.0 if border_transparent else 0.0, float(border_color), 1.0 if recolor_border else 0.0, 0.0,
+    ])
+    return commands, strings
+
+
+def _render_texture(textures: Json, key: str, path_key: str = "path") -> tuple[str, tuple[int, int, int, int], bool, bool, bool]:
+    entry = textures
+    for part in key.split("."):
+        if not isinstance(entry, dict) or part not in entry:
+            raise ValueError(f"Texture config not found: {key}")
+        entry = entry[part]
+    crop = (0, 0, 0, 0)
+    shadows = True
+    pure_alpha = False
+    border_transparent = False
+    if isinstance(entry, str):
+        return entry, crop, shadows, pure_alpha, border_transparent
+    if not isinstance(entry, dict):
+        raise ValueError(f"Invalid texture descriptor: {key}")  # noqa: TRY004
+    path = entry.get(path_key)
+    if not isinstance(path, str):
+        extra = entry.get("extra_data")
+        if isinstance(extra, dict):
+            path = extra.get(path_key)
+    if not isinstance(path, str):
+        raise ValueError(f"Missing texture path: {key}")  # noqa: TRY004
+    region = entry.get("crop_region")
+    if isinstance(region, list) and len(region) == 4 and all(isinstance(value, int) for value in region):
+        crop = (region[0], region[1], region[2], region[3])
+    shadows_value = entry.get("shadows", True)
+    pure_alpha_value = entry.get("pure_alpha", False)
+    if not isinstance(shadows_value, bool) or not isinstance(pure_alpha_value, bool):
+        raise ValueError(f"Invalid texture flags: {key}")  # noqa: TRY004
+    shadows = shadows_value
+    pure_alpha = pure_alpha_value
+    return path, crop, shadows, pure_alpha, border_transparent
+
+
+def _render_image(commands: list[float], strings: list[str], textures: Json, key: str,
+                  source: tuple[int, int, int, int], target: tuple[float, float, float, float],
+                  border_color: int = -1, path_key: str = "path") -> tuple[list[float], list[str]]:
+    path, crop, shadows, pure_alpha, border_transparent = _render_texture(textures, key, path_key)
+    combined = (crop[0] + source[0], crop[1] + source[1], source[2], source[3])
+    return _render_path_image(commands, strings, path, combined, target, shadows, pure_alpha,
+                              border_transparent or border_color >= 0, border_color, border_color >= 0)
+
+
+def _render_rect(commands: list[float], rect: tuple[float, float, float, float], color: int,
+                 filled: bool = True, line_width: float = 1.0) -> list[float]:
+    commands.extend([3.0, rect[0], rect[1], 0.0, 0.0, 0.0, 0.0, rect[2], rect[3],
+                     -1.0, float(color), 1.0 if filled else 0.0, line_width, 0.0, 0.0, 0.0])
+    return commands
+
+
+def unit_interface_data(session: ConsoleSession) -> str:
+    """Expose the authoritative selection and available unit commands to the native HUD."""
+    game = session.game
+    controls = session.units
+    unit = controls.current()
+    data: dict[str, object] = {
+        "active": controls.active,
+        "selected": -1,
+        "available": len(controls.available_units()),
+    }
+    if unit is None:
+        return json.dumps(data)
+    prototype = game.scenario.rules.units[unit.prototype]
+    data = {
+        "active": controls.active,
+        "selected": unit.id,
+        "available": len(controls.available_units()),
+        "name": unit.name,
+        "x": unit.x,
+        "y": unit.y,
+        "hp": unit.hit_points,
+        "max_hp": max_hit_points(game, unit),
+        "moves": unit.movement_remaining,
+        "stack": sum(other.owner == unit.owner and (other.x, other.y) == (unit.x, unit.y)
+                     and other.hit_points > 0 and other.transported_by is None for other in game.units),
+        "fortified": unit.fortified,
+        "automating": unit.automating,
+        "exploring": unit.exploring,
+        "worker_job": (game.scenario.rules.worker_jobs[unit.worker_job].name
+                       if unit.worker_job is not None else ""),
+        "can_found": can_found_city(game, unit),
+        "can_wait": unit in controls.available_units(),
+        "can_fortify": bool(prototype.orders & UnitOrder.FORTIFY),
+        "can_disband": bool(prototype.orders & UnitOrder.DISBAND),
+        "can_automate": bool(prototype.orders & UnitOrder.AUTOMATE),
+        "can_explore": bool(prototype.orders & UnitOrder.EXPLORE),
+    }
+    return json.dumps(data)
+
+
+def city_interface_data(session: ConsoleSession, city_id: int) -> str:
+    """Serialize the native city screen without duplicating economy rules in GDScript."""
+    game = session.game
+    city = next((item for item in game.cities if item.id == city_id), None)
+    if city is None:
+        raise ValueError(f"Unknown city: {city_id}")
+    rules = game.scenario.rules
+    player = game.players[city.owner]
+    hydro = Hydrology.from_world(game.world)
+    corruption = corruption_levels(game)[city.id]
+    food = city_food(game, city, hydro)
+    production = city_production(game, city, corruption, hydro)
+    commerce = city_commerce(game, city, corruption, hydro)
+    culture = culture_rates(game.cities, game.players, game.world, rules, game.year)[city.id]
+    buildings = effective_buildings(city, game.cities, game.players, game.world, rules)
+    resources = TradeNetwork(game, owner=city.owner).resources_available(city)
+    production_name = "Wealth" if city.producing_inflow is not None else "None"
+    production_kind = "wealth" if city.producing_inflow is not None else "none"
+    production_icon = -1
+    production_index = -1
+    production_art = ""
+    if city.producing_unit is not None:
+        prototype = rules.units[city.producing_unit]
+        production_name = prototype.name
+        production_kind = "unit"
+        production_icon = prototype.icon
+        production_index = city.producing_unit
+        production_art = replacement_art(prototype.name)
+    elif city.producing_building is not None:
+        building = rules.buildings[city.producing_building]
+        production_name = building.name
+        production_kind = "building"
+        production_icon = building.icon_row
+        production_index = city.producing_building
+    request = CityRequest(city.id, game.turn)
+    options = session.cities.options(request)
+    labels = session.cities.production_labels(request, options)
+    choices: list[dict[str, object]] = []
+    for option, label in zip(options, labels):
+        icon = -1
+        art = ""
+        if option.kind == "unit":
+            prototype = rules.units[option.index]
+            icon = prototype.icon
+            art = replacement_art(prototype.name)
+        elif option.kind == "building":
+            icon = rules.buildings[option.index].icon_row
+        choices.append({"name": option.name, "kind": option.kind, "index": option.index,
+                        "icon": icon, "art": art, "turns": "" if option.kind == "wealth" else label.split(" · ")[-1],
+                        "details": label})
+    data: dict[str, object] = {
+        "id": city.id,
+        "name": city.name,
+        "x": city.x,
+        "y": city.y,
+        "owner": city.owner,
+        "era": player.era,
+        "date": game.scenario.options.calendar.display(game.turn),
+        "gold": player.gold,
+        "government": rules.governments[player.government].name,
+        "population": city.size,
+        "culture": city.culture.get(city.owner, 0),
+        "culture_per_turn": culture,
+        "culture_target": 10 ** max(1, city.border_level),
+        "buildings": [
+            {"name": rules.buildings[item.building].name, "icon": rules.buildings[item.building].icon_row}
+            for item in buildings
+        ],
+        "resources": [
+            {"name": rules.resources[index].name, "icon": rules.resources[index].icon,
+             "kind": rules.resources[index].kind, "count": count}
+            for index, count in resources.items() if rules.resources[index].kind != ResourceKind.BONUS
+        ],
+        "production": {
+            "name": production_name, "kind": production_kind, "icon": production_icon,
+            "index": production_index, "art": production_art,
+            "gross": production.gross, "useful": production.useful, "lost": production.lost,
+            "stored": city.shields_stored, "cost": production.cost, "turns": production.turns,
+        },
+        "production_choices": choices,
+        "food": {
+            "produced": food.produced, "consumed": food.consumed, "surplus": food.surplus,
+            "stored": city.food_stored, "box": food.food_box, "turns": food.turns,
+        },
+        "commerce": {
+            "taxes": commerce.taxes, "beakers": commerce.beakers, "happiness": commerce.happiness,
+            "corrupted": commerce.corrupted, "wealth": commerce.wealth,
+            "science_rate": player.science_rate, "luxury_rate": player.luxury_rate,
+        },
+        "residents": [
+            {"name": rules.citizens[resident.citizen_type].singular_name,
+             "default": rules.citizens[resident.citizen_type].default_citizen,
+             "citizen_type": resident.citizen_type, "mood": resident.mood,
+             "tile": resident.tile_worked}
+            for resident in city.residents
+        ],
+        "garrison": [
+            {"name": unit.name, "icon": rules.units[unit.prototype].icon,
+             "hp": unit.hit_points, "max_hp": max_hit_points(game, unit),
+             "movement": unit.movement_remaining, "fortified": unit.fortified}
+            for unit in game.units
+            if unit.owner == city.owner and (unit.x, unit.y) == (city.x, city.y)
+            and unit.transported_by is None and unit.hit_points > 0
+        ],
+    }
+    return json.dumps(data)
+
+
+def render_data(session: ConsoleSession, camera_x: float, camera_y: float, zoom: float,
+                viewport_width: float, viewport_height: float, selected: int,
+                worked_city: int = -1) -> tuple[list[float], list[str]]:
+    """Produce the same ordered map draw plan as the Python Godot renderer."""
+    game = session.game
+    world = game.world
+    camera = MapCamera(world.width, world.height, world.wrap_x, world.wrap_y,
+                       viewport_width, viewport_height, camera_x, camera_y, zoom)
+    knowledge = game.visibility[game.human_player]
+    textures = read_object(Path("GameModes/civ3/textures.json"))
+    commands: list[float] = []
+    strings: list[str] = []
+    base_paths = ("Art/Terrain/xtgc.pcx", "Art/Terrain/xpgc.pcx", "Art/Terrain/xdgc.pcx",
+                  "Art/Terrain/xdpc.pcx", "Art/Terrain/xdgp.pcx", "Art/Terrain/xggc.pcx",
+                  "Art/Terrain/wCSO.pcx", "Art/Terrain/wSSS.pcx", "Art/Terrain/wOOO.pcx")
+    for draw in terrain_draws(world, camera, knowledge.known):
+        commands, strings = _render_path_image(commands, strings, base_paths[draw.sheet], crop_region("terrain", draw.sprite),
+                           (draw.x, draw.y, 128 * zoom * 1.001, 64 * zoom * 1.001), shadows=False)
+    for river in river_draws(world, camera, knowledge.known):
+        commands, strings = _render_image(commands, strings, textures, river.texture,
+                      (river.sprite % 4 * 128, river.sprite // 4 * 64, 128, 64),
+                      (river.x, river.y, 128 * zoom, 64 * zoom))
+    for feature in feature_draws(world, camera, game.seed, knowledge.known, known_terrain=knowledge.known_terrain):
+        sprite = feature.sprite
+        commands, strings = _render_image(commands, strings, textures, sprite.texture,
+                      (sprite.column * 128, sprite.row * sprite.height, 128, sprite.height),
+                      (feature.x, feature.y, 128 * zoom, sprite.height * zoom))
+    for improvement in improvement_draws(world, camera, game.seed, knowledge.known_overlays,
+                                         {(city.x, city.y) for city in game.cities},
+                                         ruins=frozenset(knowledge.known_ruins), show_installations=True,
+                                         draw_order=game.scenario.rules.global_rules[0].improvement_draw_order):
+        source = improvement.source
+        commands, strings = _render_image(commands, strings, textures, improvement.texture, source,
+                      (improvement.x, improvement.y, source[2] * zoom, source[3] * zoom))
+    for resource in resource_draws(world, camera, game.scenario.rules.resources,
+                                   game.players[game.human_player].known_technologies, knowledge.known):
+        commands, strings = _render_image(commands, strings, textures, "resources.large", crop_region("resource", resource.icon),
+                      (resource.x, resource.y, 50 * zoom, 50 * zoom))
+    colors = player_colors(game.players)
+    for border in border_draws(world, camera, game.cities, game.ownership, game.seed, knowledge.known):
+        commands, strings = _render_image(commands, strings, textures, "borders",
+                      crop_region("border", int(border.hilly), kind=border.direction),
+                      (border.x, border.y, 128 * zoom, 72 * zoom), border_color=colors[border.owner])
+    if worked_city >= 0:
+        city = next((item for item in game.cities if item.id == worked_city), None)
+        if city is None:
+            raise ValueError(f"Unknown city: {worked_city}")
+        for resident in city.residents:
+            tile = resident.tile_worked
+            if tile is None:
+                continue
+            x, y = camera.screen_position(tile[0], tile[1])
+            commands.extend([4.0, x, y, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                             -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, zoom])
+    cities = city_draws(game, camera)
+    labels = city_labels(game)
+    city_owners = {city.id: city.owner for city in game.cities}
+    for city_draw in cities:
+        details = city_draw.graphics
+        commands, strings = _render_image(commands, strings, textures, "cities",
+                      crop_region("city", 0 if details.walls else details.size_rank, details.era),
+                      (city_draw.x, city_draw.y, 166 * zoom, 95 * zoom),
+                      path_key="wallsPath" if details.walls else "path")
+    for city_draw in cities:
+        label = labels[city_draw.city]
+        for value in (label.name, label.production, label.population):
+            if value not in strings:
+                strings.append(value)
+        name_index = float(strings.index(label.name))
+        production_index = float(strings.index(label.production))
+        population_index = float(strings.index(label.population))
+        commands.extend([
+            2.0, city_draw.x + 83 * zoom, city_draw.y + (47.5 + 24) * zoom,
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+            name_index, production_index, population_index, float(colors[city_owners[city_draw.city]]),
+            1.0 if label.starving else 0.0, 1.0 if label.capital else 0.0, zoom,
+        ])
+    directions = ("SW", "S", "SE", "E", "NE", "N", "NW", "W")
+    units = unit_draws(game, camera, PediaIcons(), selected=selected, standalone=True)
+    units_by_id = {unit.id: unit for unit in game.units}
+    for unit_draw in units:
+        unit = units_by_id[unit_draw.unit]
+        action = "FORTIFY" if unit.fortified else "DEFAULT"
+        art_key = unit_draw.art + "|" + action
+        if art_key not in strings:
+            strings.append(art_key)
+        art_index = float(strings.index(art_key))
+        commands.extend([
+            1.0, unit_draw.x, unit_draw.y, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+            art_index, float(directions.index(facing(unit, world))), float(colors[unit_draw.owner]),
+            float(unit_draw.unit), float(selected), float(unit_draw.stack_size), 0.0,
+        ])
+    for unit_draw in units:
+        status = indicators(game, units_by_id[unit_draw.unit], unit_draw.x, unit_draw.y, zoom, unit_draw.stack_size)
+        if status.background is not None:
+            commands = _render_rect(commands, status.background, 0)
+        health_color = (status.health_color[0] << 16) | (status.health_color[1] << 8) | status.health_color[2]
+        for rect in status.health:
+            commands = _render_rect(commands, rect, health_color)
+        if status.fortified is not None:
+            commands = _render_rect(commands, status.fortified, 0xFFFFFF, filled=False, line_width=status.line_width)
+        if status.movement is not None and status.movement_source is not None:
+            movement_source = status.movement_source
+            commands, strings = _render_image(commands, strings, textures, "ui.unit_control.movement_indicators",
+                          (int(movement_source[0]), int(movement_source[1]),
+                           int(movement_source[2]), int(movement_source[3])), status.movement)
+        for rect in status.stack:
+            shadow = (rect[0], rect[1] + rect[3], rect[2], rect[3])
+            commands = _render_rect(commands, shadow, 0x4B4B4B)
+            commands = _render_rect(commands, rect, 0xFFFFFF)
+    fog_width = 128
+    fog_height = 64
+    for fog in fog_draws(world, camera, knowledge.known, knowledge.visible,
+                         sprite_width=fog_width, sprite_height=fog_height):
+        commands, strings = _render_image(commands, strings, textures, "terrain.fog_of_war",
+                      (fog.column * fog_width, fog.row * fog_height, fog_width, fog_height),
+                      (fog.x, fog.y, fog_width * zoom, fog_height * zoom))
+    return commands, strings

@@ -1,17 +1,18 @@
 """Godot texture creation over the typed PCX decoder and JSON catalogs."""
 import base64
 from collections.abc import Sequence
-from pathlib import Path
 from dataclasses import dataclass
+from pathlib import Path
 
-from py4godot.classes.Image import Image, Format
+from py4godot.classes.core import Rect2i
+from py4godot.classes.Image import Format, Image
 from py4godot.classes.ImageTexture import ImageTexture
 from py4godot.classes.Marshalls import Marshalls
 from py4godot.classes.Texture2D import Texture2D
-from py4godot.classes.core import Rect2i
 
 from .media import MediaCatalog, TextureSpec
 from .pcx import Pcx
+from .pedia import PediaIcons, default_race
 from .runtime import services
 from .unit_media import UnitMedia, frame_layers
 
@@ -190,6 +191,23 @@ def load_city_texture(size_rank: int, era: int, walls: bool) -> Texture2D:
     texture = load_descriptor(TextureSpec.parse(spec_data), catalog)
     _textures[key] = texture
     return texture
+
+
+def load_leader_portrait(civilopedia: str, era: int, race_index: int = 0) -> Texture2D | None:
+    race = civilopedia or 'RACE_' + default_race(race_index)
+    relative = unit_media().pedia.leader_portraits.get(race)
+    if relative is None:
+        catalog = services().project / 'Assets/Text/LeaderPediaIcons.txt'
+        relative = PediaIcons.load(catalog, services().text_encoding).leader_portraits.get(race)
+    if relative is None:
+        return None
+    relative = relative.replace('\\', '/')
+    filename = relative.rsplit('/', 1)[-1].replace('.pcx', '.png')
+    image = Image.load_from_file('res://Assets/Art/leaderheads/' + filename)
+    if image is None:
+        return None
+    region = image.get_region(Rect2i.new4(era * 115, 115, 115, 115))
+    return ImageTexture.create_from_image(region)
 
 
 def load_player_rgb(color_index: int) -> tuple[int, int, int]:

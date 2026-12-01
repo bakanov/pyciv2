@@ -1,64 +1,101 @@
 """Godot gameplay host for the typed engine and resumable turn controller."""
-from random import Random
 from pathlib import Path
+from random import Random
 from typing import cast
 
+from civ3_ai.civilization_ai import AITradePause
+from openciv3.advisor_reports import foreign_report
+from openciv3.air_missions import can_rebase
+from openciv3.autosave import Autosaves
+from openciv3.bombardment import can_bombard
+from openciv3.building_effects import culture_rates, effective_buildings
+from openciv3.cities import Resident
+from openciv3.citizen_orders import CitizenAssignment
+from openciv3.city_economy import (
+    city_commerce,
+    city_food,
+    city_maintenance,
+    city_production,
+)
+from openciv3.city_labels import city_labels
+from openciv3.combat import CombatResult, Promotion
+from openciv3.corruption import corruption_levels
+from openciv3.diplomacy_actions import (
+    WarDeclaration,
+    accepts_contact,
+    declare_war,
+    establish_contact,
+)
+from openciv3.godot_media import load_leader_portrait
+from openciv3.government_transition import select_government, start_revolution
+from openciv3.human_cities import CityRequest, HumanCities, ProductionOption
+from openciv3.human_economy import HumanEconomy, SpendingRequest
+from openciv3.human_research import HumanResearch, ResearchRequest
+from openciv3.human_units import (
+    DisbandRequest,
+    FoundingRequest,
+    HumanUnits,
+    StopWorkRequest,
+    WarMoveRequest,
+)
+from openciv3.hurry_production import HurryQuote
+from openciv3.hydrology import Hydrology
+from openciv3.research import (
+    estimate_research_turns,
+    remaining_research_cost,
+    research_path,
+)
+from openciv3.runtime import services
+from openciv3.savegame import save, suggested_filename
+from openciv3.tile_info import tile_information
+from openciv3.trade_network import TradeNetwork
+from openciv3.trading import (
+    TradeDeal,
+    TradeOffer,
+    affordable_gold_per_turn,
+    can_offer_right_of_passage,
+    embargo_targets,
+    execute_deal,
+    proposal_values,
+    suggest_terms,
+    tradable_technologies,
+)
+from openciv3.turn_controller import (
+    BarbariansMoved,
+    CivilizationMoved,
+    HumanTurn,
+    RoundAdvanced,
+    TurnController,
+    TurnEvent,
+)
+from openciv3.unit_entry import EntryIntent
+from openciv3.unit_movement import MoveResult, MoveStatus, PathProgress
+from openciv3.unit_rules import UnitDomain, UnitOrder
+from openciv3.unit_turns import max_hit_points
+from openciv3.victory import VictoryResult, victory_name
+from openciv3.worker_jobs import JobCompletion, turns_to_finish
+from openciv3.worker_rules import order_key
 from py4godot.classes import gdclass
-from py4godot.classes.Node import Node
-from py4godot.classes.Control import Control
-from py4godot.classes.PackedScene import PackedScene
-from py4godot.classes.ResourceLoader import ResourceLoader
+from py4godot.classes.AcceptDialog import AcceptDialog
 from py4godot.classes.BaseButton import BaseButton
 from py4godot.classes.Button import Button
-from py4godot.classes.Label import Label
-from py4godot.classes.RichTextLabel import RichTextLabel
-from py4godot.classes.LineEdit import LineEdit
-from py4godot.classes.ItemList import ItemList
-from py4godot.classes.SpinBox import SpinBox
-from py4godot.classes.OptionButton import OptionButton
-from py4godot.classes.AcceptDialog import AcceptDialog
 from py4godot.classes.ConfirmationDialog import ConfirmationDialog
+from py4godot.classes.Control import Control
+from py4godot.classes.core import Vector2
 from py4godot.classes.FileDialog import FileDialog
-
 from py4godot.classes.InputEvent import InputEvent
 from py4godot.classes.InputEventMouseButton import InputEventMouseButton
 from py4godot.classes.InputEventMouseMotion import InputEventMouseMotion
-from py4godot.classes.core import Vector2
-
-from openciv3.cities import Resident
-from openciv3.autosave import Autosaves
-from openciv3.citizen_orders import CitizenAssignment
-from openciv3.human_economy import HumanEconomy, SpendingRequest
-from openciv3.human_research import HumanResearch, ResearchRequest
-from openciv3.research import research_path, estimate_research_turns, remaining_research_cost
-from openciv3.hurry_production import HurryQuote
-from openciv3.human_cities import CityRequest, HumanCities, ProductionOption
-from openciv3.city_labels import city_labels
-from openciv3.building_effects import culture_rates, effective_buildings
-from openciv3.city_economy import city_commerce, city_food, city_maintenance, city_production
-from openciv3.corruption import corruption_levels
-from openciv3.hydrology import Hydrology
-from openciv3.tile_info import tile_information
-from openciv3.human_units import DisbandRequest, FoundingRequest, HumanUnits, StopWorkRequest, WarMoveRequest
-from openciv3.unit_turns import max_hit_points
-from openciv3.worker_jobs import JobCompletion, turns_to_finish
-from openciv3.unit_entry import EntryIntent
-from openciv3.unit_movement import MoveResult, MoveStatus, PathProgress
-from openciv3.combat import CombatResult, Promotion
-from openciv3.air_missions import can_rebase
-from openciv3.bombardment import can_bombard
-from openciv3.unit_rules import UnitDomain, UnitOrder
-from openciv3.worker_rules import order_key
-from openciv3.runtime import services
-from openciv3.savegame import save, suggested_filename
-from civ3_ai.civilization_ai import AITradePause
-from openciv3.victory import VictoryResult, victory_name
-from openciv3.turn_controller import TurnController, TurnEvent, HumanTurn, RoundAdvanced, CivilizationMoved, BarbariansMoved
-from openciv3.advisor_reports import foreign_report
-from openciv3.diplomacy_actions import WarDeclaration, accepts_contact, declare_war, establish_contact
-from openciv3.trading import TradeDeal, TradeOffer, affordable_gold_per_turn, can_offer_right_of_passage, embargo_targets, execute_deal, proposal_values, suggest_terms, tradable_technologies
-from openciv3.trade_network import TradeNetwork
-from openciv3.government_transition import start_revolution, select_government
+from py4godot.classes.ItemList import ItemList
+from py4godot.classes.Label import Label
+from py4godot.classes.LineEdit import LineEdit
+from py4godot.classes.Node import Node
+from py4godot.classes.OptionButton import OptionButton
+from py4godot.classes.PackedScene import PackedScene
+from py4godot.classes.ResourceLoader import ResourceLoader
+from py4godot.classes.RichTextLabel import RichTextLabel
+from py4godot.classes.SpinBox import SpinBox
+from py4godot.classes.TextureRect import TextureRect
 
 
 @gdclass
@@ -1103,6 +1140,9 @@ class PythonGame(Node):
         self.select_resident(0)
         self.refresh_city_summary(city.id)
         cast(Label, self.get_node('City/Contents/Error')).text = ''
+        for child in self.get_node('City/Contents').get_children():
+            if child is not None:
+                child.size_flags_vertical = 0
         dialog = cast(ConfirmationDialog, self.get_node('City'))
         dialog.title = city.name
         if not dialog.visible:
@@ -1142,7 +1182,7 @@ class PythonGame(Node):
         growth = ' · shrinking' if food.surplus < 0 else '' if food.turns is None else f' · growth in {food.turns}'
         summary = cast(Label, self.get_node('City/Contents/Summary'))
         summary.text = (
-            f'Population {city.size} · Food {city.food_stored}/{food.box} ({food.surplus:+d}/turn){growth}\n'
+            f'Population {city.size} · Food {city.food_stored}/{food.food_box} ({food.surplus:+d}/turn){growth}\n'
             f'Producing: {label.production} · {city.shields_stored} stored · {production.useful} shields/turn\n'
             f'Tax {commerce.taxes} · Science {commerce.beakers} · Luxury {commerce.happiness} · Corruption {commerce.corrupted}\n'
             f'Culture {city.culture.get(city.owner, 0)} ({culture:+d}/turn) · Maintenance {city_maintenance(game, city)} gold'
@@ -1564,10 +1604,26 @@ class PythonGame(Node):
             contacts.add_item(f'{row.name} · {state}', row.civilization)
             if row.civilization == previous:
                 contacts.select(contacts.item_count - 1)
+        if previous < 0 and contacts.item_count > 0:
+            contacts.select(0)
         self.update_diplomacy(contacts.selected)
+        target = contacts.get_selected_id()
+        portrait = (load_leader_portrait(game.scenario.civilizations[target].civilopedia_entry,
+                                        game.players[target].era, target) if target >= 0 else None)
+        leader = cast(TextureRect, self.get_node('Diplomacy/LeaderFrame/Leader'))
+        leader.visible = portrait is not None
+        if portrait is not None:
+            leader.texture = portrait
+            leader.set_position(Vector2.new3(0, 0))
+            leader.set_size(Vector2.new3(115, 115))
+            leader.set_scale(Vector2.new3(1.7, 1.7))
         dialog = cast(AcceptDialog, self.get_node('Diplomacy'))
+        if target >= 0:
+            dialog.title = f'Diplomacy with {game.scenario.civilizations[target].name}'
         if not dialog.visible:
             dialog.popup_centered()
+        self.get_node('Diplomacy/LeaderFrame').set_position(Vector2.new3(414, 81))
+        self.get_node('Diplomacy/LeaderFrame').set_size(Vector2.new3(196, 196))
 
     def update_diplomacy(self, _index: int) -> None:
         if self._human is None:
@@ -1677,10 +1733,21 @@ class PythonGame(Node):
                     technologies.set_item_metadata(row, -index - 1)
         status = cast(Label, self.get_node('Diplomacy/Negotiation/Contents/Status'))
         status.text = 'Both sides offer a peace treaty.' if peace else ''
+        portrait = load_leader_portrait(game.scenario.civilizations[target].civilopedia_entry,
+                                        game.players[target].era, target)
+        leader = cast(TextureRect, self.get_node('Diplomacy/Negotiation/LeaderFrame/Leader'))
+        leader.visible = portrait is not None
+        if portrait is not None:
+            leader.texture = portrait
+            leader.set_position(Vector2.new3(0, 0))
+            leader.set_size(Vector2.new3(115, 115))
+            leader.set_scale(Vector2.new3(1.7, 1.7))
         dialog = cast(ConfirmationDialog, self.get_node('Diplomacy/Negotiation'))
         title = 'Peace Treaty' if peace else 'Trade'
         dialog.title = f'{title} with {game.scenario.civilizations[target].name}'
         dialog.popup_centered()
+        self.get_node('Diplomacy/Negotiation/LeaderFrame').set_position(Vector2.new3(414, 81))
+        self.get_node('Diplomacy/Negotiation/LeaderFrame').set_size(Vector2.new3(196, 196))
 
     def negotiation_offer(self, side: str, peace: bool) -> TradeOffer:
         path = f'Diplomacy/Negotiation/Contents/Terms/{side}'

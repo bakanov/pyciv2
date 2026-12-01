@@ -9,18 +9,22 @@ from .terrain_features import HILLY, hill_connection, tile_id
 from .world import WorldMap
 
 
+def _assign_player_color(colors: dict[int, int], player: Player) -> dict[int, int]:
+    colors[player.civilization] = (player.secondary_color if player.primary_color in colors.values()
+                                   else player.primary_color)
+    return colors
+
+
 def player_colors(players: Sequence[Player]) -> dict[int, int]:
     colors: dict[int, int] = {}
     included = [player for player in players if player.included]
-    def assign(player: Player) -> None:
-        colors[player.civilization] = (player.secondary_color if player.primary_color in colors.values()
-                                       else player.primary_color)
     for player in included:
-        assign(player)
+        colors = _assign_player_color(colors, player)
     for player in included:
-        if list(colors.values()).count(colors[player.civilization]) > 1:
+        current = colors[player.civilization]
+        if list(colors.values()).count(current) > 1:
             del colors[player.civilization]
-            assign(player)
+            colors = _assign_player_color(colors, player)
     return colors
 
 
@@ -28,11 +32,13 @@ def recolor_border(rgba: bytes, color: tuple[int, int, int]) -> bytes:
     if len(rgba) % 4 or any(not 0 <= value <= 255 for value in color):
         raise ValueError('Invalid RGBA buffer or border color')
     pixels = bytearray(rgba)
-    replacements = {b'\xec\xff\x00': bytes(color), b'\xff\x00\x00': bytes(int(value * 0.8) for value in color)}
     for i in range(0, len(pixels), 4):
-        replacement = replacements.get(bytes(pixels[i:i + 3]))
-        if replacement is not None:
-            pixels[i:i + 3] = replacement
+        if pixels[i] == 0xEC and pixels[i + 1] == 0xFF and pixels[i + 2] == 0:
+            for channel in range(3):
+                pixels[i + channel] = color[channel]
+        elif pixels[i] == 0xFF and pixels[i + 1] == 0 and pixels[i + 2] == 0:
+            for channel in range(3):
+                pixels[i + channel] = int(color[channel] * 0.8)
     return bytes(pixels)
 
 

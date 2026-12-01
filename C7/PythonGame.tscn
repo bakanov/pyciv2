@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://PythonGame.py" id="1"]
 [ext_resource type="PackedScene" path="res://Map/python_map_view.tscn" id="2"]
@@ -9,7 +9,11 @@
 
 [ext_resource type="Script" path="res://UIElements/MiniMap/PythonMiniMap.py" id="minimap"]
 
+[ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="texture_rect"]
+
 [ext_resource type="PackedScene" path="res://UIElements/civ3_file_dialog.tscn" id="load_dialog"]
+
+[sub_resource type="StyleBoxEmpty" id="dialog_clear"]
 
 [sub_resource type="Theme" id="HUDTheme"]
 Label/colors/font_color = Color(1, 1, 1, 1)
@@ -316,19 +320,31 @@ autowrap_mode = 3
 
 [node name="City" type="ConfirmationDialog" parent="."]
 theme = SubResource("HUDTheme")
+theme_override_styles/panel = SubResource("dialog_clear")
 title = "City Production"
-size = Vector2i(620, 525)
+size = Vector2i(1024, 768)
 ok_button_text = "Set Production"
 dialog_hide_on_ok = false
 
-[node name="Contents" type="VBoxContainer" parent="City"]
-offset_left = 12.0
-offset_top = 12.0
-offset_right = 608.0
-offset_bottom = 465.0
-theme_override_constants/separation = 12
+[node name="Background" type="TextureRect" parent="City"]
+layout_mode = 0
+offset_right = 1024.0
+offset_bottom = 768.0
+mouse_filter = 2
+script = ExtResource("texture_rect")
+textureConfigKey = "city_screen.background"
+
+[node name="Contents" type="Control" parent="City"]
+layout_mode = 0
+offset_right = 1024.0
+offset_bottom = 768.0
 
 [node name="Navigation" type="HBoxContainer" parent="City/Contents"]
+layout_mode = 0
+offset_left = 359.0
+offset_top = 31.0
+offset_right = 625.0
+offset_bottom = 79.0
 
 [node name="Previous" type="Button" parent="City/Contents/Navigation"]
 size_flags_horizontal = 3
@@ -339,23 +355,66 @@ size_flags_horizontal = 3
 text = "Next City"
 
 [node name="Summary" type="Label" parent="City/Contents"]
+layout_mode = 0
+offset_left = 290.0
+offset_top = 520.0
+offset_right = 650.0
+offset_bottom = 650.0
+theme_override_colors/font_color = Color(0, 0, 0, 1)
+theme_override_font_sizes/font_size = 12
 
 [node name="Production" type="OptionButton" parent="City/Contents"]
+layout_mode = 0
+offset_left = 906.0
+offset_top = 515.0
+offset_right = 1020.0
+offset_bottom = 610.0
 
 [node name="Hurry" type="Button" parent="City/Contents"]
+layout_mode = 0
+offset_left = 650.0
+offset_top = 608.0
+offset_right = 850.0
+offset_bottom = 638.0
 text = "Hurry Current Production…"
 
 [node name="Residents" type="OptionButton" parent="City/Contents"]
+layout_mode = 0
+offset_left = 7.0
+offset_top = 537.0
+offset_right = 287.0
+offset_bottom = 573.0
 
 [node name="Assignment" type="OptionButton" parent="City/Contents"]
+layout_mode = 0
+offset_left = 7.0
+offset_top = 580.0
+offset_right = 287.0
+offset_bottom = 616.0
 
 [node name="Assign" type="Button" parent="City/Contents"]
+layout_mode = 0
+offset_left = 7.0
+offset_top = 625.0
+offset_right = 207.0
+offset_bottom = 655.0
 text = "Assign Citizen"
 
 [node name="Error" type="Label" parent="City/Contents"]
+layout_mode = 0
+offset_left = 290.0
+offset_top = 660.0
+offset_right = 650.0
+offset_bottom = 710.0
+theme_override_colors/font_color = Color(0, 0, 0, 1)
 autowrap_mode = 3
 
 [node name="Abandon" type="Button" parent="City/Contents"]
+layout_mode = 0
+offset_left = 650.0
+offset_top = 650.0
+offset_right = 850.0
+offset_bottom = 680.0
 text = "Abandon City…"
 
 [node name="Abandon" type="ConfirmationDialog" parent="City"]
@@ -401,15 +460,41 @@ text = "End Turn Anyway"
 
 [node name="Diplomacy" type="AcceptDialog" parent="."]
 theme = SubResource("HUDTheme")
+theme_override_styles/panel = SubResource("dialog_clear")
 title = "Diplomacy"
-size = Vector2i(520, 205)
+size = Vector2i(1024, 768)
 ok_button_text = "Close"
 
+[node name="Background" type="TextureRect" parent="Diplomacy"]
+layout_mode = 0
+offset_right = 1024.0
+offset_bottom = 768.0
+mouse_filter = 2
+script = ExtResource("texture_rect")
+textureConfigKey = "diplomacy.offer"
+
+[node name="LeaderFrame" type="Control" parent="Diplomacy"]
+top_level = true
+layout_mode = 0
+offset_left = 414.0
+offset_top = 81.0
+offset_right = 610.0
+offset_bottom = 277.0
+mouse_filter = 2
+
+[node name="Leader" type="TextureRect" parent="Diplomacy/LeaderFrame"]
+layout_mode = 0
+offset_right = 115.0
+offset_bottom = 115.0
+mouse_filter = 2
+expand_mode = 0
+stretch_mode = 0
+
 [node name="Contents" type="VBoxContainer" parent="Diplomacy"]
-offset_left = 12.0
-offset_top = 12.0
-offset_right = 508.0
-offset_bottom = 145.0
+offset_left = 340.0
+offset_top = 335.0
+offset_right = 735.0
+offset_bottom = 565.0
 theme_override_constants/separation = 8
 
 [node name="Contacts" type="OptionButton" parent="Diplomacy/Contents"]
@@ -428,15 +513,41 @@ size = Vector2i(420, 150)
 
 [node name="Negotiation" type="ConfirmationDialog" parent="Diplomacy"]
 theme = SubResource("HUDTheme")
-size = Vector2i(640, 430)
+theme_override_styles/panel = SubResource("dialog_clear")
+size = Vector2i(1024, 768)
 ok_button_text = "Propose Agreement"
 dialog_hide_on_ok = false
 
+[node name="Background" type="TextureRect" parent="Diplomacy/Negotiation"]
+layout_mode = 0
+offset_right = 1024.0
+offset_bottom = 768.0
+mouse_filter = 2
+script = ExtResource("texture_rect")
+textureConfigKey = "diplomacy.deal"
+
+[node name="LeaderFrame" type="Control" parent="Diplomacy/Negotiation"]
+top_level = true
+layout_mode = 0
+offset_left = 414.0
+offset_top = 81.0
+offset_right = 610.0
+offset_bottom = 277.0
+mouse_filter = 2
+
+[node name="Leader" type="TextureRect" parent="Diplomacy/Negotiation/LeaderFrame"]
+layout_mode = 0
+offset_right = 115.0
+offset_bottom = 115.0
+mouse_filter = 2
+expand_mode = 0
+stretch_mode = 0
+
 [node name="Contents" type="VBoxContainer" parent="Diplomacy/Negotiation"]
-offset_left = 12.0
-offset_top = 12.0
-offset_right = 628.0
-offset_bottom = 365.0
+offset_left = 25.0
+offset_top = 205.0
+offset_right = 999.0
+offset_bottom = 690.0
 theme_override_constants/separation = 8
 
 [node name="Terms" type="HBoxContainer" parent="Diplomacy/Negotiation/Contents"]
@@ -460,6 +571,7 @@ suffix = "gold per turn"
 [node name="Technologies" type="ItemList" parent="Diplomacy/Negotiation/Contents/Terms/Give"]
 size_flags_vertical = 3
 select_mode = 1
+theme_override_styles/panel = SubResource("dialog_clear")
 
 [node name="Receive" type="VBoxContainer" parent="Diplomacy/Negotiation/Contents/Terms"]
 size_flags_horizontal = 3
@@ -478,6 +590,7 @@ suffix = "gold per turn"
 [node name="Technologies" type="ItemList" parent="Diplomacy/Negotiation/Contents/Terms/Receive"]
 size_flags_vertical = 3
 select_mode = 1
+theme_override_styles/panel = SubResource("dialog_clear")
 
 [node name="RightOfPassage" type="CheckBox" parent="Diplomacy/Negotiation/Contents"]
 text = "Mutual right of passage"

@@ -38,7 +38,8 @@ def fog_draws(world: WorldMap, camera: MapCamera, known: set[Point], active: set
         sprite = fog_sprite(status(x, y - 2), status(x - 1, y - 1),
                             status(x + 1, y - 1), status(x, y))
         if sprite is not None:
+            column, row = sprite
             sx, sy = camera.screen_position(x, y)
-            result.append(FogDraw(*sprite, sx - sprite_width / 2 * camera.zoom,
+            result.append(FogDraw(column, row, sx - sprite_width / 2 * camera.zoom,
                                   sy - sprite_height * camera.zoom))
     return result

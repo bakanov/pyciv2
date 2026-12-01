@@ -5,7 +5,7 @@
 [ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="2"]
 
 [sub_resource type="StyleBoxFlat" id="GridPanel"]
-bg_color = Color(0.16, 0.17, 0.18, 0.96)
+bg_color = Color(0.78, 0.74, 0.63, 0.92)
 
 [node name="ScienceAdvisor" type="CenterContainer"]
 anchors_preset = 15

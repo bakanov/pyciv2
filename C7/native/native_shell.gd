@@ -11,13 +11,192 @@ var turns_remaining = 0
 var selected_city = 0
 var selected_resident = 0
 var refreshing_production = false
+var native_menu: Node
+var native_interface: Control
+var hud_status: Label
+var unit_status: Label
+var unit_buttons: Dictionary = {}
+var unit_data: Dictionary = {}
+
+
+func hud_button(parent: Control, text: String, action: Callable) -> Button:
+    var button = Button.new()
+    button.text = text
+    button.add_theme_font_size_override("font_size", 11)
+    button.add_theme_color_override("font_color", Color.WHITE)
+    parent.add_child(button)
+    button.pressed.connect(action)
+    return button
+
+
+func build_native_hud() -> void:
+    var hud = Control.new()
+    hud.name = "GameHUD"
+    hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    $CanvasLayer.add_child(hud)
+    var top_background = ColorRect.new()
+    top_background.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+    top_background.offset_left = 8
+    top_background.offset_top = 8
+    top_background.offset_right = -8
+    top_background.offset_bottom = 56
+    top_background.color = Color(0.06, 0.06, 0.08, 0.92)
+    top_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    hud.add_child(top_background)
+    var bottom_background = ColorRect.new()
+    bottom_background.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+    bottom_background.offset_left = 8
+    bottom_background.offset_top = -56
+    bottom_background.offset_right = -8
+    bottom_background.offset_bottom = -8
+    bottom_background.color = Color(0.06, 0.06, 0.08, 0.92)
+    bottom_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    hud.add_child(bottom_background)
+    var top = HBoxContainer.new()
+    top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+    top.offset_left = 12
+    top.offset_top = 12
+    top.offset_right = -12
+    top.offset_bottom = 52
+    top.add_theme_constant_override("separation", 6)
+    hud.add_child(top)
+    hud_status = Label.new()
+    hud_status.text = "Preparing game…"
+    hud_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    hud_status.custom_minimum_size = Vector2(280, 0)
+    hud_status.clip_text = true
+    hud_status.add_theme_font_size_override("font_size", 12)
+    hud_status.add_theme_color_override("font_color", Color.WHITE)
+    top.add_child(hud_status)
+    hud_button(top, "Game Menu", func(): show_advisor("help"))
+    hud_button(top, "Map", func(): show_advisor("map"))
+    hud_button(top, "Palace", func(): show_advisor("cities"))
+    hud_button(top, "Victory", func(): show_advisor("victory"))
+    hud_button(top, "Diplomacy", show_diplomacy)
+    hud_button(top, "Economy", show_economy)
+    hud_button(top, "Save Game", func(): status.text = game.save_game("user://openciv3-native.c7native"))
+    hud_button(top, "Research", show_research)
+    hud_button(top, "End Turn", func(): status.text = game.command("end"))
+    var bottom = HBoxContainer.new()
+    bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+    bottom.offset_left = 12
+    bottom.offset_top = -52
+    bottom.offset_right = -12
+    bottom.offset_bottom = -12
+    bottom.add_theme_constant_override("separation", 6)
+    hud.add_child(bottom)
+    unit_status = Label.new()
+    unit_status.text = "Select a unit"
+    unit_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    unit_status.add_theme_font_size_override("font_size", 13)
+    unit_status.add_theme_color_override("font_color", Color.WHITE)
+    bottom.add_child(unit_status)
+    unit_buttons.found = hud_button(bottom, "Found City", func(): status.text = game.command("found Rome"))
+    unit_buttons.center = hud_button(bottom, "Center", center_selected_unit)
+    unit_buttons.skip = hud_button(bottom, "Skip", func(): status.text = game.command("skip"))
+    unit_buttons.next = hud_button(bottom, "Next Unit", func(): status.text = game.next_unit())
+    unit_buttons.wait = hud_button(bottom, "Wait", func(): status.text = game.wait_unit())
+    unit_buttons.fortify = hud_button(bottom, "Fortify", func(): status.text = game.command("fortify"))
+    unit_buttons.automate = hud_button(bottom, "Automate", func(): status.text = game.command("automate"))
+    unit_buttons.explore = hud_button(bottom, "Explore", func(): status.text = game.command("explore"))
+    unit_buttons.disband = hud_button(bottom, "Disband", func(): status.text = game.command("disband"))
+    var style = StyleBoxFlat.new()
+    style.bg_color = Color(0.06, 0.06, 0.08, 0.92)
+    top.add_theme_stylebox_override("panel", style)
+    bottom.add_theme_stylebox_override("panel", style)
+    hud.visible = false
+
+
+func center_selected_unit() -> void:
+    if int(unit_data.get("selected", -1)) >= 0:
+        game.center_on_tile(int(unit_data.x), int(unit_data.y))
+
+
+func refresh_unit_hud() -> void:
+    if unit_status == null:
+        return
+    var data = JSON.parse_string(game.unit_interface())
+    if not data is Dictionary:
+        return
+    unit_data = data
+    var selected = int(data.get("selected", -1)) >= 0
+    var available = int(data.get("available", 0))
+    if not selected:
+        unit_status.text = "Select a unit" if available > 0 else "No units need orders"
+        unit_status.text += "  •  " + str(available) + " awaiting orders"
+    else:
+        var moves = float(data.moves)
+        var move_text = str(int(moves)) if is_equal_approx(moves, round(moves)) else "%.1f" % moves
+        var summary = str(data.name) + "  •  HP " + str(int(data.hp)) + "/" + str(int(data.max_hp))
+        summary += "  •  Moves " + move_text + "  •  (" + str(int(data.x)) + "," + str(int(data.y)) + ")"
+        if int(data.stack) > 1:
+            summary += "  •  " + str(int(data.stack)) + " here; click to cycle"
+        if data.fortified:
+            summary += "  •  Fortified"
+        if data.automating:
+            summary += "  •  Automated"
+        if data.exploring:
+            summary += "  •  Exploring"
+        if not str(data.worker_job).is_empty():
+            summary += "  •  " + str(data.worker_job)
+        unit_status.text = summary
+    unit_buttons.found.disabled = not selected or not data.can_found
+    unit_buttons.center.disabled = not selected
+    unit_buttons.skip.disabled = not selected
+    unit_buttons.next.disabled = available == 0
+    unit_buttons.wait.disabled = not selected or not data.can_wait
+    unit_buttons.fortify.disabled = not selected or not data.can_fortify or data.fortified
+    unit_buttons.automate.disabled = not selected or not data.can_automate
+    unit_buttons.automate.text = "Stop Automation" if selected and data.automating else "Automate"
+    unit_buttons.explore.disabled = not selected or not data.can_explore
+    unit_buttons.explore.text = "Stop Exploring" if selected and data.exploring else "Explore"
+    unit_buttons.disband.disabled = not selected or not data.can_disband
+
+
+func show_native_hud() -> void:
+    for child in $CanvasLayer.get_children():
+        if child.name != "GameHUD":
+            child.visible = false
+    $CanvasLayer/GameHUD.visible = true
+
+
+func close_native_menu() -> void:
+    $CanvasLayer.visible = true
+    $CanvasLayer/MainMenu.visible = false
+    if native_menu != null:
+        native_menu.queue_free()
+        native_menu = null
+
+
+func start_menu_game() -> void:
+    close_native_menu()
+    show_native_hud()
+    selected_city = 0
+    selected_resident = 0
+    status.text = game.start_with_options($CanvasLayer/Civilization.text, $CanvasLayer/Difficulty.text)
+
+
+func load_menu_game() -> void:
+    close_native_menu()
+    show_native_hud()
+    selected_city = 0
+    selected_resident = 0
+    status.text = game.load_game("user://openciv3-native.c7native")
+
+
+func start_scenario(path: String) -> void:
+    close_native_menu()
+    show_native_hud()
+    selected_city = 0
+    selected_resident = 0
+    status.text = game.load_biq(path)
 
 
 func _input(event: InputEvent) -> void:
-    if game == null or not event.pressed:
+    if game == null:
         return
     if event is InputEventKey:
-        if event.echo:
+        if not event.pressed or event.echo:
             return
         if event.keycode == KEY_F1:
             show_advisor("help")
@@ -27,7 +206,15 @@ func _input(event: InputEvent) -> void:
             status.text = game.command("skip")
         elif event.keycode == KEY_E:
             status.text = game.command("end")
+        elif event.keycode == KEY_N:
+            status.text = game.next_unit()
+        elif event.keycode == KEY_W:
+            status.text = game.wait_unit()
+        elif event.keycode == KEY_C:
+            center_selected_unit()
     elif event is InputEventMouseButton:
+        if not event.pressed:
+            return
         if event.button_index == MOUSE_BUTTON_WHEEL_UP:
             game.get_node("Map").zoom_by(1.25)
         elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -46,6 +233,9 @@ func _process(delta: float) -> void:
             turns_remaining = 0
             show_trade_offer()
     status.text = "\n".join(game.native_status().split("\n").slice(0, 3))
+    if hud_status != null:
+        hud_status.text = status.text
+    refresh_unit_hud()
 
 
 func run_command() -> void:
@@ -70,7 +260,7 @@ func auto_without_interaction(turns: int) -> String:
 
 func show_advisor(command: String) -> void:
     advisor_report.text = game.command(command)
-    advisor_panel.visible = true
+    native_interface.show_report(command, advisor_report.text)
     $CanvasLayer/AdvisorPanel/ProductionOptions.visible = false
     $CanvasLayer/AdvisorPanel/ApplyProduction.visible = false
     $CanvasLayer/AdvisorPanel/CitySelector.visible = false
@@ -101,7 +291,10 @@ func show_production() -> void:
     var cities = $CanvasLayer/AdvisorPanel/CitySelector
     cities.clear()
     for line in game.command("cities").split("\n", false):
-        var identifier = int(line.strip_edges().split(" ", false)[0])
+        var fields = line.strip_edges().split(" ", false)
+        if fields.size() < 2 or not fields[0].is_valid_int():
+            continue
+        var identifier = int(fields[0])
         cities.add_item(line.strip_edges().split("(")[0].strip_edges(), identifier)
         if identifier == selected_city:
             cities.select(cities.item_count - 1)
@@ -125,7 +318,10 @@ func show_production() -> void:
     resident_options.clear()
     var population = 0
     for line in game.command("cities").split("\n", false):
-        if int(line.strip_edges().split(" ", false)[0]) == selected_city:
+        var fields = line.strip_edges().split(" ", false)
+        if fields.size() < 2 or not fields[0].is_valid_int() or not line.contains("pop "):
+            continue
+        if int(fields[0]) == selected_city:
             population = int(line.split("pop ")[1].strip_edges().split(" ")[0])
     if selected_resident >= population:
         selected_resident = max(0, population - 1)
@@ -142,6 +338,7 @@ func show_production() -> void:
     citizen_options.visible = true
     $CanvasLayer/AdvisorPanel/ApplyCitizen.visible = true
     refreshing_production = false
+    native_interface.show_city()
 
 
 func apply_production() -> void:
@@ -149,6 +346,7 @@ func apply_production() -> void:
     if options.selected < 0:
         return
     status.text = game.command("produce " + str(selected_city) + " " + str(options.get_item_metadata(options.selected)))
+    show_production()
 
 
 func apply_citizen() -> void:
@@ -193,6 +391,7 @@ func show_research() -> void:
     show_advisor("research")
     options.visible = true
     $CanvasLayer/AdvisorPanel/ApplyResearch.visible = true
+    native_interface.show_science()
 
 
 func apply_research() -> void:
@@ -228,6 +427,7 @@ func show_economy() -> void:
     $CanvasLayer/AdvisorPanel/ScienceRate.visible = true
     $CanvasLayer/AdvisorPanel/LuxuryRate.visible = true
     $CanvasLayer/AdvisorPanel/ApplyEconomy.visible = true
+    native_interface.show_domestic()
 
 
 func apply_economy() -> void:
@@ -280,6 +480,7 @@ func show_diplomacy() -> void:
     $CanvasLayer/AdvisorPanel/DeclareWar.visible = true
     $CanvasLayer/AdvisorPanel/SignPeace.visible = true
     $CanvasLayer/AdvisorPanel/GrantPassage.visible = true
+    native_interface.show_diplomacy()
 
 
 func declare_war() -> void:
@@ -309,6 +510,7 @@ func grant_passage() -> void:
 func show_trade_offer() -> void:
     show_advisor("contacts")
     advisor_report.text = game.native_status()
+    native_interface.show_trade_offer()
     $CanvasLayer/AdvisorPanel/AcceptTrade.visible = true
     $CanvasLayer/AdvisorPanel/DeclineTrade.visible = true
 
@@ -340,24 +542,26 @@ func _ready() -> void:
     )
     game = ClassDB.instantiate("PythonGame")
     add_child(game)
-    if (OS.get_cmdline_user_args().size() == 1 or OS.get_cmdline_user_args().has("--menu-smoke")
+    build_native_hud()
+    native_interface = Control.new()
+    native_interface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    native_interface.set_script(load("res://native/native_interface.gd"))
+    native_interface.shell = self
+    $CanvasLayer.add_child(native_interface)
+    native_interface.visible = false
+    if (OS.get_cmdline_user_args().size() <= 1 or OS.get_cmdline_user_args().has("--menu-smoke")
             or OS.get_cmdline_user_args().has("--menu-load")):
-        $CanvasLayer/MainMenu.visible = true
+        $CanvasLayer/MainMenu.visible = false
+        $CanvasLayer.visible = false
+        native_menu = load("res://UIElements/MainMenu/main_menu.tscn").instantiate()
+        native_menu.set_script(load("res://native/native_main_menu.gd"))
+        native_menu.shell = self
+        add_child(native_menu)
         status.text = "Native graphical mode"
     else:
         status.text = game.start_campaign()
-    $CanvasLayer/MainMenu/StartMenu.pressed.connect(func():
-        $CanvasLayer/MainMenu.visible = false
-        selected_city = 0
-        selected_resident = 0
-        status.text = game.start_with_options($CanvasLayer/Civilization.text, $CanvasLayer/Difficulty.text)
-    )
-    $CanvasLayer/MainMenu/LoadMenu.pressed.connect(func():
-        $CanvasLayer/MainMenu.visible = false
-        selected_city = 0
-        selected_resident = 0
-        status.text = game.load_game("user://openciv3-native.c7native")
-    )
+    $CanvasLayer/MainMenu/StartMenu.pressed.connect(start_menu_game)
+    $CanvasLayer/MainMenu/LoadMenu.pressed.connect(load_menu_game)
     $CanvasLayer/MainMenu/QuitMenu.pressed.connect(func(): get_tree().quit())
     $CanvasLayer/RunTurns.pressed.connect(func(): turns_remaining = 10)
     $CanvasLayer/PauseTurns.pressed.connect(func():
@@ -401,11 +605,7 @@ func _ready() -> void:
     $CanvasLayer/InspectBiq.pressed.connect(func(): status.text = game.inspect_biq(command_input.text))
     $CanvasLayer/InspectPythonSave.pressed.connect(func(): status.text = game.inspect_python_save(command_input.text))
     $CanvasLayer/CommandInput.text_submitted.connect(func(_text: String): run_command())
-    $CanvasLayer/AdvisorPanel/Close.pressed.connect(func(): advisor_panel.visible = false)
-    if OS.get_cmdline_user_args().has("--screenshot"):
-        await get_tree().create_timer(0.5).timeout
-        get_viewport().get_texture().get_image().save_png("/tmp/openciv3-native.png")
-        get_tree().quit()
+    $CanvasLayer/AdvisorPanel/Close.pressed.connect(func(): native_interface.visible = false)
     if OS.get_cmdline_user_args().has("--production-screenshot"):
         show_production()
         await get_tree().create_timer(0.5).timeout
@@ -516,8 +716,6 @@ func _ready() -> void:
         status.text = game.save_game("user://openciv3-native.c7native")
         status.text = game.auto_play(10)
         status.text = game.load_game("user://openciv3-native.c7native")
-    if OS.get_cmdline_user_args().has("--select"):
-        game.map_clicked(49, 49, 1)
     if OS.get_cmdline_user_args().has("--mouse"):
         var event = InputEventMouseButton.new()
         event.button_index = MOUSE_BUTTON_LEFT
@@ -1095,6 +1293,80 @@ func _ready() -> void:
     if OS.get_cmdline_user_args().has("--menu-smoke"):
         $CanvasLayer/MainMenu/StartMenu.pressed.emit()
         print(status.text)
+    if OS.get_cmdline_user_args().has("--select"):
+        game.map_clicked(54, 52, 1)
+        print("FIRST_SELECTION " + game.unit_interface())
+        game.map_clicked(54, 52, 1)
+        print("SECOND_SELECTION " + game.unit_interface())
+        status.text = game.next_unit()
+        print("NEXT_SELECTION " + game.unit_interface())
+        status.text = game.wait_unit()
+        print("WAIT_SELECTION " + game.unit_interface())
+        center_selected_unit()
+        game.map_clicked(53, 53, 2)
+        print("AFTER_MOVE " + game.unit_interface())
+    if OS.get_cmdline_user_args().has("--stack-select"):
+        auto_without_interaction(10)
+        game.map_clicked(54, 52, 1)
+        game.map_clicked(56, 52, 2)
+        print(game.command("units"))
+        game.map_clicked(56, 52, 1)
+        print("FIRST_STACK_SELECTION " + game.unit_interface())
+        game.map_clicked(56, 52, 1)
+        print("SECOND_STACK_SELECTION " + game.unit_interface())
+    if OS.get_cmdline_user_args().has("--production-menu"):
+        show_production()
+        var city_data = JSON.parse_string(game.city_interface(selected_city))
+        print("PRODUCTION_CHOICES " + str(city_data.production_choices.size()))
+        native_interface.show_production_menu(city_data)
+        native_interface.get_node("ProductionMenu/Choices/Rows").get_child(0).pressed.emit()
+        print("UNIT_CHOICE " + game.city_interface(selected_city))
+        city_data = JSON.parse_string(game.city_interface(selected_city))
+        native_interface.show_production_menu(city_data)
+        native_interface.get_node("ProductionMenu/Choices/Rows").get_child(4).pressed.emit()
+        print("BUILDING_CHOICE " + game.city_interface(selected_city))
+        city_data = JSON.parse_string(game.city_interface(selected_city))
+        native_interface.show_production_menu(city_data)
+        native_interface.get_node("ProductionMenu/Choices/Rows").get_child(5).pressed.emit()
+        print("WEALTH_CHOICE " + game.city_interface(selected_city))
+        city_data = JSON.parse_string(game.city_interface(selected_city))
+        native_interface.show_production_menu(city_data)
+    if OS.get_cmdline_user_args().has("--screenshot"):
+        if OS.get_cmdline_user_args().has("--economy"):
+            show_economy()
+        if OS.get_cmdline_user_args().has("--production-screenshot") or OS.get_cmdline_user_args().has("--produce"):
+            show_production()
+        if OS.get_cmdline_user_args().has("--research-options"):
+            show_research()
+        if OS.get_cmdline_user_args().has("--diplomacy-options"):
+            print(game.debug_establish_contact())
+            show_diplomacy()
+        if OS.get_cmdline_user_args().has("--negotiation"):
+            native_interface.show_negotiation()
+        if OS.get_cmdline_user_args().has("--input-smoke") or OS.get_cmdline_user_args().has("--city-sprite-smoke"):
+            var click = InputEventMouseButton.new()
+            click.button_index = MOUSE_BUTTON_LEFT
+            click.position = Vector2(600, 320) if OS.get_cmdline_user_args().has("--city-sprite-smoke") else Vector2(576, 384)
+            click.double_click = true
+            click.pressed = true
+            Input.parse_input_event(click)
+        if OS.get_cmdline_user_args().has("--drag-smoke"):
+            var press = InputEventMouseButton.new()
+            press.button_index = MOUSE_BUTTON_LEFT
+            press.position = Vector2(400, 300)
+            press.pressed = true
+            Input.parse_input_event(press)
+            var motion = InputEventMouseMotion.new()
+            motion.position = Vector2(560, 380)
+            Input.parse_input_event(motion)
+            var release = InputEventMouseButton.new()
+            release.button_index = MOUSE_BUTTON_LEFT
+            release.position = Vector2(560, 380)
+            release.pressed = false
+            Input.parse_input_event(release)
+        await get_tree().create_timer(0.5).timeout
+        get_viewport().get_texture().get_image().save_png("/tmp/openciv3-native.png")
+        get_tree().quit()
     if OS.get_cmdline_user_args().has("--menu-load"):
         $CanvasLayer/MainMenu/LoadMenu.pressed.emit()
         print(status.text)

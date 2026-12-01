@@ -5,8 +5,10 @@ from pathlib import Path
 from .flic import Flic
 from .media import MediaCatalog
 from .pcx import Pcx
-from .pedia import PediaIcons, UnitArt
+from .pedia import PediaIcons, art_name
 from .unit_rules import UnitPrototype
+
+__all__ = ('DIRECTIONS', 'UnitMedia', 'art_name', 'frame_layers', 'unit_icon_index')
 
 # FLC row order, clockwise from southwest in Civ III's screen coordinates.
 DIRECTIONS = ('SW', 'S', 'SE', 'E', 'NE', 'N', 'NW', 'W')
@@ -19,19 +21,6 @@ def unit_icon_index(prototype: UnitPrototype, pedia: PediaIcons | None, *, era: 
     if pedia is not None:
         return pedia.unit_icon(prototype.civilopedia_entry, prototype.icon, era=era)
     return prototype.icon
-
-
-def art_name(pedia: PediaIcons, civilopedia: str, *, era: str = '',
-             captive_worker: bool = False, override: UnitArt | None = None) -> str:
-    art = override if override is not None else pedia.unit_art(civilopedia)
-    if captive_worker:
-        slave = next((name for key, name in art.variations.items() if key.endswith('SLAVE')), None)
-        if slave:
-            return slave
-    name = art.variations.get(era) or art.default
-    if not name:
-        raise ValueError(f'Missing unit art mapping: {civilopedia}')
-    return name
 
 
 class UnitMedia:

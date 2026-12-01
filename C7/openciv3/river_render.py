@@ -45,6 +45,7 @@ def river_draws(world: WorldMap, camera: MapCamera,
         sprite = river_sprite(world.tile_at(x + 1, y - 1), world.tile_at(x + 2, y),
                               world.tile_at(x + 1, y + 1), tile)
         if sprite is not None:
+            texture, index = sprite
             sx, sy = camera.screen_position(x, y)
-            result.append(RiverDraw(*sprite, sx, sy - 32 * camera.zoom))
+            result.append(RiverDraw(texture, index, sx, sy - 32 * camera.zoom))
     return result

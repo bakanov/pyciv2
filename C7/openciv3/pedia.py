@@ -2,13 +2,14 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TypeVar
 
 
-_Value = TypeVar("_Value")
+def _add_fallback_text(primary: dict[str, str], fallback: dict[str, str]) -> None:
+    for key, value in fallback.items():
+        primary.setdefault(key, value)
 
 
-def _add_fallback(primary: dict[str, _Value], fallback: dict[str, _Value]) -> None:
+def _add_fallback_int(primary: dict[str, int], fallback: dict[str, int]) -> None:
     for key, value in fallback.items():
         primary.setdefault(key, value)
 
@@ -39,19 +40,19 @@ class PediaIcons:
         result = cls()
         for path in paths:
             layer = cls.load(path, encoding)
-            _add_fallback(result.unit_animations, layer.unit_animations)
-            _add_fallback(result.technology_icons, layer.technology_icons)
-            _add_fallback(result.leader_portraits, layer.leader_portraits)
-            _add_fallback(result.building_rows, layer.building_rows)
-            _add_fallback(result.large_icons, layer.large_icons)
-            _add_fallback(result.small_icons, layer.small_icons)
-            _add_fallback(result.unit_icons, layer.unit_icons)
+            _add_fallback_text(result.unit_animations, layer.unit_animations)
+            _add_fallback_text(result.technology_icons, layer.technology_icons)
+            _add_fallback_text(result.leader_portraits, layer.leader_portraits)
+            _add_fallback_int(result.building_rows, layer.building_rows)
+            _add_fallback_text(result.large_icons, layer.large_icons)
+            _add_fallback_text(result.small_icons, layer.small_icons)
+            _add_fallback_int(result.unit_icons, layer.unit_icons)
         return result
 
     @classmethod
     def parse(cls, source: str) -> "PediaIcons":
         result = cls()
-        lines = source.splitlines()
+        lines = source.split("\n")
         for index, key in enumerate(lines[:-1]):
             following = lines[index + 1].strip()
             second = lines[index + 2].strip() if index + 2 < len(lines) else ""
@@ -89,3 +90,27 @@ class PediaIcons:
 
     def unit_icon(self, civilopedia: str, rules_index: int, *, era: str = "") -> int:
         return self.unit_icons.get(f"{civilopedia}_{era}", rules_index) if civilopedia and era else rules_index
+
+
+DEFAULT_RACES = ("ROMANS", "EGYPTIANS", "GREEKS", "BABYLON", "GERMANS", "RUSSIAN", "CHINESE",
+                 "AMERICAN", "JAPANESE", "FRENCH", "INDIAN", "PERSIAN", "AZTECS", "ZULU",
+                 "IROQUOIS", "ENGLISH", "MONGOLS", "SPANISH", "VIKINGS", "OTTOMANS", "ARABS",
+                 "CELTS", "CARTHAGINIANS", "KOREANS", "INCAS", "HUNGARY", "HUNGARY", "AMAZON",
+                 "ISRAEL", "ETHIOPIA", "VIETNAM", "LATIN")
+
+
+def default_race(index: int) -> str:
+    return DEFAULT_RACES[index - 1] if 0 < index <= len(DEFAULT_RACES) else ""
+
+
+def art_name(pedia: PediaIcons, civilopedia: str, *, era: str = '',
+             captive_worker: bool = False, art_override: UnitArt | None = None) -> str:
+    art = pedia.unit_art(civilopedia) if art_override is None else art_override
+    if captive_worker:
+        slave = next((name for key, name in art.variations.items() if key.endswith('SLAVE')), None)
+        if slave:
+            return slave
+    name = art.variations.get(era) or art.default
+    if not name:
+        raise ValueError(f'Missing unit art mapping: {civilopedia}')
+    return name

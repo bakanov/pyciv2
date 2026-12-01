@@ -19,7 +19,7 @@ from .unit_lifecycle import RemovalResult, disband_reward, disband_unit, regicid
 from .unit_missions import clear_unit_missions
 from .unit_movement import MoveResult, MoveStatus, PathProgress, apply_move_result, follow_path, move_unit
 from .unit_rules import UnitDomain, UnitOrder
-from .unit_turns import fortify_unit, max_hit_points, skip_unit_turn, wake_unit
+from .unit_turns import fortify_unit, max_hit_points, wake_unit
 from .unit_upgrade import UpgradeQuote, upgrade_quote
 from .units import Unit
 from .visibility import update_visibility
@@ -115,6 +115,9 @@ class HumanUnits:
         self._waiting.clear()
 
     def select_tile(self, x: int, y: int) -> Unit | None:
+        return self.select_tile_state(x, y)[1]
+
+    def select_tile_state(self, x: int, y: int) -> tuple["HumanUnits", Unit | None]:
         if not self.active:
             raise ValueError('Unit selection requires your active turn')
         game = self.controller.game
@@ -126,7 +129,7 @@ class HumanUnits:
         index = (ids.index(self.selected) + 1) % len(ids) if self.selected in ids else 0
         unit = candidates[index] if candidates else None
         self.selected = unit.id if unit else None
-        return unit
+        return self, unit
 
     def transport_roster(self) -> tuple[Unit, ...]:
         selected = self.current()
@@ -224,7 +227,24 @@ class HumanUnits:
         return available
 
     def next_unit(self) -> Unit | None:
-        available = self._selection_queue()
+        return self.next_unit_state()[1]
+
+    def next_unit_state(self, wait: bool = False) -> tuple["HumanUnits", Unit | None]:
+        if not self.active:
+            raise ValueError('Unit selection requires your active turn')
+        turn = self.controller.game.turn
+        if self._selection_turn != turn:
+            self._waiting.clear()
+            self._selection_turn = turn
+        available = self.available_units()
+        live = {unit.id for unit in available}
+        self._waiting[:] = [identifier for identifier in self._waiting if identifier in live]
+        if wait:
+            required = self._require()
+            if required not in available:
+                raise ValueError('This unit is not waiting for orders')
+            if required.id not in self._waiting:
+                self._waiting.append(required.id)
         candidates = [unit for unit in available if unit.id not in self._waiting]
         unit: Unit | None = None
         if candidates:
@@ -234,29 +254,24 @@ class HumanUnits:
         elif self._waiting:
             identifier = self._waiting.pop(0)
             unit = next(unit for unit in available if unit.id == identifier)
-        else:
-            unit = None
         self.selected = unit.id if unit is not None else None
-        return unit
+        return self, unit
 
     def after_order(self) -> Unit | None:
         """Advance only after a command; manual inspection remains stable."""
+        return self.after_order_state()[1]
+
+    def after_order_state(self) -> tuple["HumanUnits", Unit | None]:
         if not self.active:
             self.selected = None
-            return None
+            return self, None
         unit = self.current()
         if unit is not None and unit in self.available_units():
-            return unit
-        return self.next_unit()
+            return self, unit
+        return self.next_unit_state()
 
     def wait(self) -> Unit | None:
-        unit = self._require()
-        available = self._selection_queue()
-        if unit not in available:
-            raise ValueError('This unit is not waiting for orders')
-        if unit.id not in self._waiting:
-            self._waiting.append(unit.id)
-        return self.next_unit()
+        return self.next_unit_state(True)[1]
 
     def _require(self) -> Unit:
         unit = self.current()
