@@ -2,6 +2,8 @@
 from dataclasses import dataclass
 from typing import Literal
 
+from civ.interfaces import city_at
+
 from .cities import City, Resident
 from .city_lifecycle import CityDestruction, destroy_city
 from .city_economy import city_production, production_forecast
@@ -47,6 +49,12 @@ class ProductionDetails:
 class HumanCities:
     controller: TurnController
 
+    def owned_city_at(self, x: int, y: int) -> City | None:
+        game = self.controller.game
+        tile = game.world.tile_at(x, y)
+        city = city_at(game.cities, tile.x, tile.y) if tile is not None else None
+        return city if city is not None and city.owner == game.human_player and city.size > 0 else None
+
     def city(self, request: CityRequest) -> City:
         game = self.controller.game
         turn = self.controller.human_turn
@@ -60,7 +68,7 @@ class HumanCities:
     def open(self, x: int, y: int) -> CityRequest:
         game = self.controller.game
         tile = game.world.tile_at(x, y)
-        city = next((city for city in game.cities if tile is not None and (city.x, city.y) == (tile.x, tile.y)), None)
+        city = city_at(game.cities, tile.x, tile.y) if tile is not None else None
         if city is None:
             raise ValueError('No city on this tile')
         request = CityRequest(city.id, game.turn)

@@ -5,6 +5,7 @@ from .binary import Record
 from .game_state import GameState
 from strategy.random import MapRandom, seed32
 from .scenario_model import VICTORY_POINT_SCORING, PlayerSlot, ScenarioDefinition
+from .units import starting_unit_prototypes
 from .world import OwnerKind, StartingLocation, WorldMap
 from .world_generation import GeneratedWorld, WorldSettings, generate_world
 from .world_size import WorldSize
@@ -62,10 +63,7 @@ def initialize_generated_game(definition: ScenarioDefinition, settings: WorldSet
     difficulty = next(i for i, d in enumerate(definition.difficulties) if d.name == selection.difficulty)
     slots = []
     for civilization in selected:
-        prototypes = [rules.global_rules[0].start_unit_type1, rules.global_rules[0].start_unit_type2]
-        if 'Expansionist' in definition.civilizations[civilization].traits:
-            prototypes.append(rules.global_rules[0].scout)
-        prototypes = [p for p in prototypes if p >= 0]
+        prototypes = starting_unit_prototypes(definition, civilization, expansionist_scout=True)
         if not prototypes or any(p >= len(rules.units) for p in prototypes):
             raise ValueError('Missing or invalid starting-unit prototype')
         slots.append(PlayerSlot(custom_civ_data=False, human_allowed=True, name='',
@@ -113,8 +111,8 @@ def generate_new_game(definition: ScenarioDefinition, settings: WorldSettings,
     return initialize_generated_game(definition, settings, generated, selection)
 
 
-def generate_scenario_map(definition: ScenarioDefinition) -> ScenarioDefinition:
-    """Supply a starting map for a rules-only BIQ while preserving its scenario setup."""
+def generate_scenario_map(definition: ScenarioDefinition) -> tuple[ScenarioDefinition, int]:
+    """Supply a starting map and its barbarian activity for a rules-only BIQ."""
     size = definition.world_size
     if size is None:
         source = definition.scenario if 'WSIZ' in definition.scenario.sections else definition.defaults
@@ -146,5 +144,8 @@ def generate_scenario_map(definition: ScenarioDefinition) -> ScenarioDefinition:
     options = replace(definition.options, allowed_civilizations=selected,
                       alliance_ids=tuple(alliances[civ] for civ in selected) if alliances else ())
     scenario = replace(definition.scenario, sections={**definition.scenario.sections, 'SLOC': []})
-    return replace(definition, scenario=scenario, options=options, world=mark_victory_starts(world, options.victory_flags),
-                   world_size=replace(settings.size, width=world.width, height=world.height))
+    draft = replace(definition, scenario=scenario, options=options,
+                    assigned_civilizations=definition.assigned_civilizations if definition.slots else participants,
+                    world=mark_victory_starts(world, options.victory_flags),
+                    world_size=replace(settings.size, width=world.width, height=world.height))
+    return draft, settings.barbarian_activity

@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 
 from openciv3.city_founding import can_found_city, found_city
-from openciv3.new_game import PlayerSelection, generate_scenario_map, initialize_generated_game, select_civilizations
+from openciv3.game_state import GameState
+from openciv3.new_game import PlayerSelection, initialize_generated_game, select_civilizations
 from openciv3.scenario_model import ScenarioDefinition
 from openciv3.turn_controller import HumanTurn, RoundAdvanced, TurnController
 from civ3_ai.civilization_ai import AITradePause
@@ -109,7 +110,8 @@ class NewGameTests(unittest.TestCase):
 
     def test_rules_only_biq_passes_world_characteristics_to_generator(self):
         raw = bytearray(56)
-        for offset, value in ((8, 0), (24, 2), (32, 2), (40, 0), (48, 2), (52, 0)):
+        for offset, value in ((0, 52), (4, 3), (8, 2), (12, 4), (16, -1), (20, 3), (24, 0),
+                              (28, 3), (32, 2), (36, 3), (40, 0), (44, 3), (48, 2), (52, 0)):
             struct.pack_into('<i', raw, offset, value)
         rules = self.definition
         scenario = replace(rules.scenario, sections={**rules.scenario.sections,
@@ -120,9 +122,14 @@ class NewGameTests(unittest.TestCase):
         definition.select(self.selection.civilization, self.selection.difficulty)
         definition.options = replace(definition.options, allowed_civilizations=(self.human.index,))
         with patch('openciv3.new_game.generate_world', return_value=self.generated) as generate:
-            result = generate_scenario_map(definition)
+            game = GameState.from_scenario(definition)
         settings = generate.call_args.args[0]
         self.assertEqual(settings, WorldSettings(replace(definition.world_size, civilization_count=1), 42,
                          landform=Landform.ARCHIPELAGO, ocean_percent=60, climate=Climate.WET,
-                         temperature=Temperature.COOL, age=WorldAge.FIVE_BILLION))
-        self.assertEqual(len(result.world.starts), 1)
+                         temperature=Temperature.COOL, age=WorldAge.FIVE_BILLION, barbarian_activity=-1))
+        self.assertEqual(game.barbarian_activity, -1)
+        self.assertEqual(game.scenario.assigned_civilizations, (self.human.index,))
+        self.assertEqual(len(game.world.starts), 1)
+        limits = game.scenario.rules.global_rules[0]
+        self.assertEqual([unit.prototype for unit in game.units],
+                         [limits.start_unit_type1, limits.start_unit_type2, limits.scout])

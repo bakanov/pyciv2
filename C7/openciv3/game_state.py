@@ -86,9 +86,11 @@ class GameState:
 
     @classmethod
     def from_scenario(cls, definition: ScenarioDefinition) -> "GameState":
-        if definition.world is None:
+        generated = definition.world is None
+        barbarian_activity = 1  # Authored maps use the C# BIQ import default.
+        if generated:
             from .new_game import generate_scenario_map
-            definition = generate_scenario_map(definition)
+            definition, barbarian_activity = generate_scenario_map(definition)
         world_map = definition.world
         assert world_map is not None
         # Own selection metadata: reopening/changing a setup draft must not alter
@@ -96,7 +98,7 @@ class GameState:
         scenario = replace(definition, portrait_paths=dict(definition.portrait_paths))
         players = initialize_players(scenario)
         diplomacy = initialize_diplomacy(scenario.options, players)
-        units = initialize_units(scenario)
+        units = initialize_units(scenario, expansionist_scout=generated and not scenario.slots)
         cities = initialize_cities(scenario)
         world = connect_city_roads(world_map, cities, players, scenario.rules)
         scenario.world = world
@@ -112,7 +114,7 @@ class GameState:
         state = cls(scenario, world, players, units, cities, ownership, visibility,
                     built_great_wonders(cities, scenario), diplomacy, next(player.civilization for player in players if player.human),
                     next(i for i, level in enumerate(scenario.difficulties) if level.name == scenario.selected_difficulty),
-                    scenario.seed, scenario.options.start_year)
+                    scenario.seed, scenario.options.start_year, barbarian_activity=barbarian_activity)
         state.validate()
         # Import after the state type is defined: economy helpers consume it.
         from .citizen_moods import recalculate_all_moods

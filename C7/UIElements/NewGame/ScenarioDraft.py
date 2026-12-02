@@ -42,9 +42,9 @@ class ScenarioDraft(Node):
             self._portraits = {}
             icons = PediaIcons.load_layers(self._media.resolve_all("Text/PediaIcons.txt", required=False), encoding)
             self._draft.portrait_paths = {
-                civ.name: icons.leader_portraits[civ.civilopedia_entry.upper()]
+                civ.name: portrait
                 for civ in self._draft.civilizations
-                if civ.civilopedia_entry.upper() in icons.leader_portraits
+                if (portrait := icons.leader_portrait(civ.civilopedia_entry)) is not None
             }
             return ""
         except (OSError, ValueError, LookupError) as error:

@@ -158,7 +158,7 @@ func run_test() -> void:
     var change := dialog.get_node("Contents/Production") as TextureButton
     assert(change.texture_normal != null and change.get_node("Icon").texture != null)
     await click_city(dialog, change.get_global_rect().get_center())
-    var picker := dialog.get_node("Contents/ProductionPicker") as TextureRect
+    var picker := dialog.get_node("Contents/ProductionPicker") as Panel
     var choices := picker.get_node("Choices") as Tree
     if not picker.visible or choices.get_root() == null:
         push_error("HUMAN_CITY_SMOKE: Production button did not open the picker. Button %s, hovered %s, window %s, status %s" % [
@@ -173,7 +173,7 @@ func run_test() -> void:
             assert(wealth == null, "Wealth appeared twice")
             wealth = entry
         entry = entry.get_next()
-    if not picker.visible or picker.texture == null or wealth == null or first == wealth:
+    if not picker.visible or wealth == null or first == wealth:
         push_error("HUMAN_CITY_SMOKE: Production choices missing")
         quit(1)
         return

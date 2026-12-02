@@ -9,7 +9,7 @@ func check(value: bool, message: String) -> bool:
         quit(1)
     return value
 
-func click_at(position: Vector2, button: MouseButton) -> void:
+func click_at(position: Vector2, button: MouseButton, double_click := false) -> void:
     var motion := InputEventMouseMotion.new()
     motion.position = position
     motion.global_position = position
@@ -20,6 +20,7 @@ func click_at(position: Vector2, button: MouseButton) -> void:
         event.global_position = position
         event.button_index = button
         event.pressed = pressed
+        event.double_click = double_click and pressed
         Input.parse_input_event(event)
         await process_frame
 
@@ -115,10 +116,13 @@ func run_test() -> void:
     map.call("center_tile", int(destination.x), int(destination.y))
     await process_frame
     point = map.call("tile_screen_position", int(destination.x), int(destination.y))
-    await click_at(point, MOUSE_BUTTON_LEFT)
+    await click_at(point, MOUSE_BUTTON_LEFT, true)
+    if not check(not game.get_node("City").visible, "Double-clicking a unit outside a city opened the city screen"):
+        return
     if not check(game.call("selected_unit") == idle_id, "A unit that already moved took selection"):
         return
-    if not check(game.get_node("HUD/Units/UnitStatus").text.ends_with("This unit has already moved."), "Missing exhausted unit notice"):
+    var notice := game.get_node_or_null("HUD/MapNotice") as Label
+    if not check(notice != null and notice.text == "This unit has already moved.", "Missing exhausted unit notice on the map"):
         return
     await click_at(game.get_node("HUD/Units/Next").get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
     var next_id: int = game.call("selected_unit")

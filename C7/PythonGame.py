@@ -25,7 +25,6 @@ from openciv3.city_economy import (
     city_maintenance,
     city_production,
 )
-from openciv3.city_labels import city_label
 from openciv3.city_growth import forecast_growth
 from openciv3.combat import CombatResult, Promotion
 from openciv3.combat_strength import CombatRole, combat_strength
@@ -57,6 +56,7 @@ from openciv3.human_units import (
     FoundingRequest,
     HumanUnits,
     StopWorkRequest,
+    UnitAlreadyMoved,
     WarBombardRequest,
     WarMoveRequest,
     WorkerRequest,
@@ -142,13 +142,18 @@ from py4godot.classes.Window import Window
 from py4godot.enums.enums import Key
 
 
-REPORTS = {
+ADVISOR_REPORTS = {
     'show_domestic_advisor': ('DomesticAdvisor', 'Advisors/domestic_advisor'),
     'show_trade_advisor': ('TradeAdvisor', 'Advisors/trade_advisor'),
     'show_military_advisor': ('MilitaryAdvisor', 'Advisors/military_advisor'),
     'show_foreign_advisor': ('ForeignAdvisor', 'Advisors/foreign_advisor'),
     'show_cultural_advisor': ('CulturalAdvisor', 'Advisors/cultural_advisor'),
     'show_science_advisor': ('ScienceAdvisor', 'Advisors/science_advisor'),
+}
+ADVISOR_ACTIONS = tuple(ADVISOR_REPORTS)
+
+REPORTS = {
+    **ADVISOR_REPORTS,
     'show_wonders_view': ('WondersView', 'GameViews/wonders_view'),
     'show_victory_status_view': ('VictoryReport', ''),
     'show_palace_view': ('PalaceView', ''),
@@ -201,7 +206,6 @@ class PythonGame(Node):
     _research_request: ResearchRequest | None = None
     _research_picture_open: bool = False
     _research_picture_claim: tuple[ResearchRequest, int] | None = None
-    _latest_advisor: str = 'show_domestic_advisor'
     _shown_report: tuple[str, Control] | None = None
     _turn_report: str = ''
     _turn_report_unread: bool = False
@@ -301,8 +305,11 @@ class PythonGame(Node):
         self._map_context_actions = {}
         self._failed = False
         self._human = None
-        self._latest_advisor = 'show_domestic_advisor'
         self._shown_report = None
+        advisor_menu = cast(PopupMenu, self.get_node('AdvisorMenu'))
+        for index, action in enumerate(ADVISOR_ACTIONS):
+            label = action.removeprefix('show_').replace('_', ' ').title()
+            advisor_menu.add_item(label, index, Key.KEY_F1 + index)
         self.add_worker_buttons()
         self.schedule_advance()
         self.get_node('/root/GlobalAudioManager').call('stop_music')
@@ -726,7 +733,7 @@ class PythonGame(Node):
     def open_static_report(self, action: str) -> None:
         if self._human is None or self._failed or action not in REPORTS:
             return
-        advisor = action.endswith('_advisor')
+        advisor = action in ADVISOR_REPORTS
         if not advisor:
             self.close_research_picture()
         self.hide_report()
@@ -738,7 +745,6 @@ class PythonGame(Node):
         report = cast(Control, self.get_node('HUD').call('get_or_create_panel', name, scene_path))
         self._shown_report = action, report
         if advisor:
-            self._latest_advisor = action
             report.call('ShowAdvisor')
         elif action == 'show_victory_status_view':
             report.call('show_for', self._human.owner)
@@ -747,8 +753,25 @@ class PythonGame(Node):
         else:
             report.call('show_report')
 
-    def open_latest_advisor(self) -> None:
-        self.open_static_report(self._latest_advisor)
+    def open_advisor_menu(self) -> None:
+        if self._human is None or self._failed:
+            return
+        game_menu = cast(AcceptDialog, self.get_node('GameMenu'))
+        if game_menu.visible:
+            button = cast(Control, game_menu.get_node('Contents/Advisors'))
+            origin = game_menu.position
+            game_menu.hide()
+        else:
+            button = cast(Control, self.get_node('HUD/Bar/Advisors'))
+            origin = Vector2i.new3(0, 0)
+        rect = button.get_global_rect()
+        menu = cast(PopupMenu, self.get_node('AdvisorMenu'))
+        menu.popup_on_parent(Rect2i.new4(origin.x + round(rect.position.x),
+                                         origin.y + round(rect.position.y + rect.size.y), 0, 0))
+
+    def select_advisor(self, item: int) -> None:
+        if 0 <= item < len(ADVISOR_ACTIONS):
+            self.open_static_report(ADVISOR_ACTIONS[item])
 
     def open_palace(self) -> None:
         self.open_static_report('show_palace_view')
@@ -1302,7 +1325,7 @@ class PythonGame(Node):
                 self.inspect_map_tile(x, y, event)
             elif not self._units.active:
                 return
-            elif event.double_click:
+            elif event.double_click and self._cities.owned_city_at(x, y) is not None:
                 self.cancel_map_drag()
                 self.open_city(x, y)
             else:
@@ -1416,6 +1439,9 @@ class PythonGame(Node):
             if unit.worker_job is not None:
                 self.open_stop_work()
             self.refresh_units()
+        except UnitAlreadyMoved as error:
+            self.show_map_notice(str(error), x, y)
+            self.refresh_units(str(error))
         except ValueError as error:
             self.refresh_units(str(error))
 
@@ -1984,6 +2010,9 @@ class PythonGame(Node):
                     self.show_hurry_prompt(request)
                 else:
                     self.show_abandon_prompt(request)
+        except UnitAlreadyMoved as error:
+            self.show_map_notice(str(error), x, y)
+            self.refresh_units(str(error))
         except ValueError as error:
             self.refresh_units(str(error))
 
@@ -1994,8 +2023,7 @@ class PythonGame(Node):
         tile = game.world.tile_at(x, y)
         if tile is None or (tile.x, tile.y) not in game.visibility[game.human_player].visible:
             return False
-        city = next((city for city in game.cities if city.size > 0 and city.owner == game.human_player
-                     and (city.x, city.y) == (tile.x, tile.y)), None)
+        city = self._cities.owned_city_at(tile.x, tile.y)
         if city is None:
             return False
         request = self._cities.open(tile.x, tile.y)
@@ -2073,7 +2101,7 @@ class PythonGame(Node):
         kinds = game.scenario.rules.citizens
         for index, resident in enumerate(self._residents):
             job = f'Tile {resident.tile_worked}' if resident.tile_worked is not None else kinds[resident.citizen_type].singular_name
-            residents.add_item(f'Citizen {index + 1}: {job} ({resident.mood.name.lower()})', index)
+            residents.add_item(f'{index + 1}. {job} ({resident.mood.name.lower()})', index)
         self.select_resident(0)
         self.refresh_city_portraits(city)
         self.refresh_city_resources(city, network)
@@ -2349,33 +2377,46 @@ class PythonGame(Node):
         culture_rate = building_culture_rate(buildings, rules, game.year)
         culture = city.culture.get(city.owner, 0)
         threshold = 10 ** expansion_level(city)
-        cast(Label, self.get_node('City/Contents/CultureRate')).text = f'Culture ({culture_rate:+d}/turn)'
-        cast(Label, self.get_node('City/Contents/CultureProgress')).text = f'{culture} / {threshold}'
+        contents = self.get_node('City/Contents')
+        government = rules.governments[game.players[city.owner].government].name
+        people = 'citizen' if city.size == 1 else 'citizens'
+        details = f'{city.size} {people} · {government}'
+        if city.disorder:
+            details += ' · Civil disorder'
+        cast(Label, contents.get_node('CityDetails')).text = details
+        cast(Label, contents.get_node('CultureRate')).text = f'Culture · {culture_rate:+d} per turn'
+        cast(Label, contents.get_node('CultureProgress')).text = f'{culture:,} / {threshold:,}'
         forecast = forecast_growth(game, city, food, hydro)
-        label = city_label(city, rules, forecast.turns, production.turns,
-                           population_needed=production.population_needed)
-        growth = ''
+        growth = 'Stable'
         if food.surplus < 0:
-            growth = ' · starving'
+            growth = 'Starving'
         elif forecast.blocked_by_size:
-            growth = f' · growth blocked at size {city.size}'
+            growth = 'Growth blocked'
         elif forecast.turns is not None:
             unit = 'turn' if forecast.turns == 1 else 'turns'
-            growth = f' · growth in {forecast.turns} {unit}'
+            growth = f'Growth in {forecast.turns} {unit}'
             if forecast.population_gain > 1:
-                growth += f' (+{forecast.population_gain} residents)'
-        disorder = ' · Civil disorder' if city.disorder else ''
+                growth += f' (+{forecast.population_gain})'
+        cast(Label, contents.get_node('FoodDetail')).text = f'{food.surplus:+d} per turn · {growth}'
+        cast(Label, contents.get_node('ShieldDetail')).text = f'{production.useful} per turn · {production.lost} lost'
+        for field, amount in (('Tax', commerce.taxes), ('Science', commerce.beakers),
+                              ('Luxury', commerce.happiness), ('Lost', commerce.corrupted)):
+            cast(Label, contents.get_node(field)).text = f'{field} {amount}'
         tourism = f' · Tourism +{commerce.tourism}' if commerce.tourism else ''
-        summary = cast(Label, self.get_node('City/Contents/Summary'))
-        summary.text = (
-            f'Population {city.size}{disorder}\n'
-            f'Food {food.produced} produced · {food.consumed} eaten ({food.surplus:+d}/turn){growth}\n'
-            f'{label.production} · {production.useful} shields/turn · {production.lost} lost\n'
-            f'Tax {commerce.taxes} · Science {commerce.beakers} · Luxury {commerce.happiness} · Corruption {commerce.corrupted}{tourism}\n'
-            f'Maintenance {city_maintenance(game, city)} gold'
-        )
-        self.get_node('City/Contents/FoodYield').call('show_yield', food.consumed, max(0, food.surplus))
-        self.get_node('City/Contents/ShieldYield').call('show_yield', production.lost, production.useful)
+        maintenance = city_maintenance(game, city)
+        cast(Label, contents.get_node('CommerceDetail')).text = f'Maintenance {maintenance} gold{tourism}'
+        if production.population_needed is not None:
+            eta = f'Needs {production.population_needed} population'
+        elif production.turns is not None:
+            unit = 'turn' if production.turns == 1 else 'turns'
+            eta = f'Complete in {production.turns} {unit}'
+        elif production.cost is not None:
+            eta = 'Production stalled'
+        else:
+            eta = 'Ongoing' if city.producing_inflow is not None else ''
+        cast(Label, contents.get_node('ProductionEta')).text = eta
+        contents.get_node('FoodYield').call('show_yield', food.consumed, food.surplus)
+        contents.get_node('ShieldYield').call('show_yield', production.lost, production.useful)
         granary = any(rules.buildings[item.building].effects & BuildingEffect.DOUBLES_CITY_GROWTH_RATE
                       for item in buildings)
         retained = food.food_box // 2 if granary and city.food_stored >= food.food_box // 2 else 0
@@ -2427,8 +2468,13 @@ class PythonGame(Node):
             choices.clear()
             for item, choice in enumerate(self._assignments):
                 kind = self._controller.game.scenario.rules.citizens[choice.citizen_type]
-                name = f'Work tile {choice.tile}' if choice.tile is not None else f'{kind.singular_name} — science {kind.research}, tax {kind.taxes}, luxury {kind.luxuries}'
+                name = f'Work tile {choice.tile}' if choice.tile is not None else kind.singular_name
                 choices.add_item(name, item)
+                if choice.tile is None:
+                    effects = (('Science', kind.research), ('Tax', kind.taxes), ('Luxury', kind.luxuries),
+                               ('Corruption', kind.corruption), ('Construction', kind.construction))
+                    description = ' · '.join(f'{label} {amount:+d}' for label, amount in effects if amount)
+                    choices.get_popup().set_item_tooltip(item, description)
                 resident = self._residents[index]
                 if (resident.citizen_type, resident.tile_worked) == (choice.citizen_type, choice.tile):
                     choices.select(item)

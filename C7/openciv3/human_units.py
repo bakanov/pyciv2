@@ -34,6 +34,10 @@ def _ignore_move(movement: MoveResult) -> None:
     return
 
 
+class UnitAlreadyMoved(ValueError):
+    """A spent unit was clicked and cannot become the active unit."""
+
+
 @dataclass(frozen=True)
 class WarMoveRequest:
     unit: int
@@ -173,7 +177,7 @@ class HumanUnits:
     def _activate_map_unit(self, unit: Unit) -> None:
         if not self._can_activate_map_unit(unit):
             self._clear_missions(unit)
-            raise ValueError('This unit has already moved.')
+            raise UnitAlreadyMoved('This unit has already moved.')
         if unit.worker_job is None:
             self._cancel(unit)
         self.selected = unit.id

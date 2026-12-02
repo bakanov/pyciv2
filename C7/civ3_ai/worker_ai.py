@@ -98,6 +98,8 @@ def plan_worker(game: GameState, unit: Unit) -> WorkerPlan | None:
     if origin is None:
         raise ValueError('Worker is outside the map')
     cities = [city for city in game.cities if city.owner == unit.owner]
+    if not cities:
+        return None
     city_ids = {city.id for city in cities}
     high = {resident.tile_worked for city in cities for resident in city.residents if resident.tile_worked is not None}
     low: set[tuple[int, int]] = set()

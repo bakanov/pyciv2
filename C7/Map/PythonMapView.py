@@ -868,9 +868,12 @@ class PythonMapView(Node2D):
         penalty_color = Color.new4(0.9, 0.12, 0.12, 1)
         for tile, x, y in self._camera.visible_tiles(world):
             point = tile.x, tile.y
-            if point not in self._assignment_tiles or point not in known:
+            if point not in known:
                 continue
             cx, cy = self._camera.screen_position(x, y)
+            if point not in self._assignment_tiles:
+                self._map_text.call('draw_city_tile_shade', Vector2.new3(cx, cy), scale)
+                continue
             blocked = point in self._assignment_occupied
             for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
                 neighbor = world.tile_at(tile.x + dx, tile.y + dy)

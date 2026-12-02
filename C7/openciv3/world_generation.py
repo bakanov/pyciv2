@@ -35,7 +35,9 @@ class WorldSettings:
 
     @classmethod
     def from_biq(cls, size: WorldSize, seed: int, record: Record) -> 'WorldSettings':
-        landform, coverage, climate, temperature, age = (record.integer(offset) for offset in (8, 24, 32, 40, 48))
+        # WCHR stores the selected value followed by the resolved value.
+        climate, activity, landform, coverage, temperature, age = (
+            record.integer(offset) for offset in (8, 16, 24, 32, 40, 48))
         return cls(
             size, seed,
             landform=(Landform.ARCHIPELAGO, Landform.CONTINENTS, Landform.PANGAEA)[landform]
@@ -45,6 +47,7 @@ class WorldSettings:
             temperature=(Temperature.COOL, Temperature.TEMPERATE, Temperature.WARM)[temperature]
             if 0 <= temperature <= 2 else Temperature.TEMPERATE,
             age=WorldAge(age + 3) if 0 <= age <= 2 else WorldAge.FOUR_BILLION,
+            barbarian_activity=activity if -1 <= activity <= 3 else 1,
         )
 
     def validate(self) -> None:

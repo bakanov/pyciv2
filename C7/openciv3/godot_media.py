@@ -285,7 +285,7 @@ def load_leader_portrait(civilization: int) -> Texture2D | None:
     assert game is not None
     civ = game.scenario.civilizations[civilization]
     path = (game.scenario.portrait_paths.get(civ.name)
-            or unit_media().pedia.leader_portraits.get(civ.civilopedia_entry.upper()))
+            or unit_media().pedia.leader_portrait(civ.civilopedia_entry))
     if path is None:
         return None
     era = game.players[civilization].era

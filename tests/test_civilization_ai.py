@@ -185,6 +185,41 @@ class CivilizationAITests(unittest.TestCase):
         self.assertGreater(unit.worker_progress,0)
         self.assertIn(unit.id,ai.plans)
 
+    def test_idle_workers_take_new_jobs_in_later_turns(self):
+        for saved_fortification in (False, True):
+            with self.subTest(saved_fortification=saved_fortification):
+                game, unit = test_worker_ai.WorkerAITests().fixture()
+                player = game.players[unit.owner]
+                player.human = False
+                rules = game.scenario.rules
+                kind = replace(rules.units[unit.prototype], strategies=UnitStrategy.TERRAFORM,
+                               orders=UnitOrder.BUILD_ROAD)
+                game.scenario.rules = replace(rules, units=(kind,))
+                city = game.cities[0]
+                point = unit.x, unit.y
+                for resident in city.residents:
+                    resident.tile_worked = None
+                game.ownership.clear()
+                unit.fortified = saved_fortification
+                ai = CivilizationAI()
+                rng = Random(0)
+
+                ai.play_movement(game, unit.owner, rng=rng)
+
+                self.assertEqual(unit.fortified, saved_fortification)
+                self.assertIsNone(unit.worker_job)
+                self.assertNotIn(unit.id, ai.plans)
+                city.residents[0].tile_worked = point
+                game.ownership[point] = city.id
+                player.has_played_current_turn = False
+                begin_unit_turn(game, unit)
+
+                ai.play_movement(game, unit.owner, rng=rng)
+
+                self.assertFalse(unit.fortified)
+                self.assertEqual(unit.worker_job, 0)
+                self.assertGreater(unit.worker_progress, 0)
+
     def test_worker_finishes_active_job_before_resuming_ai_plan(self):
         for road_exists in (False, True):
             with self.subTest(road_exists=road_exists):

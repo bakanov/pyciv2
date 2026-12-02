@@ -47,7 +47,7 @@ class PlayerDraft(Node):
             self._portraits = {}
             icons = PediaIcons.load_layers(self._media.resolve_all('Text/PediaIcons.txt', required=False), encoding)
             for civ in self._draft.civilizations:
-                portrait = icons.leader_portraits.get(civ.civilopedia_entry.upper())
+                portrait = icons.leader_portrait(civ.civilopedia_entry)
                 if portrait:
                     self._draft.portrait_paths.setdefault(civ.name, portrait)
             return ""

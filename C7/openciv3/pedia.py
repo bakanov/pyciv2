@@ -6,6 +6,19 @@ from pathlib import Path
 from .text_encoding import read_civ3_text
 
 
+# Conquests ships these original portraits even when a localized base
+# PediaIcons catalog omits the corresponding race records.
+_CONQUESTS_LEADER_PORTRAITS = {
+    'RACE_SUMERIA': 'Art/Advisors/x2_Gilgamesh advisor.pcx',
+    'RACE_HATTI': 'Art/Advisors/x2_Mursilis advisor.pcx',
+    'RACE_DUTCH': 'Art/Advisors/x2_William advisor.pcx',
+    'RACE_PORTUGAL': 'Art/Advisors/x2_Henry advisor.pcx',
+    'RACE_BYZANTINES': 'Art/Advisors/x2_Theodora advisor.pcx',
+    'RACE_INCANS': 'Art/Advisors/x2_Pachacuti advisor.pcx',
+    'RACE_MAYANS': 'Art/Advisors/x2_Smoke-Jaguar_advisor.pcx',
+}
+
+
 def _add_fallback_text(primary: dict[str, str], fallback: dict[str, str]) -> None:
     for key, value in fallback.items():
         primary.setdefault(key, value)
@@ -89,6 +102,10 @@ class PediaIcons:
 
     def building_row(self, civilopedia: str, rules_index: int) -> int:
         return self.building_rows.get(civilopedia, rules_index)
+
+    def leader_portrait(self, civilopedia: str) -> str | None:
+        key = civilopedia.upper()
+        return self.leader_portraits.get(key) or _CONQUESTS_LEADER_PORTRAITS.get(key)
 
     def unit_icon(self, civilopedia: str, rules_index: int, *, era: str = "") -> int:
         return self.unit_icons.get(f"{civilopedia}_{era}", rules_index) if civilopedia and era else rules_index

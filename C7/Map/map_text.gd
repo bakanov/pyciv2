@@ -18,3 +18,11 @@ func draw_centered_text(text: String, position: Vector2, size: int, color: Color
     if center_vertically:
         position.y += (font.get_ascent(size) - font.get_descent(size)) / 2
     font.draw_string(map.get_canvas_item(), position, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+
+func draw_city_tile_shade(center: Vector2, scale: float) -> void:
+    var half_tile := Vector2(64, 32) * scale
+    map.draw_colored_polygon(PackedVector2Array([
+        center - Vector2(half_tile.x, 0), center - Vector2(0, half_tile.y),
+        center + Vector2(half_tile.x, 0), center + Vector2(0, half_tile.y),
+    ]), Color(0.055, 0.045, 0.025, 0.3))

@@ -50,7 +50,16 @@ class Unit:
         return self.action == 'automate'
 
 
-def initialize_units(definition: ScenarioDefinition) -> list[Unit]:
+def starting_unit_prototypes(definition: ScenarioDefinition, civilization: int,
+                             *, expansionist_scout: bool = False) -> tuple[int, ...]:
+    rules = definition.rules.global_rules[0]
+    prototypes = [rules.start_unit_type1, rules.start_unit_type2]
+    if expansionist_scout and 'Expansionist' in definition.civilizations[civilization].traits:
+        prototypes.append(rules.scout)
+    return tuple(prototype for prototype in prototypes if prototype >= 0)
+
+
+def initialize_units(definition: ScenarioDefinition, *, expansionist_scout: bool = False) -> list[Unit]:
     world = definition.world
     if world is None:
         raise ValueError("Generate a map before initializing units")
@@ -112,9 +121,8 @@ def initialize_units(definition: ScenarioDefinition) -> list[Unit]:
                 for _ in range(count):
                     units.append(create(civilization, prototype, default_experience, start.x, start.y))
         else:
-            for prototype in (global_rules.start_unit_type1, global_rules.start_unit_type2):
-                if prototype >= 0:
-                    units.append(create(civilization, prototype, default_experience, start.x, start.y))
+            for prototype in starting_unit_prototypes(definition, civilization, expansionist_scout=expansionist_scout):
+                units.append(create(civilization, prototype, default_experience, start.x, start.y))
     if definition.options.victory_flags & REGICIDE_MODES:
         for civilization in dict.fromkeys(definition.assigned_civilizations):
             if civilization <= 0 or any(unit.owner == civilization and rules.units[unit.prototype].abilities & UnitAbility.KING

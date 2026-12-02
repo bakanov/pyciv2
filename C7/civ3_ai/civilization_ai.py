@@ -237,7 +237,7 @@ class CivilizationAI:
         unit.defender_destination = None
         game.visibility[unit.owner].exploration_targets.pop(unit.id, None)
 
-    def choose_plan(self, game: GameState, unit: Unit) -> UnitPlan:
+    def choose_plan(self, game: GameState, unit: Unit) -> UnitPlan | None:
         kind = game.scenario.rules.units[unit.prototype]
         if game.scenario.options.victory_flags & REGICIDE_MODES and kind.abilities & UnitAbility.KING:
             defense = plan_city_defense(game, unit, 2**31 - 1)
@@ -247,8 +247,7 @@ class CivilizationAI:
                 unit.settler_mission = plan_settler(game, unit)
             return MissionTask.SETTLER
         if is_worker_prototype(kind):
-            worker = plan_worker(game, unit)
-            return worker if worker is not None else defend_in_place(unit)
+            return plan_worker(game, unit)
         if unit.escorting is not None:
             return MissionTask.ESCORT
         if kind.domain == UnitDomain.SEA and (naval_attack := plan_combat(game, unit)) is not None:
@@ -386,7 +385,8 @@ class CivilizationAI:
         for unit in sorted(units, key=order):
             if not any(other.id == unit.id for other in game.units):
                 continue
-            domain = game.scenario.rules.units[unit.prototype].domain
+            kind = game.scenario.rules.units[unit.prototype]
+            domain = kind.domain
             if domain == UnitDomain.AIR:
                 self._clear(game, unit)
                 if unit.movement_remaining > EPSILON:
@@ -402,10 +402,21 @@ class CivilizationAI:
                     self._clear(game, unit)
                     self.plans[unit.id] = naval_attack
             if unit.fortified:
-                continue
+                # Older Python saves can contain workers fortified by the idle AI.
+                # Resume work for AI players as soon as a valid job appears.
+                if player.human or not is_worker_prototype(kind) or unit.movement_remaining <= EPSILON:
+                    continue
+                worker = plan_worker(game, unit)
+                if worker is None:
+                    continue
+                unit.fortified = False
+                self._clear(game, unit)
+                self.plans[unit.id] = worker
             moves: list[MoveResult] = []
             for _ in range(2):
                 plan = self.plans.get(unit.id) or self.choose_plan(game, unit)
+                if plan is None:
+                    break
                 self.plans[unit.id] = plan
                 while unit.movement_remaining > EPSILON and not unit.fortified and unit.transported_by is None:
                     before = (unit.x, unit.y, unit.movement_remaining, unit.worker_job, unit.fortified)

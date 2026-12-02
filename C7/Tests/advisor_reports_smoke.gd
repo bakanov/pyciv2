@@ -87,6 +87,14 @@ func run_test() -> void:
     var advisors := current_scene.get_node("HUD/Bar/Advisors") as TextureButton
     assert(advisors.texture_normal != null and advisors.texture_hover != null)
     click(root, advisors)
+    var menu := current_scene.get_node("AdvisorMenu") as PopupMenu
+    assert(menu.visible and menu.item_count == 6)
+    var names := ["Domestic", "Trade", "Military", "Foreign", "Cultural", "Science"]
+    for index in names.size():
+        assert(menu.get_item_text(index) == names[index] + " Advisor")
+        assert(menu.get_item_accelerator(index) == KEY_F1 + index)
+    menu.set_focused_item(0)
+    press_key(KEY_ENTER)
     var domestic := current_scene.get_node("HUD/DomesticAdvisor") as Control
     assert(domestic.visible)
     await check_domestic_columns(domestic)
@@ -101,7 +109,13 @@ func run_test() -> void:
     press_key(KEY_ESCAPE)
     assert(not foreign.visible and not current_scene.get_node("QuitGame").visible)
     await process_frame
-    click(root, advisors)
+    click(root, current_scene.get_node("HUD/Bar/Menu"))
+    var game_menu := current_scene.get_node("GameMenu") as Window
+    await process_frame
+    click(game_menu, game_menu.get_node("Contents/Advisors"))
+    assert(not game_menu.visible and menu.visible)
+    menu.set_focused_item(3)
+    press_key(KEY_ENTER)
     assert(foreign.visible and not domestic.visible)
     press_key(KEY_ESCAPE)
     await process_frame
