@@ -27,7 +27,7 @@ def anarchy_duration(game: GameState, owner: int, *, rng: Random) -> int:
     random_part = 2 + rng.randrange(3) + rng.randrange(3)
     result = random_part + int(min(3, 3 * cities / optimum))
     limit = game.scenario.difficulties[game.difficulty].max_ai_anarchy_turns
-    return min(result, limit) if not player.human and limit > 0 else result
+    return min(result, limit) if not game.is_human_controlled(player) and limit > 0 else result
 
 
 def start_revolution_state(game: GameState, owner: int, *, rng: Random) -> tuple[GameState, int]:

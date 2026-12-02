@@ -10,21 +10,23 @@ import tempfile
 from typing import cast
 
 from civ3_ai.civilization_ai import CivilizationAI, UnitPlan
-from .building_rules import Building
+from .building_rules import Building, BuildingEffect, decode_biq_building_effects, decode_biq_extra_naval_movement
+from .cities import built_great_wonders, restore_biq_wealth
 from .game_state import GameState
 from .global_rules import GlobalRules
 from .rules import ExperienceLevel, ImprovementYields, Technology, Terrain, WorkerJob, Yield
 from .binary import Record
 from .scenario_model import (
-    CITY_ELIMINATION, REGICIDE_MODES, VICTORY_POINT_SCORING, WONDER_VICTORY, ScenarioOptions, biq_game_flags,
+    CAPTURE_THE_UNIT, CITY_ELIMINATION, REGICIDE_MODES, REVERSE_CAPTURE_THE_FLAG, VICTORY_POINT_SCORING,
+    WONDER_VICTORY, ScenarioOptions, biq_game_flags,
 )
 from .save_codec import decode, encode
 from civ3_ai.strategic_ai import StrategyUpdate
 from .turn_controller import HumanTurn, TurnController
-from .unit_rules import UnitAbility, UnitPrototype
+from .unit_rules import UnitAbility, UnitPrototype, decode_biq_orders
 
 FORMAT = 'OpenCiv3 Python'
-VERSION = 37
+VERSION = 42
 MAX_SAVE_BYTES = 64 * 1024 * 1024
 type RandomState = tuple[int, tuple[int, ...], float | None]
 
@@ -90,7 +92,7 @@ def loads(raw: bytes) -> TurnController:
             _upgrade_v1(envelope['snapshot'])
         if envelope['version'] in (1, 2):
             _upgrade_v2(envelope['snapshot'])
-        if envelope['version'] < 34:
+        if envelope['version'] < 41:
             _upgrade_rules(envelope['snapshot'], envelope['version'])
         if envelope['version'] < 5:
             _upgrade_calendar(envelope['snapshot'])
@@ -108,13 +110,17 @@ def loads(raw: bytes) -> TurnController:
                 if not isinstance(pair, list) or len(pair) != 2:
                     raise ValueError('Invalid saved visibility entry')
                 _saved_members(pair[1], 'TileKnowledge').setdefault('known_terrain', [])
-        if envelope['version'] < 30:
+        if envelope['version'] < 40:
             saved_game = _saved_members(_saved_members(envelope['snapshot'], 'Snapshot')['game'], 'GameState')
             units = saved_game['units']
             if not isinstance(units, list):
                 raise ValueError('Invalid saved units')
             for unit in units:
-                _saved_members(unit, 'Unit').setdefault('facing_override', None)
+                fields = _saved_members(unit, 'Unit')
+                if envelope['version'] < 30:
+                    fields.setdefault('facing_override', None)
+                if (mission := fields.get('settler_mission')) is not None:
+                    _saved_members(mission, 'SettlerMission').setdefault('remaining_steps', [])
         if envelope['version'] < 37:
             saved_game = _saved_members(_saved_members(envelope['snapshot'], 'Snapshot')['game'], 'GameState')
             players = saved_game['players']
@@ -127,9 +133,15 @@ def loads(raw: bytes) -> TurnController:
                 if envelope['version'] < 36:
                     fields.setdefault('victory_points', 0)
                 fields.setdefault('golden_age_turns', None)
+        if envelope['version'] < 39:
+            _upgrade_river_crossings(envelope['snapshot'])
+        if envelope['version'] < 42:
+            _upgrade_building_unit_progress(envelope['snapshot'])
         snapshot = decode(envelope['snapshot'], Snapshot)
         assert isinstance(snapshot, Snapshot)
         game = snapshot.game
+        if envelope['version'] < 41:
+            _restore_biq_rule_fields(game, restore_masks=envelope['version'] < 38)
         if envelope['version'] < 19:
             for knowledge in game.visibility.values():
                 for point in knowledge.known:
@@ -146,6 +158,9 @@ def loads(raw: bytes) -> TurnController:
         if game.scenario.world != game.world:
             raise ValueError('Save contains inconsistent world maps')
         biq_tiles = game.scenario.scenario.sections.get('TILE', ())
+        if (envelope['version'] < 39 and game.scenario.source.suffix.casefold() == '.biq'
+                and len(biq_tiles) == len(game.world.tiles)):
+            game.world = replace(game.world, biq_river_crossings=True)
         if envelope['version'] < 36 and len(biq_tiles) == len(game.world.tiles):
             _restore_biq_victory_flags(game, envelope['version'])
         if (envelope['version'] < 25 and game.scenario.source.suffix.casefold() == '.biq'
@@ -160,6 +175,7 @@ def loads(raw: bytes) -> TurnController:
                 else tile for tile, row in zip(game.world.tiles, biq_tiles, strict=True)))
         game.scenario.world = game.world
         game.validate()
+        restore_biq_wealth(game.cities, game.scenario.rules)
         rng = Random()
         rng.setstate(snapshot.random_state)
         controller = TurnController(game, rng, CivilizationAI(snapshot.plans, snapshot.strategy_updates))
@@ -167,6 +183,43 @@ def loads(raw: bytes) -> TurnController:
         return controller
     except (TypeError, KeyError, IndexError, AttributeError, RecursionError, UnicodeError, OverflowError) as error:
         raise ValueError('Malformed Python save') from error
+
+
+def _restore_biq_rule_fields(game: GameState, *, restore_masks: bool) -> None:
+    """Recover fields from embedded BIQ records without renumbering the saved rules."""
+    scenario = game.scenario
+    if not any(section in source.sections for source in (scenario.scenario, scenario.defaults)
+               for section in ('PRTO', 'BLDG')):
+        return
+    rules = scenario.rules
+    units = list(rules.units)
+    buildings = list(rules.buildings)
+    if restore_masks:
+        unit_source = scenario.scenario if 'PRTO' in scenario.scenario.sections else scenario.defaults
+        for index, (raw, unit) in enumerate(zip(unit_source.sections.get('PRTO', ()), rules.units)):
+            record = Record(raw, 'PRTO', unit_source.encoding)
+            if (record.text(40, 32) == unit.civilopedia_entry
+                    and int(unit.orders) == int.from_bytes(record.bytes(168, 20), 'little')):
+                units[index] = replace(unit, orders=decode_biq_orders(record))
+
+    building_source = scenario.scenario if 'BLDG' in scenario.scenario.sections else scenario.defaults
+    old_towns_only = 1 << 128
+    for index, (raw, building) in enumerate(zip(building_source.sections.get('BLDG', ()), rules.buildings)):
+        record = Record(raw, 'BLDG', building_source.encoding)
+        if record.text(100, 32) != building.civilopedia_entry:
+            continue
+        saved = int(building.effects)
+        effects = building.effects
+        if restore_masks and saved & ~old_towns_only == int.from_bytes(record.bytes(236, 16), 'little'):
+            effects = decode_biq_building_effects(record)
+            if saved & old_towns_only:
+                effects = BuildingEffect(int(effects) | int(BuildingEffect.TOWNS_ONLY))
+        extra_movement = building.extra_naval_movement or decode_biq_extra_naval_movement(record)
+        if effects != building.effects or extra_movement != building.extra_naval_movement:
+            buildings[index] = replace(building, effects=effects, extra_naval_movement=extra_movement)
+    scenario.rules = replace(rules, units=tuple(units), buildings=tuple(buildings))
+    if restore_masks:
+        game.great_wonders_built.update(built_great_wonders(game.cities, scenario))
 
 
 def _restore_biq_victory_flags(game: GameState, version: int) -> None:
@@ -179,7 +232,7 @@ def _restore_biq_victory_flags(game: GameState, version: int) -> None:
 
     # Old authored-map snapshots only saved the first byte of BIQ game flags.
     raw = biq_game_flags(Record(records[0], 'GAME', scenario.scenario.encoding))
-    recoverable = WONDER_VICTORY
+    recoverable = CAPTURE_THE_UNIT | REVERSE_CAPTURE_THE_FLAG | WONDER_VICTORY
     if version < 35:
         recoverable |= CITY_ELIMINATION | VICTORY_POINT_SCORING
         if raw & REGICIDE_MODES:
@@ -278,6 +331,19 @@ def _saved_members(value: object, tag: str) -> dict[str, object]:
     return cast(dict[str, object], result)
 
 
+def _upgrade_building_unit_progress(snapshot: object) -> None:
+    game = _saved_members(_saved_members(snapshot, 'Snapshot')['game'], 'GameState')
+    cities = game['cities']
+    if not isinstance(cities, list):
+        raise ValueError('Invalid saved cities')
+    for city in cities:
+        buildings = _saved_members(city, 'City')['buildings']
+        if not isinstance(buildings, list):
+            raise ValueError('Invalid saved city buildings')
+        for item in buildings:
+            _saved_members(item, 'CityBuilding').setdefault('unit_production_progress', 0)
+
+
 def _upgrade_calendar(snapshot: object) -> None:
     game = _saved_members(_saved_members(snapshot, 'Snapshot')['game'], 'GameState')
     scenario = _saved_members(game['scenario'], 'ScenarioDefinition')
@@ -302,6 +368,15 @@ def _upgrade_tiles(snapshot: object) -> None:
             values.setdefault('installation_owner', None)
 
 
+def _upgrade_river_crossings(snapshot: object) -> None:
+    game = _saved_members(_saved_members(snapshot, 'Snapshot')['game'], 'GameState')
+    scenario = _saved_members(game['scenario'], 'ScenarioDefinition')
+    for source in (game, scenario, _saved_members(scenario['scenario'], 'Scenario'),
+                   _saved_members(scenario['defaults'], 'Scenario')):
+        if source['world'] is not None:
+            _saved_members(source['world'], 'WorldMap').setdefault('biq_river_crossings', False)
+
+
 def _upgrade_rules(snapshot: object, version: int) -> None:
     """Restore rules fields added since the original save schema."""
     game = _saved_members(_saved_members(snapshot, 'Snapshot')['game'], 'GameState')
@@ -309,21 +384,21 @@ def _upgrade_rules(snapshot: object, version: int) -> None:
     catalog = _saved_members(scenario['rules'], 'RuleCatalog')
     rule_field_versions = {
         GlobalRules: {'improvement_draw_order': 34},
-        Building: {'provides_walls': 26, 'population_cost': 27},
+        Building: {'provides_walls': 26, 'population_cost': 27, 'extra_naval_movement': 41},
         UnitPrototype: {'unproducible': 28},
         Terrain: {'impassable_to': 31, 'allowed_base_terrains': 32, 'sight_height': 33},
     }
     for group, model in (('global_rules', GlobalRules), ('terrains', Terrain),
                          ('buildings', Building), ('technologies', Technology),
                          ('experience_levels', ExperienceLevel), ('units', UnitPrototype), ('worker_jobs', WorkerJob)):
-        if version >= 24 and model not in rule_field_versions:
+        defaults = {item.name: encode(item.default) for item in fields(model)
+                    if item.default is not MISSING and (version < 24 or
+                        version < rule_field_versions.get(model, {}).get(item.name, 24))}
+        if version >= 24 and not defaults:
             continue
         rows = catalog[group]
         if not isinstance(rows, list):
             raise ValueError(f'Invalid saved rule group: {group}')
-        defaults = {item.name: encode(item.default) for item in fields(model)
-                    if item.default is not MISSING and (version < 24 or
-                        version < rule_field_versions.get(model, {}).get(item.name, 24))}
         for row in rows:
             values = _saved_members(row, model.__name__)
             if version < 24 and model is Terrain and 'railroad_bonus' in values:

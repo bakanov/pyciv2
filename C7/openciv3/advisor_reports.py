@@ -100,8 +100,7 @@ def military_report(game: GameState, owner: int) -> MilitaryReport:
 
 def resource_report(game: GameState, owner: int) -> tuple[ResourceRow, ...]:
     player = game.players[owner]
-    capital = next((city for city in game.cities if city.owner == owner and city.capital), None)
-    connected = TradeNetwork(game, owner=owner).resources_available(capital) if capital is not None else {}
+    connected = TradeNetwork(game, owner=owner).capital_resources(owner)
     city_ids = {city.id for city in game.cities if city.owner == owner}
     colonies = game.scenario.colony_owners(game.world)
     controlled = Counter(tile.resource for tile in game.world.tiles

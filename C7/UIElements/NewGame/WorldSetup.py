@@ -1,7 +1,6 @@
 from random import randint
 from typing import Callable, cast
 from py4godot.classes import gdclass
-from py4godot.classes.ResourceLoader import ResourceLoader
 from py4godot.classes.AcceptDialog import AcceptDialog
 from py4godot.classes.BaseButton import BaseButton
 from py4godot.classes.CenterContainer import CenterContainer
@@ -9,7 +8,6 @@ from py4godot.classes.Control import Control
 from py4godot.classes.Label import Label
 from py4godot.classes.LineEdit import LineEdit
 from py4godot.classes.Node import Node
-from py4godot.classes.PackedScene import PackedScene
 
 LANDFORMS: list[str] = ["Pangaea", "Continents", "Archipelago"]
 GROUPS: dict[str, list[str]] = {
@@ -26,7 +24,6 @@ class WorldSetup(CenterContainer):
     _connections: list[tuple[BaseButton, Callable[[], None]]]
     _background: Control
     _draft: Node
-    _choice: PackedScene
     _selected: dict[str, str]
     _size_index: int
     _activity: str
@@ -49,7 +46,6 @@ class WorldSetup(CenterContainer):
         self.select_preview("temperature", str(self._draft.call("DefaultTemperature")))
         self.select_preview("age", str(self._draft.call("DefaultAge")))
 
-        self._choice = cast(PackedScene, ResourceLoader.instance().load("res://UIElements/NewGame/scenario_choice.tscn"))
         self._size_index = int(self._draft.call("DefaultSize"))
         sizes = [str(self._draft.call("SizeName", i)) for i in range(int(self._draft.call("SizeCount")))]
         self.add_options("WorldSizeButtonsScroller/WorldSizeButtonsContainer", sizes, self._size_index, "select_size")
@@ -70,9 +66,10 @@ class WorldSetup(CenterContainer):
 
     def add_options(self, path: str, names: list[str], selected: int, method: str) -> None:
         container = self._background.get_node(path)
+        choices = self.get_node("ChoiceFactory")
 
         for index, name in enumerate(names + ["Random"]):
-            button = cast(BaseButton, self._choice.instantiate())
+            button = cast(BaseButton, choices.call("instantiate_choice"))
             button.set("Text", name)
             button.set("FontSize", 0)
             button.set("textPosition", 1)

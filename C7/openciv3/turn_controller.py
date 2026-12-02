@@ -11,8 +11,10 @@ from civ3_ai.civilization_ai import AITradePause, AIUnitTurn, CivilizationAI
 from .diplomacy_actions import WarDeclaration
 from .game_state import GameState
 from .deal_lifecycle import expire_deals_state
+from .trading import TradeDeal
 from .turn_phases import MovementEnd, PlayerRound, advance_economic_round_state, end_player_movement_state
 from .victory import VictoryResult, check_victory, launch_spaceship
+from .worker_jobs import JobCompletion
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,7 @@ class CivilizationMoved:
     owner: int
     units: tuple[AIUnitTurn, ...]
     declaration: WarDeclaration | None = None
+    jobs: tuple[JobCompletion, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -61,6 +64,10 @@ class TurnController:
             self._human_turn = turn
         return turn
 
+    @property
+    def pending_declaration(self) -> WarDeclaration | None:
+        return self._pending_declaration
+
     def advance(self) -> TurnEvent:
         game = self.game
         human = game.players[game.human_player]
@@ -74,14 +81,14 @@ class TurnController:
             if waiting.turn != game.turn or human.has_played_current_turn:
                 raise ValueError('Human turn changed outside the controller')
             return waiting
-        # Match legacy order: human, civilizations in list order, barbarians.
-        ordered = sorted(game.players_in_order(), key=lambda player: (player.barbarian, not player.human))
+        # Observing keeps the civilizations in scenario order before the barbarians.
+        ordered = sorted(game.players_in_order(), key=lambda player: (player.barbarian, not game.is_human_controlled(player)))
         for player in ordered:
             if not player.included or player.has_played_current_turn:
                 continue
             if player.defeated and player.civilization != game.human_player:
                 continue
-            if game.turn == 0 and (player.barbarian or player.skip_first_turn):
+            if game.turn == 0 and player.sits_out_first_turn:
                 continue
             if not player.barbarian:
                 game = expire_deals_state(game, player.civilization)[0]
@@ -103,14 +110,14 @@ class TurnController:
             if isinstance(result, AITradePause):
                 self._pending_declaration = declaration
                 return result
-            return CivilizationMoved(player.civilization, result, declaration)
+            return CivilizationMoved(player.civilization, result, declaration, tuple(self.ai.last_completed_jobs))
         game, reports = advance_economic_round_state(game, rng=self.rng)
         self.game = game
         return RoundAdvanced(game.turn, game.year, reports, check_victory(game))
 
     def launch_human_spaceship(self, *, turn: int) -> VictoryResult:
         waiting = self.human_turn
-        if waiting is None or waiting.turn != turn or self.game.turn != turn:
+        if self.game.observer_mode or waiting is None or waiting.turn != turn or self.game.turn != turn:
             raise ValueError('A spaceship can only launch during your turn')
         return launch_spaceship(self.game, waiting.owner)
 
@@ -137,6 +144,9 @@ class TurnController:
         self._human_turn = None
         return result
 
+    def agree_to_trade(self, *, counteroffer: TradeDeal | None = None) -> None:
+        self.game = self.ai.agree_to_trade(self.game, counteroffer=counteroffer)
+
     def respond_to_trade(self, *, accept: bool) -> CivilizationMoved | AITradePause:
         pending = self.ai.pending_trade
         if pending is None:
@@ -149,4 +159,4 @@ class TurnController:
         self._pending_declaration = None
         if self.ai.last_game is not None:
             self.game = self.ai.last_game
-        return CivilizationMoved(owner, result, declaration)
+        return CivilizationMoved(owner, result, declaration, tuple(self.ai.last_completed_jobs))

@@ -1,6 +1,7 @@
 """Typed map and placement data from Conquests scenario sections."""
 from dataclasses import dataclass, replace
 from enum import IntEnum, IntFlag
+from functools import cached_property
 
 from .binary import Record
 from .scenario import Scenario
@@ -38,6 +39,7 @@ OVERLAY_KEYS = {
     'barricade': Overlay.BARRICADE, 'airfield': Overlay.AIRFIELD,
     'radarTower': Overlay.RADAR_TOWER, 'outpost': Overlay.OUTPOST,
 }
+IMPROVEMENT_UPGRADES = {Overlay.RAILROAD: Overlay.ROAD, Overlay.BARRICADE: Overlay.FORTRESS}
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,15 @@ class Tile:
                    Overlay(int.from_bytes(value[33:37], "little")),
                    int.from_bytes(value[43:47], "little"), short(41), short(20), short(22),
                    short(18), short(27) == 0, record.integer(29), value[5])
+
+    @property
+    def active_overlays(self) -> Overlay:
+        """Use the highest improvement in each upgrade chain."""
+        flags = int(self.overlays)
+        for upgrade, base in IMPROVEMENT_UPGRADES.items():
+            if flags & upgrade:
+                flags &= ~int(base)
+        return Overlay(flags)
 
     @property
     def bonus_grassland(self) -> bool:
@@ -157,6 +168,27 @@ class WorldMap:
     cities: tuple[PlacedCity, ...]
     units: tuple[PlacedUnit, ...]
     starts: tuple[StartingLocation, ...]
+    biq_river_crossings: bool = False
+
+    @cached_property
+    def freshwater_tiles(self) -> frozenset[tuple[int, int]]:
+        from .hydrology import classify_freshwater
+
+        return classify_freshwater(self)
+
+    @cached_property
+    def outposts(self) -> tuple[Tile, ...]:
+        return tuple(tile for tile in self.tiles if tile.overlays & Overlay.OUTPOST)
+
+    @cached_property
+    def _neighbors_by_point(self) -> dict[tuple[int, int], tuple[Tile, ...]]:
+        return {}
+
+    @cached_property
+    def unit_sight_cache(self) -> dict[tuple[tuple[int, int], int | None, tuple[int | None, ...]],
+                                      frozenset[tuple[int, int]]]:
+        # A replaced world gets a fresh cache, including after a terrain change.
+        return {}
 
     @classmethod
     def from_scenario(cls, scenario: Scenario) -> "WorldMap":
@@ -183,7 +215,8 @@ class WorldMap:
                      tuple(PlacedCity.from_record(city) for city in records("CITY")),
                      tuple(PlacedUnit.from_record(unit) for unit in records("UNIT")),
                      tuple(StartingLocation(OwnerKind(start.integer(4)), start.integer(8),
-                                            start.integer(12), start.integer(16)) for start in records("SLOC")))
+                                            start.integer(12), start.integer(16)) for start in records("SLOC")),
+                     biq_river_crossings=True)
         for city in result.cities:
             if result.tile_at(city.x, city.y) is None:
                 raise ValueError(f"Placement is outside the map: ({city.x}, {city.y})")
@@ -220,8 +253,14 @@ class WorldMap:
         return self.tiles[y * (self.width // 2) + x // 2]
 
     def neighbors(self, tile: Tile) -> tuple[Tile, ...]:
-        offsets = ((0, -2), (1, -1), (2, 0), (1, 1), (0, 2), (-1, 1), (-2, 0), (-1, -1))
-        return tuple(neighbor for dx, dy in offsets if (neighbor := self.tile_at(tile.x + dx, tile.y + dy)) is not None)
+        point = tile.x, tile.y
+        neighbors = self._neighbors_by_point.get(point)
+        if neighbors is None:
+            offsets = ((0, -2), (1, -1), (2, 0), (1, 1), (0, 2), (-1, 1), (-2, 0), (-1, -1))
+            neighbors = tuple(neighbor for dx, dy in offsets
+                              if (neighbor := self.tile_at(tile.x + dx, tile.y + dy)) is not None)
+            self._neighbors_by_point[point] = neighbors
+        return neighbors
 
 
 def shuffled_tiles(random: MapRandom, values: list[Tile]) -> list[Tile]:

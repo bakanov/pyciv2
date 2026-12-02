@@ -25,9 +25,10 @@ class CityCommerceTests(unittest.TestCase):
         city.buildings = []
         return game, city, player
 
-    def test_sliders_conserve_commerce_and_prioritize_science_rounding(self):
-        self.assertEqual(split_commerce(1, 5, 5), (0, 1, 0))
-        self.assertEqual(split_commerce(3, 5, 0), (1, 2, 0))
+    def test_sliders_conserve_commerce_and_send_fractional_points_to_taxes(self):
+        self.assertEqual(split_commerce(1, 5, 5), (1, 0, 0))
+        self.assertEqual(split_commerce(3, 5, 5), (1, 1, 1))
+        self.assertEqual(split_commerce(3, 5, 0), (2, 1, 0))
         for total in range(30):
             for science in range(11):
                 for luxury in range(11 - science):
@@ -87,3 +88,21 @@ class CityCommerceTests(unittest.TestCase):
         player.known_technologies.add(7)
         city.buildings = [CityBuilding(0, city.owner)]
         self.assertEqual(city_maintenance(game, city), 3)
+
+    def test_smith_waives_trade_maintenance_until_the_wonder_is_obsolete(self):
+        game, city, player = self.fixture()
+        base = test_cities.CityInitializationTests().definition().rules.buildings[0]
+        harbor = replace(base, name='Гавань', civilopedia_entry='BLDG_Harbor', maintenance_cost=2,
+                         effects=BuildingEffect(0))
+        legacy_bank = replace(harbor, name='Bank', civilopedia_entry='', maintenance_cost=3)
+        temple = replace(harbor, name='Temple', civilopedia_entry='BLDG_Temple', maintenance_cost=1)
+        wonder = replace(harbor, effects=BuildingEffect.WONDER | BuildingEffect.PAYS_TRADE_MAINTENANCE,
+                         maintenance_cost=0, rendered_obsolete_by=7)
+        game.scenario.rules = replace(game.scenario.rules, buildings=(harbor, legacy_bank, temple, wonder))
+        city.buildings = [CityBuilding(index, city.owner) for index in range(4)]
+        game.great_wonders_built.add(3)
+        player.known_technologies.discard(7)
+
+        self.assertEqual(city_maintenance(game, city), 1)
+        player.known_technologies.add(7)
+        self.assertEqual(city_maintenance(game, city), 6)

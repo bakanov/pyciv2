@@ -62,6 +62,23 @@ class MapCamera:
         self.set_location((x + 1) * 64 * self.zoom - self.viewport_width / 2,
                           (y + 1) * 32 * self.zoom - self.viewport_height / 2, snap=True)
 
+    def center_if_outside_focus(self, x: int, y: int) -> bool:
+        width, height = self.viewport_width, self.viewport_height
+        if width <= 0 or height <= 0:
+            return False
+        sx, sy = self.screen_position(x, y)
+        dx, dy = sx - width / 2, sy - height / 2
+        if self.wrap_x:
+            period = self.width * 64 * self.zoom
+            dx -= round(dx / period) * period
+        if self.wrap_y:
+            period = self.height * 32 * self.zoom
+            dy -= round(dy / period) * period
+        if (dx / width) ** 2 + (dy / height) ** 2 <= 0.3 ** 2:
+            return False
+        self.center_on(x, y)
+        return True
+
     def visible_tiles(self, world: WorldMap) -> list[tuple[Tile, int, int]]:
         """Keep virtual positions so wrapped copies can appear more than once."""
         x0, y0 = self.pick(0, 0)

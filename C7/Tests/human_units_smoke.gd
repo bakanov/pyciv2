@@ -62,7 +62,7 @@ func run_test() -> void:
     if not check(game.call("selected_unit") == probe.call("selected_id"), "Mouse selection failed"):
         return
     for order in ["Fortify", "Wake"]:
-        var button: Button = game.get_node("HUD/Units/" + order)
+        var button: BaseButton = game.get_node("HUD/Units/" + order)
         await click_at(button.get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
         if not check(probe.call("check_state", "fortified" if order == "Fortify" else "awake"), order + " failed"):
             return
@@ -94,6 +94,11 @@ func run_test() -> void:
     await press_action("move_unit_" + actions[destination - source])
     if not check(probe.call("check_state", "moved"), "Direction key did not move unit"):
         return
+    var playback_deadline := Time.get_ticks_msec() + 10000
+    while game.call("playing_unit_animation") and Time.get_ticks_msec() < playback_deadline:
+        await process_frame
+    if not check(not game.call("playing_unit_animation"), "Direction key movement did not finish playing"):
+        return
     map.call("center_tile", int(destination.x), int(destination.y))
     await process_frame
     point = map.call("tile_screen_position", int(destination.x), int(destination.y))
@@ -106,6 +111,15 @@ func run_test() -> void:
         return
     if not check(game.call("selected_unit") >= 0 and game.call("selected_unit") != probe.call("selected_id"), "Skip did not advance selection"):
         return
+    var idle_id: int = game.call("selected_unit")
+    map.call("center_tile", int(destination.x), int(destination.y))
+    await process_frame
+    point = map.call("tile_screen_position", int(destination.x), int(destination.y))
+    await click_at(point, MOUSE_BUTTON_LEFT)
+    if not check(game.call("selected_unit") == idle_id, "A unit that already moved took selection"):
+        return
+    if not check(game.get_node("HUD/Units/UnitStatus").text.ends_with("This unit has already moved."), "Missing exhausted unit notice"):
+        return
     await click_at(game.get_node("HUD/Units/Next").get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
     var next_id: int = game.call("selected_unit")
     if not check(next_id >= 0 and next_id != probe.call("selected_id"), "Next Unit did not find an idle unit"):
@@ -115,10 +129,11 @@ func run_test() -> void:
         return
     await RenderingServer.frame_post_draw
     root.get_texture().get_image().save_png("res://../.tools/python-unit-controls.png")
-    root.gui_release_focus()
-    await press_action("end_turn")
-    if game.get_node("Research").visible:
-        game.get_node("Research/Contents/Defer").emit_signal("pressed")
+    var end_turn := game.get_node("HUD/Bar/EndTurn") as BaseButton
+    await click_at(end_turn.get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
+    var riot := game.get_node("CityRiotWarning") as ConfirmationDialog
+    if riot.visible:
+        riot.get_ok_button().emit_signal("pressed")
     if not check(game.get_node("HUD/Units/Skip").disabled, "Orders still enabled after End Turn"):
         return
     if not check(game.get_node("HUD/Units/Next").disabled and game.get_node("HUD/Units/Wait").disabled, "Selection still enabled after End Turn"):

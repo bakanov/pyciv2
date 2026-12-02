@@ -47,10 +47,11 @@ class Diplomacy:
         for (left, right), relationship in self.relationships.items():
             if self.at_war(left, right) or self.at_war(right, left):
                 continue
+            locked_peace = self.locked_peace(left, right)
             for deal in relationship.deals:
                 target = deal.against
                 if (deal.kind == DealKind.TRADE_EMBARGO and target is not None
-                        and target not in (left, right) and deal.start <= turn < deal.end):
+                        and target not in (left, right) and deal.is_active(turn, locked_peace=locked_peace)):
                     for signer in (left, right):
                         pairs.add((min(signer, target), max(signer, target)))
         return pairs
@@ -76,7 +77,8 @@ def initialize_diplomacy(options: ScenarioOptions, players: list[Player]) -> Dip
             state.membership[civilization] = alliance
     for player in players:
         for other in player.contacts:
-            if player.barbarian or not player.included or not other or not players[other].included:
+            if (player.barbarian or not player.included or player.defeated
+                    or not other or not players[other].included or players[other].defeated):
                 continue
             allied = state.locked_peace(player.civilization, other)
             deals = [INITIAL_PEACE]
@@ -87,8 +89,9 @@ def initialize_diplomacy(options: ScenarioOptions, players: list[Player]) -> Dip
                 mutual_protection=allied, deals=deals)
     # War creates mutual contact even if the scenario omitted starting embassies.
     # Keep every matrix edge, including asymmetric and multiple-opponent entries.
-    for left, left_alliance in state.membership.items():
-        for right, right_alliance in state.membership.items():
+    active_members = {owner: alliance for owner, alliance in state.membership.items() if not players[owner].defeated}
+    for left, left_alliance in active_members.items():
+        for right, right_alliance in active_members.items():
             pair = (min(left_alliance, right_alliance), max(left_alliance, right_alliance))
             if left != right and pair in state.locked_wars:
                 state.relationships[left, right] = Relationship(at_war=True)

@@ -36,6 +36,23 @@ class HumanResearchTests(unittest.TestCase):
         controls.choose(request,3)
         self.assertEqual((player.researching,player.beakers),(3,0))
 
+    def test_turn_prompt_filters_prerequisites_and_automatic_research_prefers_queue(self):
+        game, player, controls = self.fixture()
+        cities = game.cities
+        game.cities = []
+        self.assertFalse(controls.prepare_prompt(enabled=False))
+        self.assertIsNone(player.researching)
+        game.cities = cities
+        self.assertTrue(controls.prepare_prompt(enabled=True))
+        self.assertEqual(controls.immediate_options(controls.open()), [3, 0])
+        player.research_queue = [0, 1]
+        self.assertEqual(controls.immediate_options(controls.open()), [0, 3])
+        self.assertFalse(controls.prepare_prompt(enabled=False))
+        self.assertEqual((player.researching, player.research_queue), (0, [0, 1]))
+        player.free_technologies = 1
+        self.assertTrue(controls.prepare_prompt(enabled=False))
+        self.assertEqual(player.free_technologies, 1)
+
     def test_free_discovery_bypasses_prerequisites_and_stale_mode_rejected(self):
         game,player,controls = self.fixture()
         request = controls.open()

@@ -1484,7 +1484,8 @@
   },
   "tileinfo": {
     "box": {
-      "path": "Art/TileInfo.pcx"
+      "path": "Art/TileInfo.pcx",
+      "shadows": false
     }
   },
   "popup_background": {

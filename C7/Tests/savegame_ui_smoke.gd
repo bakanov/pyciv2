@@ -60,6 +60,41 @@ func run_test() -> void:
     var game_menu := game.get_node("GameMenu") as AcceptDialog
     if not check(game_menu.visible, "In-game menu did not open"):
         return
+    game.get_node("HUD/Bar/EndTurn").emit_signal("pressed")
+    if not check(game.call("awaiting_human") and not game.get_node("CityRiotWarning").visible,
+            "End Turn ran underneath the in-game menu"):
+        return
+    game_menu.get_node("Contents/Map").emit_signal("pressed")
+    var map_options := game.get_node("MapOptions") as AcceptDialog
+    var back := map_options.get_node("Options/Back") as BaseButton
+    if not check(map_options.visible and back.visible and not game_menu.visible, "Game Menu did not open Map Options"):
+        return
+    var summary := map_options.get_node("Options/Summary") as Label
+    var initial_options := summary.text
+    map_options.get_node("Options/Grid").emit_signal("pressed")
+    if not check(map_options.visible and initial_options != summary.text, "Show Grid did not update Map Options"):
+        return
+    map_options.get_node("Options/Grid").emit_signal("pressed")
+    back.emit_signal("pressed")
+    if not check(game_menu.visible and not map_options.visible, "Back did not return to Game Menu"):
+        return
+    game_menu.get_node("Contents/Quit").emit_signal("pressed")
+    var quit_dialog := game.get_node("QuitGame") as ConfirmationDialog
+    if not check(quit_dialog.visible and not game_menu.visible, "Quit Game did not ask for confirmation"):
+        return
+    quit_dialog.get_cancel_button().emit_signal("pressed")
+    await process_frame
+    if not check(not quit_dialog.visible and game.call("awaiting_human"), "Cancel did not resume the game"):
+        return
+    var escape := InputEventKey.new()
+    escape.keycode = KEY_ESCAPE
+    escape.pressed = true
+    root.push_input(escape)
+    if not check(quit_dialog.visible, "Escape did not open the Quit Game confirmation"):
+        return
+    quit_dialog.get_cancel_button().emit_signal("pressed")
+    await process_frame
+    game.get_node("HUD/Bar/Menu").emit_signal("pressed")
     game_menu.get_node("Contents/Load").emit_signal("pressed")
     var in_game_load := game.get_node("LoadDialog") as FileDialog
     if not check(in_game_load.visible and in_game_load.current_file == "game.c7py", "In-game Load did not prefill the latest save"):
@@ -79,6 +114,19 @@ func run_test() -> void:
     retire.hide()
     game.get_node("HUD/Bar/Menu").emit_signal("pressed")
     game_menu.get_node("Contents/MainMenu").emit_signal("pressed")
+    if not check(retire.visible and not game_menu.visible, "Return to Main Menu did not ask for confirmation"):
+        return
+    game.call("toggle_observer")
+    if not check(retire.visible and not game.get_node("Observer").visible, "Observer Mode opened over the confirmation"):
+        return
+    retire.get_cancel_button().emit_signal("pressed")
+    await process_frame
+    if not check(not retire.visible and current_scene == game and game.call("awaiting_human"),
+            "Canceling Return to Main Menu did not resume the same game"):
+        return
+    game.get_node("HUD/Bar/Menu").emit_signal("pressed")
+    game_menu.get_node("Contents/MainMenu").emit_signal("pressed")
+    retire.get_ok_button().emit_signal("pressed")
     for frame in range(10):
         await process_frame
         if current_scene != null and current_scene.name == "MainMenu":
@@ -93,7 +141,8 @@ func run_test() -> void:
     load_dialog.hide()
     load_dialog.emit_signal("file_selected", path + ".json")
     var error := menu.get_node("LoadError") as AcceptDialog
-    if not check(error.visible and "Legacy" in error.dialog_text, "Legacy file was not rejected clearly"):
+    if not check(error.visible and "Could not load this game" in error.dialog_text and current_scene == menu,
+            "Missing legacy save did not preserve the main menu and show an error"):
         return
     error.hide()
     load_dialog.emit_signal("file_selected", probe.call("invalid_save"))
@@ -108,16 +157,24 @@ func run_test() -> void:
     game = current_scene
     if not check(game != null and game.name == "PythonGame" and game.call("awaiting_human"), "Save did not resume Python gameplay"):
         return
+    if not check(not game.get_node("DawnOfCivilization").visible, "Resuming a save displayed Dawn of Civilization"):
+        return
     game.call("save_game", path)
     if not check(probe.call("check_resaved", path), "Resuming changed state, routes, RNG or plans"):
         return
     await RenderingServer.frame_post_draw
     root.get_texture().get_image().save_png("res://../.tools/python-loaded-game.png")
     game.get_node("HUD/Bar/EndTurn").emit_signal("pressed")
-    if game.get_node("Research").visible:
-        game.get_node("Research/Contents/Defer").emit_signal("pressed")
+    var riot := game.get_node("CityRiotWarning") as ConfirmationDialog
+    if riot.visible:
+        riot.get_ok_button().emit_signal("pressed")
     if not check(game.get_node("HUD/Bar/Save").disabled, "Save remained enabled during AI turns"):
         return
     probe.call("cleanup_ui")
-    print("SAVEGAME_UI_SMOKE: PASS — Save dialog, in-game menu and controls, load recovery, resumed state and RNG")
-    quit(0)
+    game.get_node("HUD/Bar/Menu").emit_signal("pressed")
+    game.get_node("GameMenu/Contents/Quit").emit_signal("pressed")
+    quit_dialog = game.get_node("QuitGame")
+    if not check(quit_dialog.visible, "Quit Game did not open after resuming the save"):
+        return
+    print("SAVEGAME_UI_SMOKE: PASS — Save and Load, modal menu, retire confirmation, resumed state and RNG")
+    quit_dialog.get_ok_button().emit_signal("pressed")

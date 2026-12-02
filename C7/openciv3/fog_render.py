@@ -26,12 +26,15 @@ class FogDraw:
 def fog_draws(world: WorldMap, camera: MapCamera, known: set[Point], active: set[Point],
               *, target: Point | None = None, sprite_width: float = 128,
               sprite_height: float = 64) -> list[FogDraw]:
+    focused_tile = world.tile_at(*target) if target is not None else None
+    focused = (focused_tile.x, focused_tile.y) if focused_tile is not None else None
+
     def status(x: int, y: int) -> int:
         tile = world.tile_at(x, y)
         if tile is None or (tile.x, tile.y) not in known:
             return 0
         point = (tile.x, tile.y)
-        return 2 if point in active or point == target else 1
+        return 2 if point in active or point == focused else 1
 
     result = []
     for _, x, y in camera.visible_tiles(world):

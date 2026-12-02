@@ -44,6 +44,20 @@ class FlicTests(unittest.TestCase):
         decoded = Flic.decode(file_bytes([frame(malformed_size)]))
         self.assertEqual(decoded.palette[6:15], bytes((10,20,30,0,0,0,40,50,60)))
 
+    def test_following_directions_can_omit_the_advertised_palette(self):
+        palette = chunk(4, bytes((1, 0, 0, 1, 10, 20, 30)))
+        run = chunk(15, bytes((1, 5, 0)))
+        reused = bytearray(frame(run))
+        struct.pack_into('<H', reused, 6, 2)
+        data = file_bytes([frame(run, palette), frame(), bytes(reused), frame()],
+                          height=1, directions=2, per_direction=1)
+        decoded = Flic.decode(data)
+        self.assertEqual(decoded.animations, ((bytes(5),), (bytes(5),)))
+        self.assertEqual(decoded.palette[:3], bytes((10, 20, 30)))
+        without_palette = [frame(run), frame(), bytes(reused), frame()]
+        with self.assertRaisesRegex(ValueError, 'Truncated FLC data'):
+            Flic.decode(file_bytes(without_palette, height=1, directions=2, per_direction=1))
+
     def test_reject_truncation_overflow_and_unknown_chunks(self):
         valid = file_bytes([frame(chunk(16, bytes(15)))])
         for data in (valid[:-1], file_bytes([frame(chunk(15, bytes((1,6,9))))], height=1),

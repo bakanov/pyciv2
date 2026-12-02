@@ -1,13 +1,9 @@
 """Saved Quick Start preferences and rule loading without Godot dependencies."""
 from dataclasses import dataclass
-from pathlib import Path
-
-from .json_rules import decode_standalone_scenario
-from .standalone import load_ruleset
 
 from .binary import Record
+from .civ3_paths import case_insensitive_file
 from .game_state import GameState
-from .media import case_insensitive_file
 from .new_game import PlayerSelection, generate_new_game
 from .scenario_model import ScenarioDefinition
 from .settings import Settings
@@ -28,20 +24,15 @@ class QuickStartDraft:
 
 
 def load_quick_start(settings: Settings, seed: int) -> QuickStartDraft:
-    if settings.standalone:
-        project = Path(__file__).resolve().parents[1]
-        definition, sizes = decode_standalone_scenario(
-            load_ruleset(project, standalone=True), project / 'GameModes/civ3/ruleset.json')
-    else:
-        root = settings.civ3_root
-        if root is None:
-            raise ValueError('Configure the Civilization III media directory before starting a game')
-        path = case_insensitive_file(root, 'Conquests/conquests.biq')
-        if path is None:
-            raise FileNotFoundError('Could not find Conquests/conquests.biq for game rules')
-        definition = ScenarioDefinition.load(path, path, encoding=settings.get('locations', 'scenarioEncoding', 'cp1252'))
-        sizes = tuple(WorldSize.from_record(Record(row, 'WSIZ', definition.scenario.encoding))
-                      for row in definition.scenario.sections.get('WSIZ', []))
+    root = settings.civ3_root
+    if root is None:
+        raise ValueError('Configure the Civilization III media directory before starting a game')
+    path = case_insensitive_file(root, 'Conquests/conquests.biq')
+    if path is None:
+        raise FileNotFoundError('Could not find Conquests/conquests.biq for game rules')
+    definition = ScenarioDefinition.load(path, path, encoding=settings.scenario_encoding)
+    sizes = tuple(WorldSize.from_record(Record(row, 'WSIZ', definition.scenario.encoding))
+                  for row in definition.scenario.sections.get('WSIZ', []))
     preferred = settings.get('LastGame', 'WorldSize').casefold()
     size = next((s for s in sizes if s.name.casefold() == preferred),
                 WorldSize(20, 240, 'Default', 100, 12, 8, 100))

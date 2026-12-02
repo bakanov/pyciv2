@@ -31,7 +31,7 @@ class ReportView(CenterContainer):
         body.text = '\n'.join(primary_rows)
         if name == 'SpaceRaceView':
             launch = cast(Button, self.get_node('Background/Launch'))
-            launch.disabled = not can_launch_spaceship(game, game.human_player)
+            launch.disabled = services().observer_mode or not can_launch_spaceship(game, game.human_player)
         cast(ScrollContainer, self.get_node('Background/Details')).scroll_vertical = 0
         self.show()
 

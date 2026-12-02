@@ -24,6 +24,7 @@ func run_test() -> void:
     fixture.set_script(load("res://Tests/MapFixture.py"))
     root.add_child(fixture)
     assert(fixture.call("prepare"))
+    fixture.call("enable_unit_animations")
     var probe := Node.new()
     probe.set_script(load("res://Tests/HumanUnitSmoke.py"))
     root.add_child(probe)
@@ -40,8 +41,8 @@ func run_test() -> void:
     await process_frame
     var screen: Vector2 = map.call("tile_screen_position", int(position.x), int(position.y))
     await click_at(screen)
-    var button := game.get_node("HUD/Units/FoundCity") as Button
-    if not check(button.visible and not button.disabled, "Found City unavailable"):
+    var button := game.get_node("HUD/Units/FoundCity") as TextureButton
+    if not check(button.visible and not button.disabled and button.texture_normal != null, "Found City unavailable"):
         return
     await click_at(button.get_global_rect().get_center())
     var dialog := game.get_node("FoundCity") as ConfirmationDialog
@@ -61,12 +62,42 @@ func run_test() -> void:
         return
     name.text = "Python Settlement"
     dialog.emit_signal("confirmed")
-    await process_frame
+    var settler_id: int = probe.call("selected_id")
+    var city := game.get_node("City") as Window
+    for frame in range(120):
+        if map.call("unit_playback_action", settler_id) == "BUILD" and map.call("animation_frame", settler_id) >= 0:
+            break
+        await process_frame
+    if not check(map.call("unit_playback_action", settler_id) == "BUILD" and map.call("animation_frame", settler_id) >= 0,
+            "The settler did not draw its build animation"):
+        return
+    if not check(not probe.call("unit_removed") and not probe.call("founded", "Python Settlement") and not city.visible,
+            "Founding completed during the build animation"):
+        return
+    game.get_node("HUD/Bar/EndTurn").emit_signal("pressed")
+    if not check(game.call("awaiting_human"), "End Turn bypassed the founding animation"):
+        return
+    await RenderingServer.frame_post_draw
+    root.get_texture().get_image().save_png("res://../.tools/python-founding-build.png")
+    for frame in range(230):
+        if not game.call("playing_unit_animation"):
+            break
+        await process_frame
     if not check(probe.call("founded", "Python Settlement"), "City was not founded or state invalid"):
         return
     if not check(not dialog.visible and game.call("selected_unit") >= 0 and game.call("selected_unit") != probe.call("selected_id"), "Founding did not select another unit"):
         return
+    var production := city.get_node("Contents/Production") as TextureButton
+    if not check(city.visible and city.title == "Python Settlement" and production.texture_normal != null,
+            "Founding did not open the new city's production control"):
+        return
     await RenderingServer.frame_post_draw
     root.get_texture().get_image().save_png("res://../.tools/python-founded-city.png")
-    print("HUMAN_FOUNDING_SMOKE: PASS — dialog, cancellation, blank-name validation, founding, and state validation")
+    production.pressed.emit()
+    var picker := city.get_node("Contents/ProductionPicker")
+    var choices := picker.get_node("Choices") as Tree
+    if not check(picker.visible and choices.get_root() != null and choices.get_root().get_child_count() > 0,
+            "The new city's production picker had no choices"):
+        return
+    print("HUMAN_FOUNDING_SMOKE: PASS — naming, settler build animation, and city screen after founding")
     quit(0)

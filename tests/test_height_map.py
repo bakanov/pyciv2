@@ -16,7 +16,7 @@ class HeightMapTests(unittest.TestCase):
         generators = {row['seed']:OpenSimplexNoise(row['seed']) for row in self.reference['samples']}
         for row in self.reference['samples']:
             with self.subTest(seed=row['seed'],point=row['point']):
-                self.assertAlmostEqual(generators[row['seed']].evaluate(*row['point']),row['value'],delta=1e-14)
+                self.assertAlmostEqual(generators[row['seed']].evaluate(row['point']),row['value'],delta=1e-14)
 
     def test_full_height_fields_and_sea_levels_match_legacy(self):
         for row in self.reference['heights']:
@@ -48,4 +48,4 @@ class HeightMapTests(unittest.TestCase):
         for coverage in (-1,101):
             with self.assertRaises(ValueError): height.find_sea_level(coverage)
         for coordinates in ((1.0,), (1.0,)*5):
-            with self.assertRaises(ValueError): OpenSimplexNoise(0).evaluate(*coordinates)
+            with self.assertRaises(ValueError): OpenSimplexNoise(0).evaluate(list(coordinates))

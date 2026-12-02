@@ -3,6 +3,7 @@ from pathlib import Path
 from struct import pack
 import unittest
 
+from openciv3.advisor_reports import resource_report
 from openciv3.game_state import GameState
 from openciv3.building_rules import BuildingEffect
 from openciv3.cities import CityBuilding
@@ -44,6 +45,9 @@ class TradeNetworkTests(unittest.TestCase):
         self.assertEqual(network.resources_available(game.cities[0]), {0: 2})
         scoped = TradeNetwork(game, owner=2)
         self.assertEqual(scoped.segments, {2: network.segments[2]})
+        original, cached = network.segments[2][0], scoped.segments[2][0]
+        self.assertIs(original.tiles, cached.tiles)
+        self.assertIsNot(original.resource_counts, cached.resource_counts)
         self.assertEqual(network.luxury_count(game.cities[0]), 1)
         self.assertTrue(network.has_trade_access((10, 10), 2, 0))
         self.assertFalse(network.has_trade_access((0, 0), 2, 0))
@@ -63,6 +67,7 @@ class TradeNetworkTests(unittest.TestCase):
         game.cities.append(replace(game.cities[0], id=1, owner=1, x=0, y=0))
         self.tile(game, (12, 10), 0)
         self.tile(game, (14, 10), 0)
+        self.assertEqual(TradeNetwork(game).resources_available(game.cities[0]), {0: 2})
         game.ownership[(12, 10)] = 1
         del game.ownership[(14, 10)]
         self.assertEqual(TradeNetwork(game).resources_available(game.cities[0]), {})
@@ -92,6 +97,49 @@ class TradeNetworkTests(unittest.TestCase):
         self.assertTrue(TradeNetwork(game).connected_to_capital(game.cities[1]))
         self.tile(game, (12, 10), overlays=Overlay(0))
         self.assertFalse(TradeNetwork(game).connected_to_capital(game.cities[1]))
+
+    def test_route_cache_survives_railroad_upgrade_but_tracks_deposits_and_road_loss(self):
+        game = self.fixture()
+        city = game.cities[0]
+        self.tile(game, (12, 10))
+        self.tile(game, (14, 10), 0)
+        original = TradeNetwork(game, owner=city.owner).segments[city.owner][city.id]
+        self.assertEqual(original.resource_counts, {0: 1})
+
+        self.tile(game, (12, 10), overlays=Overlay.RAILROAD)
+        upgraded = TradeNetwork(game, owner=city.owner).segments[city.owner][city.id]
+        self.assertIs(upgraded.tiles, original.tiles)
+        self.assertEqual(upgraded.resource_counts, {0: 1})
+
+        self.tile(game, (14, 10), resource=1)
+        updated = TradeNetwork(game, owner=city.owner).segments[city.owner][city.id]
+        self.assertEqual(updated.resource_counts, {1: 1})
+
+        self.tile(game, (12, 10), overlays=Overlay(0))
+        disconnected = TradeNetwork(game, owner=city.owner).segments[city.owner][city.id]
+        self.assertNotIn((14, 10), disconnected.tiles)
+        self.assertEqual(disconnected.resource_counts, {})
+
+    def test_connections_follow_the_marked_capital_after_relocation(self):
+        game = self.fixture()
+        first = game.cities[0]
+        last = replace(first, id=1, x=14, capital=True)
+        first.capital = False
+        game.cities.append(last)
+        network = TradeNetwork(game)
+        self.assertFalse(network.connected_to_capital(first))
+        self.assertTrue(network.connected_to_capital(last))
+
+        first.capital, last.capital = True, False
+        network = TradeNetwork(game)
+        self.assertTrue(network.connected_to_capital(first))
+        self.assertFalse(network.connected_to_capital(last))
+
+    def test_cityless_player_has_no_connected_resources(self):
+        game = self.fixture()
+        network = TradeNetwork(game, owner=1)
+        self.assertEqual(network.capital_resources(1), {})
+        self.assertFalse(network.has_trade_access((12, 10), 1, 0))
 
     def test_hostile_territory_interrupts_road_trade(self):
         game = self.fixture()
@@ -131,9 +179,37 @@ class TradeNetworkTests(unittest.TestCase):
         blockader.x, blockader.y = 12, 8
         game.diplomacy.relationships[city.owner, 1] = Relationship(at_war=True)
         self.assertFalse(TradeNetwork(game).connected_to_capital(other))
+        blockader.x, blockader.y = 14, 10
+        self.assertTrue(TradeNetwork(game).connected_to_capital(other))
+        blockader.x, blockader.y = 12, 8
+        self.assertFalse(TradeNetwork(game).connected_to_capital(other))
         airport = replace(harbor, effects=BuildingEffect.ALLOWS_AIR_TRADE)
         game.scenario.rules = replace(game.scenario.rules, buildings=(airport,))
         self.assertTrue(TradeNetwork(game).connected_to_capital(other))
+
+    def test_wonder_granted_airports_connect_cities_until_the_wonder_expires(self):
+        game = self.fixture()
+        capital = game.cities[0]
+        other = replace(capital, id=1, x=14, y=10, capital=False, buildings=[])
+        game.cities.append(other)
+        game.ownership[other.x, other.y] = other.id
+        self.tile(game, (other.x, other.y), resource=0, overlays=Overlay(0))
+        _, _, building = test_production_eligibility.BuildingEligibilityTests().fixture()
+        airport = replace(building, effects=BuildingEffect.ALLOWS_AIR_TRADE)
+        wonder = replace(building, effects=BuildingEffect.WONDER,
+                         gain_in_every_city=0, gain_in_every_city_on_continent=-1, rendered_obsolete_by=0)
+        game.scenario.rules = replace(game.scenario.rules, buildings=(airport, wonder))
+        capital.buildings = [CityBuilding(1, capital.owner)]
+        known = game.players[capital.owner].known_technologies
+        known.discard(0)
+
+        connected = TradeNetwork(game, owner=capital.owner)
+        self.assertTrue(connected.connected_to_capital(other))
+        self.assertEqual(connected.resources_available(capital), {0: 1})
+        known.add(0)
+        disconnected = TradeNetwork(game, owner=capital.owner)
+        self.assertFalse(disconnected.connected_to_capital(other))
+        self.assertEqual(disconnected.resources_available(capital), {})
 
     def test_resource_agreement_updates_capital_networks_until_expiry(self):
         game = self.fixture()
@@ -155,6 +231,13 @@ class TradeNetworkTests(unittest.TestCase):
         self.assertEqual(TradeNetwork(game).delivery_status(buyer.owner, seller.owner, deal), 'Delivering')
         self.assertEqual(TradeNetwork(game).luxury_count(isolated), 0)
         self.assertEqual(TradeNetwork(game, owner=seller.owner).luxury_count(seller), 0)
+        buyer.capital = seller.capital = False
+        fallback = TradeNetwork(game, owner=buyer.owner)
+        self.assertTrue(fallback.connected_to_capital(buyer))
+        self.assertFalse(fallback.connected_to_capital(isolated))
+        self.assertEqual(fallback.delivery_status(buyer.owner, seller.owner, deal), 'Delivering')
+        self.assertEqual(fallback.capital_resources(buyer.owner), {0: 1})
+        self.assertEqual(resource_report(game, buyer.owner)[0].connected, 1)
         embargo = RecurringDeal(DealType.EMBARGO, DealKind.TRADE_EMBARGO, DealDirection.EXCHANGE,
                                 duration=1, against=buyer.owner)
         game.players[3].included = True
@@ -189,6 +272,12 @@ class TradeNetworkTests(unittest.TestCase):
         self.assertEqual(TradeNetwork(game).luxury_count(buyer), 0)
         self.assertEqual(TradeNetwork(game).delivery_status(buyer.owner, seller.owner, deal), 'Expired')
         self.assertEqual(TradeNetwork(game).luxury_count(seller), 1)
+        membership = game.diplomacy.membership
+        game.diplomacy.membership = {**membership, buyer.owner: 1, seller.owner: 1}
+        allied = TradeNetwork(game, owner=buyer.owner)
+        self.assertEqual(allied.luxury_count(buyer), 1)
+        self.assertEqual(allied.delivery_status(buyer.owner, seller.owner, deal), 'Delivering')
+        game.diplomacy.membership = membership
         offer = TradeDeal(seller.owner, buyer.owner, TradeOffer(resources=(0,)), TradeOffer())
         with self.assertRaisesRegex(ValueError, 'surplus'):
             execute_deal(game, offer)

@@ -17,7 +17,7 @@ class Civ3FileDialog(FileDialog):
     def open_scenarios(self, directory: str) -> None:
         self._scenario = True
         self.clear_filters()
-        self.add_filter('*.biq, *.BIQ, *.bix, *.BIX', 'Civilization III scenarios')
+        self.add_filter('*.biq, *.BIQ', 'Civilization III Conquests scenarios')
         self.current_dir = directory
 
     def prefill_latest(self) -> None:
@@ -26,7 +26,7 @@ class Civ3FileDialog(FileDialog):
         self.clear_filters()
         self.add_filter('*.c7py', 'OpenCiv3 games')
         self.add_filter('*.json, *.zip', 'Legacy OpenCiv3 games')
-        if bool(self._services.call('CanLoadConquestsSave')):
+        if bool(self._services.call('ClassicMediaAvailable')):
             self.add_filter('*.sav, *.SAV', 'Civilization III Conquests saves')
         self.current_dir = str(self._services.call("LatestSaveDirectory"))
         name = str(self._services.call("LatestSaveName"))
@@ -44,6 +44,10 @@ class Civ3FileDialog(FileDialog):
             self.get_tree().current_scene.call('save_game', path)
             return
         if self._scenario:
+            if not self._services.call("ClassicMediaAvailable"):
+                self.hide()
+                self.get_parent().call('show_load_error', 'Select Civilization III media before loading a scenario.')
+                return
             self._services.call("SetLoadPath", path)
             scene = 'res://UIElements/NewGame/scenario_setup.tscn'
         else:

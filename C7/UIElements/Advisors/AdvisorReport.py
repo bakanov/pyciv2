@@ -9,6 +9,13 @@ from py4godot.classes.TextureRect import TextureRect
 from py4godot.classes.BaseButton import BaseButton
 from py4godot.classes.core import Vector2
 
+from openciv3.advisor_reports import culture_report, foreign_deals_report, foreign_report, military_report, resource_report
+from openciv3.game_state import GameState
+from openciv3.godot_media import load_descriptor, unit_media
+from openciv3.media import MediaCatalog
+from openciv3.runtime import services
+from openciv3.unit_media import unit_icon_index
+
 
 EMPTY: dict[str, str] = {
     "Culture": "Found a city to begin accumulating culture.",
@@ -47,13 +54,57 @@ class AdvisorReport(CenterContainer):
                 self._connect(cast(BaseButton, self.get_node("%Tabs/" + tab + "Button")), self._tab_callback(tab))
 
     def ShowAdvisor(self) -> None:
+        runtime = services()
+        game = runtime.pending_game
+        if game is None:
+            raise ValueError('An advisor requires a game')
         self.show()
         self._report.clear()
-        portrait = self._panel.get_node("Data").call("Refresh", self._page, self._tab, self)
-        cast(TextureRect, self._panel.get_node("Portrait")).texture = cast(Texture2D, portrait)
+        self._populate_report(game, runtime.media)
+        portrait = runtime.media.atlas_texture('advisor_heads', era=game.players[game.human_player].era,
+                                               kind='Happy', path_key=self._page.lower() + '_path')
+        cast(TextureRect, self._panel.get_node("Portrait")).texture = load_descriptor(portrait, runtime.media)
         if self._report.item_count == 0:
             message = "No active trade agreements." if self._page == "Foreign" and self._tab == "Trades" else EMPTY[self._page]
             self._report.add_item(message)
+
+    def _populate_report(self, game: GameState, media: MediaCatalog) -> None:
+        owner = game.human_player
+        rules = game.scenario.rules
+        if self._page == 'Culture':
+            for row in culture_report(game, owner):
+                self.add_city(row.name, row.culture, row.per_turn)
+        elif self._page == 'Military':
+            report = military_report(game, owner)
+            era = game.scenario.era_identifier(game.players[owner].era)
+            pedia = unit_media().pedia if era and media.resolve_all('Text/PediaIcons.txt', required=False) else None
+            for unit in report.units:
+                icon_index = unit_icon_index(rules.units[unit.prototype], pedia, era=era)
+                icon = load_descriptor(media.atlas_texture('unit_icons', icon_index), media)
+                self.add_unit(unit.name, unit.count, icon)
+            self.show_support(report.support.total, report.support.allowed, report.support.cost)
+        elif self._page == 'Trade':
+            for resource in resource_report(game, owner):
+                icon = load_descriptor(media.atlas_texture('resources.large', rules.resources[resource.resource].icon), media)
+                self.add_resource(resource.name, resource.luxury, resource.controlled, resource.connected, icon)
+        elif self._page == 'Foreign':
+            if self._tab == 'Trades':
+                for deal in foreign_deals_report(game, owner):
+                    item = f'{deal.item} · {deal.status}' if deal.status else deal.item
+                    self.add_deal(deal.nation, deal.direction, item)
+            else:
+                for other in foreign_report(game, owner):
+                    if self._tab == 'Treaties':
+                        terms = ['At war' if other.at_war else 'At peace']
+                        if other.right_of_passage:
+                            terms.append('Right of passage')
+                        if other.mutual_protection:
+                            terms.append('Mutual protection pact')
+                        self.add_leader(other.name, ' · '.join(terms))
+                    else:
+                        self.add_leader(other.name, other.leader)
+        else:
+            raise ValueError('Unknown advisor: ' + self._page)
 
     def select_tab(self, selected: str) -> None:
         self._tab = selected
@@ -80,14 +131,11 @@ class AdvisorReport(CenterContainer):
     def add_leader(self, nation: str, leader: str) -> None:
         self._report.add_item(f"{nation}   ·   {leader}")
 
-    def add_gold_deal(self, nation: str, direction: str, amount: int) -> None:
-        self.add_deal(nation, direction, f"{amount} gold per turn")
-
     def add_deal(self, nation: str, direction: str, item: str) -> None:
         self._report.add_item(f"{nation}   ·   {direction}   ·   {item}")
 
     def close(self) -> None:
-        self.hide()
+        self.get_tree().current_scene.call('close_active_report')
 
     def _connect(self, button: BaseButton, callback: Callable[[], None]) -> None:
         button.pressed.connect(callback)

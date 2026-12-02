@@ -16,7 +16,7 @@ class UnitInitializationTests(unittest.TestCase):
         definition = test_players.PlayerInitializationTests().definition()
         definition.world = test_scenarios.WorldTests().make_world()
         definition.scenario.sections["SLOC"] = []
-        first = UnitPrototype.from_record(Record(memoryview(prototype()), "PRTO"))
+        first = replace(UnitPrototype.from_record(Record(memoryview(prototype()), "PRTO")), worker_strength=1.0)
         definition.rules = replace(definition.rules, units=(first, replace(first, name="Worker", hp_bonus=0)),
                                    experience_levels=tuple(ExperienceLevel(name, hp, 0) for name, hp in
                                                            (("Conscript", 2), ("Regular", 3), ("Veteran", 4), ("Elite", 5))))

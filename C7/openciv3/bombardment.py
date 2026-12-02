@@ -4,19 +4,22 @@ from random import Random
 from enum import Enum
 
 from .building_rules import BuildingEffect
-from .cities import City
+from .cities import City, CityBuilding
 from .citizen_moods import recalculate_all_moods
 from .combat import Promotion, roll_promotion
 from .combat_strength import CombatRole, combat_strength
 from .diplomacy_actions import WarDeclaration, honor_mutual_protection
 from .game_state import GameState
+from .hydrology import is_water
 from strategy.grid import distance
+from .unit_animation import CombatReplay, facing_toward, record_combat
 from .unit_entry import can_carry
 from .unit_rules import UnitAbility, UnitDomain, UnitOrder
 from .unit_lifecycle import RemovalResult, remove_unit
 from .units import Unit
+from .victory import score_unit_defeat
 from .visibility import update_visibility
-from .world import Overlay, Tile
+from .world import IMPROVEMENT_UPGRADES, Overlay, Tile
 
 _IMPROVEMENTS = (Overlay.ROAD | Overlay.RAILROAD | Overlay.MINE | Overlay.IRRIGATION
                  | Overlay.FORTRESS | Overlay.BARRICADE | Overlay.AIRFIELD
@@ -24,8 +27,7 @@ _IMPROVEMENTS = (Overlay.ROAD | Overlay.RAILROAD | Overlay.MINE | Overlay.IRRIGA
 
 
 def damage_improvement(game: GameState, tile: Tile, improvement: Overlay) -> None:
-    downgrade = {Overlay.RAILROAD: Overlay.ROAD, Overlay.BARRICADE: Overlay.FORTRESS}
-    overlays = (tile.overlays & ~improvement) | downgrade.get(improvement, Overlay(0))
+    overlays = (tile.overlays & ~improvement) | IMPROVEMENT_UPGRADES.get(improvement, Overlay(0))
     installation = overlays & (Overlay.AIRFIELD | Overlay.RADAR_TOWER | Overlay.OUTPOST)
     revised = replace(tile, overlays=overlays, installation_owner=tile.installation_owner if installation else None)
     game.world = replace(game.world, tiles=tuple(revised if (item.x, item.y) == (tile.x, tile.y) else item for item in game.world.tiles))
@@ -43,12 +45,13 @@ class BombardKind(Enum):
 class BombardTarget:
     kind: BombardKind
     point: tuple[int, int]
+    opponent: int
     unit_id: int | None = None
 
 
 def can_bombard(game: GameState, unit: Unit) -> bool:
     prototype = game.scenario.rules.units[unit.prototype]
-    if prototype.bombardment_range <= 0 or unit.movement_remaining <= 0:
+    if prototype.bombard_strength <= 0 or prototype.bombardment_range <= 0 or unit.movement_remaining <= 0:
         return False
     if unit.transported_by is None:
         return True
@@ -60,42 +63,63 @@ def can_bombard(game: GameState, unit: Unit) -> bool:
                for other in game.units)
 
 
-def bombard_target(game: GameState, unit: Unit, tile: Tile, *, require_war: bool = False) -> BombardTarget | None:
+def _bombardable_wall(game: GameState, city: City) -> CityBuilding | None:
+    rules = game.scenario.rules
+    # Existing walls remain bombardment targets after the town grows.
+    return next((item for item in city.buildings
+                 if rules.buildings[item.building].is_wall
+                 and rules.buildings[item.building].bombard_defense > 0
+                 and not rules.buildings[item.building].effects & BuildingEffect.CENTER_OF_EMPIRE), None)
+
+
+def bombard_target(game: GameState, unit: Unit, tile: Tile, *, require_war: bool = False,
+                   check_range: bool = True) -> BombardTarget | None:
+    """Apply target rules independently of range when evaluating a future air base."""
     prototype = game.scenario.rules.units[unit.prototype]
     point = (tile.x, tile.y)
     source = game.world.tile_at(unit.x, unit.y)
-    if (source is None or point == (unit.x, unit.y)
-            or distance(game.world, source, tile) > prototype.bombardment_range):
+    if (prototype.bombard_strength <= 0 or source is None or point == (unit.x, unit.y)
+            or (check_range and distance(game.world, source, tile) > prototype.bombardment_range)):
         return None
-    if point not in game.visibility[unit.owner].visible:
+    knowledge = game.visibility[unit.owner]
+    in_sight = point in knowledge.visible
+    if not in_sight and point not in knowledge.known:
+        return None
+    city = next((c for c in game.cities if (c.x, c.y) == point), None)
+    # Explored cities are marked on the map even outside active sight.
+    if city is None and not in_sight:
         return None
 
     def eligible(owner: int) -> bool:
-        if owner == unit.owner:
-            return False
-        if require_war:
-            return game.diplomacy.at_war(unit.owner, owner)
-        return not game.diplomacy.locked_peace(unit.owner, owner)
+        return (owner != unit.owner and not game.diplomacy.locked_peace(unit.owner, owner)
+                and (not require_war or game.diplomacy.at_war(unit.owner, owner)))
 
-    city = next((c for c in game.cities if (c.x, c.y) == point), None)
     if city is not None and not eligible(city.owner):
         return None
-    lethal_flag = UnitAbility.LETHAL_SEA_BOMBARDMENT if tile.overlay_terrain >= 11 else UnitAbility.LETHAL_LAND_BOMBARDMENT
+    if city is not None and _bombardable_wall(game, city) is not None:
+        return BombardTarget(BombardKind.CITY, point, city.owner)
+    lethal_flag = UnitAbility.LETHAL_SEA_BOMBARDMENT if is_water(tile) else UnitAbility.LETHAL_LAND_BOMBARDMENT
     lethal = bool(prototype.abilities & lethal_flag)
     targets = [other for other in game.units
                if (other.x, other.y) == point and other.transported_by is None
                and eligible(other.owner)
-               and game.scenario.rules.units[other.prototype].defense > 0
+               and ((kind := game.scenario.rules.units[other.prototype]).attack > 0 or kind.defense > 0)
                and other.hit_points > (0 if lethal else 1)]
     if targets:
-        target = max(targets, key=lambda other: combat_strength(game, other, CombatRole.DEFENSE) * other.hit_points)
-        return BombardTarget(BombardKind.UNIT, point, target.id)
+        target = max(targets, key=lambda other: (game.diplomacy.at_war(unit.owner, other.owner),
+                                                combat_strength(game, other, CombatRole.DEFENSE) * other.hit_points))
+        return BombardTarget(BombardKind.UNIT, point, target.owner, target.id)
+    if city is not None:
+        return BombardTarget(BombardKind.CITY, point, city.owner)
     owner_city = game.ownership.get(point)
     territory = next((c.owner for c in game.cities if c.id == owner_city), None)
-    if tile.overlays & _IMPROVEMENTS and (
-            (territory is None and not require_war) or (territory is not None and eligible(territory))):
-        return BombardTarget(BombardKind.IMPROVEMENT, point)
-    return BombardTarget(BombardKind.CITY, point) if city is not None else None
+    if tile.overlays & _IMPROVEMENTS:
+        if territory in (None, unit.owner):
+            if not require_war:
+                return BombardTarget(BombardKind.IMPROVEMENT, point, unit.owner)
+        elif eligible(territory):
+            return BombardTarget(BombardKind.IMPROVEMENT, point, territory)
+    return None
 
 
 @dataclass(frozen=True)
@@ -105,6 +129,7 @@ class BombardResult:
     promotion: Promotion | None = None
     removal: RemovalResult | None = None
     protection_wars: tuple[WarDeclaration, ...] = ()
+    replay: CombatReplay | None = None
 
 
 def fire_bombardment(game: GameState, unit: Unit, tile: Tile, rng: Random, *, require_war: bool = False) -> BombardResult:
@@ -113,16 +138,24 @@ def fire_bombardment(game: GameState, unit: Unit, tile: Tile, rng: Random, *, re
         raise ValueError('This unit cannot bombard that tile')
     city = next((item for item in game.cities if (item.x, item.y) == target.point), None)
     defender = next((item for item in game.units if item.id == target.unit_id), None)
-    territory = next((item for item in game.cities if item.id == game.ownership.get(target.point)), None)
-    opponent = (defender.owner if defender is not None else city.owner if city is not None
-                else territory.owner if territory is not None else unit.owner)
+    opponent = target.opponent
     if opponent != unit.owner and not game.diplomacy.at_war(unit.owner, opponent):
         raise ValueError('Declare war before bombarding this target')
     strength = combat_strength(game, unit, CombatRole.BOMBARD)
     if strength <= 0:
         raise ValueError('This unit has no bombardment strength')
+    unit.facing_override = facing_toward(game.world, (unit.x, unit.y), target.point)
+    replay = record_combat(game, unit, defender, target.point, ranged=True)
     wars = honor_mutual_protection(game, unit.owner, opponent, target.point, rng=rng)
-    return replace(_resolve_bombardment(game, unit, tile, city, defender, strength, rng), protection_wars=wars)
+    result = _resolve_bombardment(game, unit, tile, city, defender, strength, rng)
+    if game.scenario.rules.units[unit.prototype].abilities & UnitAbility.CRUISE_MISSILE:
+        remove_unit(game, unit)
+        result = replace(result, description=f'{result.description} · {unit.name} expended')
+    if replay is not None:
+        replay = replace(replay, health_after_rounds=((unit.hit_points, defender.hit_points if defender else 0),),
+                         impact_hits=result.hits,
+                         promoted_unit=replace(unit) if result.promotion is not None else None)
+    return replace(result, protection_wars=wars, replay=replay)
 
 
 def _resolve_bombardment(game: GameState, unit: Unit, tile: Tile, city: City | None,
@@ -140,10 +173,8 @@ def _resolve_bombardment(game: GameState, unit: Unit, tile: Tile, city: City | N
         return rng.random() < strength / (strength + max(0.0, defense))
 
     limits = rules.global_rules[0]
-    if city is not None and city.size <= limits.maximum_level1_city_size:
-        walls = next((building for building in city.buildings
-                      if rules.buildings[building.building].is_wall and rules.buildings[building.building].bombard_defense > 0
-                      and not rules.buildings[building.building].effects & BuildingEffect.CENTER_OF_EMPIRE), None)
+    if city is not None:
+        walls = _bombardable_wall(game, city)
         if walls is not None:
             wall = rules.buildings[walls.building]
             if not hit(wall.bombard_defense):
@@ -153,8 +184,9 @@ def _resolve_bombardment(game: GameState, unit: Unit, tile: Tile, city: City | N
             recalculate_all_moods(game, enter_disorder=None)
             return BombardResult(1, f'{city.name} lost {wall.name}')
     if defender is not None:
-        defense = combat_strength(game, defender, CombatRole.BOMBARD_DEFENSE)
-        lethal_flag = (UnitAbility.LETHAL_SEA_BOMBARDMENT if tile.overlay_terrain >= 11
+        source = game.world.tile_at(unit.x, unit.y)
+        defense = combat_strength(game, defender, CombatRole.BOMBARD_DEFENSE, attack_from=source)
+        lethal_flag = (UnitAbility.LETHAL_SEA_BOMBARDMENT if is_water(tile)
                        else UnitAbility.LETHAL_LAND_BOMBARDMENT)
         minimum = 0 if prototype.abilities & lethal_flag else 1
         hits = 0
@@ -164,14 +196,12 @@ def _resolve_bombardment(game: GameState, unit: Unit, tile: Tile, city: City | N
             if hit(defense):
                 defender.hit_points -= 1
                 hits += 1
-        promotion = None
-        removal = None
         if defender.hit_points == 0:
-            promotion = roll_promotion(game, unit, defender, rng)
+            promotion = None if prototype.abilities & UnitAbility.CRUISE_MISSILE else roll_promotion(game, unit, defender, rng)
+            score_unit_defeat(game, unit.owner, defender.prototype)
             removal = remove_unit(game, defender)
-            game.visibility = update_visibility(game.world, game.cities, game.units, rules, game.ownership, game.visibility)
-        return BombardResult(hits, f'{defender.name} took {hits} damage' if hits else 'Bombardment missed',
-                             promotion, removal)
+            return BombardResult(hits, f'{defender.name} destroyed', promotion, removal)
+        return BombardResult(hits, f'{defender.name} took {hits} damage' if hits else 'Bombardment missed')
     if city is not None:
         buildings = [building for building in city.buildings
                      if not rules.buildings[building.building].effects & BuildingEffect.CENTER_OF_EMPIRE]
@@ -188,7 +218,8 @@ def _resolve_bombardment(game: GameState, unit: Unit, tile: Tile, city: City | N
             recalculate_all_moods(game, enter_disorder=None)
             return BombardResult(1, f'{city.name} lost one resident')
         return BombardResult(0, 'Bombardment caused no damage')
-    improvements = [flag for flag in Overlay if flag & _IMPROVEMENTS and tile.overlays & flag]
+    target_flags = tile.active_overlays & _IMPROVEMENTS
+    improvements = [flag for flag in Overlay if target_flags & flag]
     if not improvements:
         return BombardResult(0, 'Bombardment caused no damage')
     improvement = rng.choice(improvements)

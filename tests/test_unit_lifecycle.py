@@ -8,6 +8,7 @@ from openciv3.unit_lifecycle import remove_unit, disband_unit
 from openciv3.unit_missions import SettlerMission, assign_escort
 from openciv3.unit_rules import UnitAbility, UnitOrder
 from openciv3.scenario_model import MASS_REGICIDE
+from openciv3.victory_report import victory_report
 from openciv3.victory import VictoryKind, check_victory
 import test_city_production
 import test_production_eligibility
@@ -65,6 +66,9 @@ class UnitLifecycleTests(unittest.TestCase):
 
         self.assertEqual(remove_unit(game, first).defeated, ())
         self.assertIn(city, game.cities)
+        report = victory_report(game, city.owner)
+        rulers, = (section for section in report.sections if section.title == 'Mass Regicide')
+        self.assertEqual(rulers.rows[0][2:4], ('Your rulers remaining', '1'))
         result = remove_unit(game, last)
         self.assertEqual(result.defeated, (city.owner,))
         self.assertCountEqual(result.removed, (last.id, ordinary.id))

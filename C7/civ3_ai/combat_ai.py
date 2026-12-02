@@ -1,21 +1,23 @@
 """Offensive target scoring and incremental combat-plan execution.
 
-Candidates are restricted to known hostile occupations or known camps. City and
-friendly-territory bonuses compete against squared travel distance; stable map
-order breaks ties. Plans retain their remaining path across movement steps and
-are cancelled when targets disappear, routes block, or combat changes the state.
+Candidates are restricted to known hostile occupations or known camps. Fleets
+target ships in sight. Target scores combine city and friendly-territory
+bonuses with squared travel distance. Map order breaks ties. Plans retain
+their paths until targets disappear, routes block, or combat changes the state.
 """
 from dataclasses import dataclass, replace
 from random import Random
 
+from .movement import repair_path, safe_naval_route
 from openciv3.combat_strength import top_defender
 from openciv3.game_state import GameState
 from strategy.grid import distance, ring
 from openciv3.hydrology import is_water
-from openciv3.pathfinding import UnitPath, find_path
+from openciv3.naval_risk import SINKING_FLAGS, safe_sea_travel
+from openciv3.pathfinding import UnitPath, find_path, find_paths
 from openciv3.unit_entry import resolve_entry
 from openciv3.unit_movement import MoveResult, MoveStatus, apply_move_result, move_unit
-from openciv3.unit_rules import UnitDomain
+from openciv3.unit_rules import UnitAbility, UnitDomain, UnitPrototype, UnitStrategy
 from openciv3.units import Unit
 from openciv3.world import Overlay, Tile
 
@@ -50,7 +52,7 @@ def plan_camp_attack(game: GameState, unit: Unit) -> CombatPlan | None:
     camps = sorted((tile for tile in nearby if (tile.x, tile.y) != (origin.x, origin.y) and _known_camp(game, unit.owner, tile)),
                    key=lambda tile: (distance(game.world, origin, tile), tile.y, tile.x))
     for camp in camps:
-        if resolve_entry(game, unit, camp).forceable:
+        if resolve_entry(game, unit, camp).enterable:
             route = find_path(game, unit, camp)
             if route.reachable and route.steps:
                 return CombatPlan(route, 0)
@@ -59,6 +61,14 @@ def plan_camp_attack(game: GameState, unit: Unit) -> CombatPlan | None:
 
 def _enemies(game: GameState, unit: Unit, tile: Tile) -> tuple[bool, bool]:
     point = (tile.x, tile.y)
+    prototypes = game.scenario.rules.units
+    if prototypes[unit.prototype].domain == UnitDomain.SEA:
+        if not is_water(tile) or point not in game.visibility[unit.owner].visible:
+            return False, False
+        enemy_ship = any((other.x, other.y) == point and other.hit_points > 0 and other.transported_by is None
+                         and prototypes[other.prototype].domain == UnitDomain.SEA
+                         and game.diplomacy.at_war(unit.owner, other.owner) for other in game.units)
+        return False, enemy_ship
     city = any((city.x, city.y) == point and game.diplomacy.at_war(unit.owner, city.owner)
                for city in game.cities)
     # Check all occupants, so a friendly first unit cannot conceal a hostile stack.
@@ -95,31 +105,57 @@ def score_target(game: GameState, unit: Unit, tile: Tile) -> float | None:
     return score - distance(game.world, origin, tile) ** 2
 
 
-def plan_combat(game: GameState, unit: Unit) -> CombatPlan | None:
+def is_naval_combat_prototype(kind: UnitPrototype) -> bool:
+    carriers = UnitStrategy.NAVAL_TRANSPORT | UnitStrategy.NAVAL_CARRIER | UnitStrategy.NAVAL_MISSILE_TRANSPORT
+    supports_combat = not kind.strategies & carriers or bool(kind.strategies & UnitStrategy.NAVAL_POWER)
+    return (kind.domain == UnitDomain.SEA and kind.attack > 0 and kind.movement > 0
+            and not kind.abilities & UnitAbility.IMMOBILE and supports_combat)
+
+
+def _can_attack_at_sea(game: GameState, unit: Unit) -> bool:
+    return (is_naval_combat_prototype(game.scenario.rules.units[unit.prototype])
+            and not any(other.transported_by == unit.id for other in game.units))
+
+
+def plan_combat(game: GameState, unit: Unit, *, max_distance: int | None = None,
+                target_points: frozenset[tuple[int, int]] | None = None) -> CombatPlan | None:
     origin = game.world.tile_at(unit.x, unit.y)
     if origin is None:
         raise ValueError('Attacker is outside the map')
-    known = game.visibility[unit.owner].known
+    kind = game.scenario.rules.units[unit.prototype]
+    naval = kind.domain == UnitDomain.SEA
+    if naval and not _can_attack_at_sea(game, unit):
+        return None
+    target_range = 4 if max_distance is None and unit.owner == 0 else max_distance
+    knowledge = game.visibility[unit.owner]
+    known = knowledge.visible if naval else knowledge.known
     # Only occupied hostile tiles can score. Walk them in map order to retain
     # the same target for tied scores without scanning every known map tile.
     hostile_owners = {player.civilization for player in game.players
                       if game.diplomacy.at_war(unit.owner, player.civilization)}
     occupied = {(city.x, city.y) for city in game.cities if city.owner in hostile_owners}
     occupied.update((other.x, other.y) for other in game.units if other.owner in hostile_owners)
+    if target_points is not None:
+        occupied.intersection_update(target_points)
     candidates: list[tuple[float, Tile]] = []
     for x, y in sorted(occupied & known, key=lambda point: (point[1], point[0])):
         tile = game.world.tile_at(x, y)
         if tile is None:
             continue
-        if unit.owner == 0 and distance(game.world, origin, tile) > 4:
+        if target_range is not None and distance(game.world, origin, tile) > target_range:
             continue
         score = score_target(game, unit, tile)
         if score is not None:
             candidates.append((score, tile))
     # Stable map-order ties replace the legacy hash-set iteration order.
-    for score, tile in sorted(candidates, key=lambda candidate: candidate[0], reverse=True):
-        path = find_path(game, unit, tile)
-        if path.reachable:
+    candidates.sort(key=lambda candidate: candidate[0], reverse=True)
+    paths = find_paths(game, unit, [tile for _, tile in candidates])
+    avoid_wreck = naval and bool(kind.abilities & SINKING_FLAGS)
+    safe_sea = avoid_wreck and safe_sea_travel(game, unit.owner)
+    for (score, _), path in zip(candidates, paths):
+        if (path.reachable and path.steps and (max_distance is None or len(path.steps) <= max_distance)
+                and (not avoid_wreck or safe_naval_route(
+                    game, unit, kind, path, safe_sea=safe_sea, attack_destination=True))):
             return CombatPlan(path, score)
     return None
 
@@ -134,7 +170,11 @@ def advance_combat_plan(game: GameState, unit: Unit, plan: CombatPlan, *, rng: R
         return CombatStep(None)
     target = game.world.tile_at(*plan.path.destination)
     origin = game.world.tile_at(unit.x, unit.y)
-    if target is None or origin is None or origin == target or not plan.path.steps:
+    if target is None or origin is None or origin == target:
+        return CombatStep(None)
+    kind = game.scenario.rules.units[unit.prototype]
+    naval = kind.domain == UnitDomain.SEA
+    if naval and not _can_attack_at_sea(game, unit):
         return CombatStep(None)
     if not any(_enemies(game, unit, target)) and not _known_camp(game, unit.owner, target):
         return CombatStep(None)
@@ -143,11 +183,18 @@ def advance_combat_plan(game: GameState, unit: Unit, plan: CombatPlan, *, rng: R
         replacement = plan_combat(game, unit)
         if replacement is not None and replacement.path.destination != plan.path.destination:
             plan = replacement
-    result = move_unit(game, unit, game.world.tile_at(*plan.path.steps[0]), rng=rng)
-    unit = apply_move_result(unit, plan.path.steps[0], result)
+    path = repair_path(game, unit, plan.path)
+    if path is None:
+        return CombatStep(None)
+    if naval and kind.abilities & SINKING_FLAGS and not safe_naval_route(
+            game, unit, kind, path, safe_sea=safe_sea_travel(game, unit.owner), attack_destination=True):
+        return CombatStep(None)
+    point = path.steps[0]
+    result = move_unit(game, unit, game.world.tile_at(*point), rng=rng)
+    unit = apply_move_result(unit, point, result)
     if result.status == MoveStatus.EXHAUSTED:
-        return CombatStep(plan, result, unit)
+        return CombatStep(replace(plan, path=path), result, unit)
     if result.status != MoveStatus.MOVED or result.combat is not None or result.raid is not None:
         return CombatStep(None, result, unit)
-    steps = plan.path.steps[1:]
-    return CombatStep(replace(plan, path=replace(plan.path, steps=steps)) if steps else None, result, unit)
+    steps = path.steps[1:]
+    return CombatStep(replace(plan, path=replace(path, steps=steps)) if steps else None, result, unit)

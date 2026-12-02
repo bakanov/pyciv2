@@ -2,6 +2,7 @@ from dataclasses import replace
 import unittest
 
 from openciv3.city_production import create_city_unit, advance_unit_production
+from openciv3.city_economy import city_production
 from openciv3.game_state import GameState
 from openciv3.cities import CityBuilding
 from openciv3.building_rules import BuildingEffect as E
@@ -36,9 +37,14 @@ class CityProductionTests(unittest.TestCase):
         game, city = self.fixture()
         game.scenario.rules = replace(game.scenario.rules, units=(replace(game.scenario.rules.units[0], population_cost=3),))
         city.shields_stored = 100
+        estimate = city_production(game, city, 0)
+        self.assertEqual((estimate.turns, estimate.population_needed), (None, 4))
         self.assertIsNone(advance_unit_production(game, city, 0))
         self.assertEqual(city.shields_stored, 10)
         game.scenario.rules = replace(game.scenario.rules, units=(replace(game.scenario.rules.units[0], population_cost=2),))
+        city.disorder = True
+        estimate = city_production(game, city, 0)
+        self.assertEqual((estimate.useful, estimate.turns, estimate.population_needed), (0, 1, None))
         self.assertIsNotNone(advance_unit_production(game, city, 0))
         self.assertEqual(city.size, 1)
         game.validate()

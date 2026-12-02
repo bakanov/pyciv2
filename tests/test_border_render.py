@@ -29,19 +29,31 @@ class BorderRenderTests(unittest.TestCase):
         cities = [test_borders.city(0, 10, 10), test_borders.city(1, 11, 9)]
         cities[1].owner = cities[0].owner
         ownership = {(10, 10): 0, (11, 9): 1}
-        draws = border_draws(world, camera, cities, ownership, 0, set(ownership))
+        draws = border_draws(world, camera, cities, ownership, set(ownership))
         self.assertEqual(len(draws), 6)
         cities[1].owner = cities[0].owner + 1
-        self.assertEqual(len(border_draws(world, camera, cities, ownership, 0, set(ownership))), 8)
-        self.assertEqual(border_draws(world, camera, cities, ownership, 0, set()), [])
+        self.assertEqual(len(border_draws(world, camera, cities, ownership, set(ownership))), 8)
+        self.assertEqual(border_draws(world, camera, cities, ownership, set()), [])
 
     def test_map_boundary_and_wrapped_ownership(self):
         world = test_borders.world_map()
         camera = MapCamera(world.width, world.height, False, False, 800, 600)
         cities = [test_borders.city(0, 0, 0)]
         ownership = {(0, 0): 0, (19, 19): 0}
-        draws = border_draws(world, camera, cities, ownership, 0, {(0, 0)})
+        draws = border_draws(world, camera, cities, ownership, {(0, 0)})
         self.assertEqual(len(draws), 4)
         wrapped = replace(world, wrap_x=True, wrap_y=True)
-        draws = border_draws(wrapped, camera, cities, ownership, 0, {(0, 0)})
+        draws = border_draws(wrapped, camera, cities, ownership, {(0, 0)})
         self.assertNotIn('NORTHWEST', [draw.direction for draw in draws])
+
+    def test_hilly_border_uses_relief_art_when_both_tiles_are_hilly(self):
+        world = test_borders.world_map()
+        relief = {(10, 10): 5, (9, 9): 6, (11, 11): 10}
+        world = replace(world, tiles=tuple(replace(tile, overlay_terrain=relief.get((tile.x, tile.y), 2))
+                                           for tile in world.tiles))
+        camera = MapCamera(world.width, world.height, False, False, 800, 600)
+        camera.center_on(10, 10)
+        cities = [test_borders.city(0, 10, 10)]
+        ownership = {(10, 10): 0}
+        draws = border_draws(world, camera, cities, ownership, set(ownership))
+        self.assertEqual({draw.direction for draw in draws if draw.hilly}, {'NORTHWEST', 'SOUTHEAST'})

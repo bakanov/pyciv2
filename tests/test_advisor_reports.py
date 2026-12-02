@@ -52,7 +52,7 @@ class AdvisorReportTests(unittest.TestCase):
         rows = resource_report(game, player.civilization)
         self.assertEqual([(row.name, row.controlled, row.connected, row.luxury) for row in rows], [('Silk', 1, 1, True)])
         city.capital = False
-        self.assertEqual(resource_report(game, player.civilization)[0].connected, 0)
+        self.assertEqual(resource_report(game, player.civilization)[0].connected, 1)
         player.known_technologies.add(999)
         self.assertEqual([row.name for row in resource_report(game, player.civilization)], ['Iron', 'Silk'])
 

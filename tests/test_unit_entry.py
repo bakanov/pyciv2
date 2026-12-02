@@ -6,7 +6,7 @@ from openciv3.city_production import create_city_unit
 from openciv3.diplomacy import Relationship
 from openciv3.json_rules import decode_rule_catalog, records
 from openciv3.standalone import load_ruleset
-from openciv3.unit_entry import EntryIntent as I, can_carry, resolve_entry, transports_to_board, free_capacity
+from openciv3.unit_entry import EntryIndex, EntryIntent as I, can_carry, resolve_entry, transports_to_board, free_capacity
 from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder
 from openciv3.world import Overlay
 import test_city_production
@@ -90,23 +90,29 @@ class UnitEntryTests(unittest.TestCase):
 
     def test_transport_capacity_and_preference(self):
         game, unit, tile = self.fixture()
-        transport = replace(game.scenario.rules.units[0], domain=UnitDomain.SEA, orders=UnitOrder.UNLOAD, capacity=2)
-        game.scenario.rules = replace(game.scenario.rules, units=(*game.scenario.rules.units, transport))
+        transport = replace(game.scenario.rules.units[0], domain=UnitDomain.SEA, orders=UnitOrder.UNLOAD, capacity=3)
+        game.scenario.rules = replace(game.scenario.rules,
+                                      units=(*game.scenario.rules.units, transport, replace(transport, capacity=5)))
         empty = replace(unit, id=1, prototype=1, x=12)
         occupied = replace(empty, id=2)
         cargo = replace(unit, id=3, x=12, transported_by=2)
-        game.units.extend((empty, occupied, cargo))
+        crowded = replace(empty, id=5, prototype=2)
+        game.units.extend((empty, occupied, cargo, crowded))
+        game.units.extend(replace(cargo, id=index, transported_by=crowded.id) for index in range(6, 10))
         water = replace(tile, base_terrain=11)
-        self.assertEqual([u.id for u in transports_to_board(game, unit, water)], [2, 1])
+        self.assertEqual([u.id for u in transports_to_board(game, unit, water)], [1, 2, 5])
         self.assertEqual(resolve_entry(game, unit, water), I.LOAD)
-        self.assertEqual(free_capacity(game, occupied), 1)
-        game.units.append(replace(cargo, id=4))
-        self.assertEqual([u.id for u in transports_to_board(game, unit, water)], [1])
+        self.assertEqual(resolve_entry(game, unit, water, index=EntryIndex.from_game(game)), I.LOAD)
+        self.assertEqual(free_capacity(game, occupied), 2)
+        game.units.extend((replace(cargo, id=4), replace(cargo, id=10)))
+        self.assertEqual([u.id for u in transports_to_board(game, unit, water)], [1, 5])
+        crowded.hit_points = 0
         empty.hit_points = 0
         self.assertEqual(transports_to_board(game, unit, water), [])
         empty.hit_points = 1
         empty.owner = 1
         self.assertEqual(resolve_entry(game, unit, water), I.DISABLED)
+        self.assertEqual(resolve_entry(game, unit, water, index=EntryIndex.from_game(game)), I.DISABLED)
 
     def test_transport_specializations_filter_ground_passengers(self):
         game, unit, tile = self.fixture()

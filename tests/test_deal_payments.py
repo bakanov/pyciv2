@@ -33,15 +33,21 @@ class DealPaymentTests(unittest.TestCase):
         self.assertEqual(player.gold, 1000 + before.net_gold + 12)
         self.assertEqual(result.science_income, before.beakers)
 
-    def test_cityless_payment_and_war_cancellation(self):
+    def test_cityless_treasury_suspends_payments_until_a_city_is_owned(self):
         game, player, other = self.fixture()
         deal = RecurringDeal(T.GOLD, K.GOLD_PER_TURN, D.INBOUND, gold=9)
         game.diplomacy.relationships[player.civilization, other.civilization].deals.append(deal)
         game.diplomacy.relationships[other.civilization, player.civilization].deals.append(deal.counterpart())
+        cities = game.cities.copy()
         game.cities.clear()
-        self.assertEqual(player_commerce(game, player).net_gold, 9)
-        self.assertEqual(player_commerce(game, other).net_gold, -9)
+        other.gold = 0
+        self.assertEqual(player_commerce(game, player).from_other_civilizations, 0)
+        self.assertEqual(player_commerce(game, other).to_other_civilizations, 0)
+        result = settle_treasury(game, other, rng=Random(0))
+        self.assertEqual((other.gold, result.net_gold, result.removed_units), (0, 0, ()))
+        self.assertEqual((result.science_cuts, result.luxury_cuts), (0, 0))
+        game.cities.extend(cities)
+        self.assertEqual(player_commerce(game, player).from_other_civilizations, 9)
         declare_war(game, player.civilization, other.civilization, rng=Random(0))
-        self.assertEqual(player_commerce(game, player).net_gold, 0)
-        self.assertEqual(player_commerce(game, other).net_gold, 0)
+        self.assertEqual(player_commerce(game, player).from_other_civilizations, 0)
         self.assertTrue(all(not relation.deals for relation in game.diplomacy.relationships.values()))

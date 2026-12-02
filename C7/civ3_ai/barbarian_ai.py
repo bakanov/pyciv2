@@ -8,7 +8,8 @@ from .explorer_ai import advance_exploration_plan, plan_exploration
 from openciv3.game_state import GameState
 from openciv3.pathfinding import EPSILON
 from openciv3.turn_phases import end_player_movement_state
-from openciv3.unit_movement import MoveResult, MoveStatus, apply_move_result
+from openciv3.unit_movement import MoveResult, MoveStatus
+from openciv3.unit_rules import UnitAbility
 from openciv3.unit_turns import fortify_unit_state, wake_unit_state
 from openciv3.units import Unit
 from openciv3.visibility import unit_sight, update_visibility
@@ -33,7 +34,11 @@ def should_wake(game: GameState, unit: Unit) -> bool:
     tile = game.world.tile_at(unit.x, unit.y)
     if tile is None:
         raise ValueError('Barbarian is outside the map')
-    visible = unit_sight(game.world, tile, terrains=game.scenario.rules.terrains)
+    rules = game.scenario.rules
+    radar = any((other.x, other.y) == (tile.x, tile.y) and rules.units[other.prototype].abilities & UnitAbility.RADAR
+                for other in game.units)
+    radius = rules.global_rules[0].radar_tile_visibility if rules.global_rules else 2
+    visible = unit_sight(game.world, tile, radar=radar, radar_radius=radius, terrains=rules.terrains)
     return any(point in game.ownership for point in visible) or any(
         other.owner != unit.owner and (other.x, other.y) in visible for other in game.units)
 
@@ -61,11 +66,11 @@ def play_barbarian_unit_state(game: GameState, unit: Unit, *, rng: Random) -> tu
         if engage:
             moves: list[MoveResult] = []
             while combat is not None and unit.movement_remaining > EPSILON:
-                point = combat.path.steps[0]
                 step = advance_combat_plan(game, unit, combat, rng=rng)
                 combat = step.plan
+                if step.unit is not None:
+                    unit = step.unit
                 if step.movement is not None:
-                    unit = apply_move_result(unit, point, step.movement)
                     moves.append(step.movement)
                     if step.movement.status == MoveStatus.EXHAUSTED:
                         break
@@ -76,16 +81,18 @@ def play_barbarian_unit_state(game: GameState, unit: Unit, *, rng: Random) -> tu
             if exploration is not None:
                 moves = []
                 while exploration is not None and unit.movement_remaining > EPSILON:
-                    point = exploration.path.steps[0]
                     result = advance_exploration_plan(game, unit, exploration, rng=rng)
                     exploration = result.plan
+                    if result.unit is not None:
+                        unit = result.unit
                     if result.movement is not None:
-                        unit = apply_move_result(unit, point, result.movement)
                         moves.append(result.movement)
                         if result.movement.status == MoveStatus.EXHAUSTED:
                             break
                 return unit, BarbarianTurn(unit.id, BarbarianAction.EXPLORE, tuple(moves))
-    unit = fortify_unit_state(unit)
+    if unit.movement_remaining <= EPSILON:
+        return unit, BarbarianTurn(unit.id, BarbarianAction.SLEEP)
+    unit = fortify_unit_state(unit, game=game)
     return unit, BarbarianTurn(unit.id, BarbarianAction.DEFEND)
 
 

@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import re
 
+from .text_encoding import read_civ3_text
+
 _LINK = re.compile(r'\$LINK<([^=<>]+)=([^>]+)>')
 _MARKDOWN_LINK = re.compile(r'\[([^\]]+)\]\(key:[^)]+\)')
 
@@ -78,11 +80,11 @@ class Codex:
         return codex
 
     @classmethod
-    def load_layers(cls, paths: Iterable[Path], encoding: str = 'cp1252') -> 'Codex':
+    def load_layers(cls, paths: Iterable[Path], encoding: str | None = None) -> 'Codex':
         codex = cls()
         for path in paths:
             try:
-                source = cls.parse(path.read_text(encoding=encoding, errors='replace'))
+                source = cls.parse(read_civ3_text(path, encoding))
             except OSError:
                 continue
             for key, entry in source.entries.items():

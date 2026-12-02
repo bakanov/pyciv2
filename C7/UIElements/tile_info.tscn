@@ -1,0 +1,91 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://UIElements/tile_info.gd" id="1"]
+[ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="2"]
+[ext_resource type="Script" path="res://UIElements/Civ3TextureButton.py" id="3"]
+
+[sub_resource type="StyleBoxFlat" id="details"]
+content_margin_left = 6.0
+content_margin_top = 5.0
+content_margin_right = 6.0
+content_margin_bottom = 5.0
+bg_color = Color(0.11, 0.11, 0.11, 0.91)
+
+[node name="TileInfo" type="Control"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+z_index = 4
+script = ExtResource("1")
+
+[node name="Box" type="Control" parent="."]
+layout_mode = 0
+offset_right = 196.0
+offset_bottom = 173.0
+
+[node name="Background" type="TextureRect" parent="Box"]
+layout_mode = 0
+offset_right = 196.0
+offset_bottom = 173.0
+mouse_filter = 2
+expand_mode = 1
+script = ExtResource("2")
+textureConfigKey = "tileinfo.box"
+
+[node name="Close" type="TextureButton" parent="Box"]
+layout_mode = 0
+offset_left = 171.0
+offset_top = 10.0
+offset_right = 186.0
+offset_bottom = 29.0
+focus_mode = 0
+tooltip_text = "Close Terrain Info"
+script = ExtResource("3")
+textureConfigKey = "ui.cancel"
+
+[node name="Terrain" type="Label" parent="Box"]
+layout_mode = 0
+offset_left = 24.0
+offset_top = 105.0
+offset_right = 122.0
+mouse_filter = 0
+theme_override_constants/line_spacing = 0
+theme_override_font_sizes/font_size = 12
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="Yields" type="Label" parent="Box"]
+layout_mode = 0
+offset_left = 124.0
+offset_top = 105.0
+offset_right = 181.0
+theme_override_constants/line_spacing = 0
+theme_override_font_sizes/font_size = 12
+
+[node name="Unknown" type="Label" parent="Box"]
+layout_mode = 0
+offset_left = 16.0
+offset_top = 105.0
+offset_right = 180.0
+offset_bottom = 151.0
+theme_override_font_sizes/font_size = 12
+text = "No information available"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Details" type="PanelContainer" parent="Box"]
+layout_mode = 0
+offset_top = 173.0
+offset_right = 196.0
+theme_override_styles/panel = SubResource("details")
+
+[node name="Text" type="RichTextLabel" parent="Box/Details"]
+layout_mode = 2
+theme_override_colors/default_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/normal_font_size = 12
+
+[connection signal="pressed" from="Box/Close" to="." method="hide"]

@@ -57,22 +57,31 @@ func run_test() -> void:
     await RenderingServer.frame_post_draw
     root.get_texture().get_image().save_png("res://../.tools/python-player-setup.png")
     current_scene.get_node("Background/Confirm").emit_signal("pressed")
-    var ready := false
+    var dawn: AcceptDialog
     for step in range(1500):
         await create_timer(0.05).timeout
         if current_scene.has_node("LoadError") and current_scene.get_node("LoadError").visible:
             push_error(current_scene.get_node("LoadError").dialog_text)
             quit(1)
             return
-        if current_scene.scene_file_path == "res://PythonGame.tscn" and current_scene.call("awaiting_human"):
-            ready = true
+        if current_scene.scene_file_path == "res://PythonGame.tscn":
+            dawn = current_scene.get_node("DawnOfCivilization")
+            if dawn.visible:
+                break
+    assert(dawn != null and dawn.visible, "Custom setup did not show Dawn of Civilization")
+    assert(not current_scene.call("awaiting_human"))
+    assert(setup.call("check_dawn_message", dawn.get_node("Contents/Message").text))
+    dawn.get_node("Contents/Acknowledge").emit_signal("pressed")
+    for step in range(100):
+        await process_frame
+        if current_scene.call("awaiting_human"):
             break
-    assert(ready, "Custom setup did not enter gameplay")
+    assert(not dawn.visible and current_scene.call("awaiting_human"), "Custom setup did not enter gameplay")
     assert(setup.call("check_custom_setup"))
     await RenderingServer.frame_post_draw
     assert(current_scene.get_node("Map").call("unit_count") > 0)
     root.get_texture().get_image().save_png("res://../.tools/python-custom-game.png")
-    print("WORLD_SETUP_SMOKE: PASS — menu, world choices, seed validation, opponent controls, persistence and generated gameplay")
+    print("WORLD_SETUP_SMOKE: PASS — menu, world choices, seed validation, opponents, persistence and Dawn acknowledgement")
     current_scene.queue_free()
     setup.queue_free()
     fixture.queue_free()

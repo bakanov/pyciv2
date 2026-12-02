@@ -1,7 +1,7 @@
 from dataclasses import replace
 import unittest
 
-from openciv3.city_production import advance_building_production, select_most_expensive
+from openciv3.city_production import WonderRaceLoss, advance_building_production
 from openciv3.building_rules import BuildingEffect as E
 from openciv3.inflows import Inflow
 import test_production_eligibility
@@ -32,9 +32,29 @@ class BuildingCompletionTests(unittest.TestCase):
         rival = replace(city, id=1, owner=1, x=14, buildings=[], residents=list(city.residents), shields_stored=33)
         game.cities.append(rival)
         city.shields_stored = 999
-        self.assertIsNotNone(advance_building_production(game, city, 0))
+        losses: list[WonderRaceLoss] = []
+        self.assertIsNotNone(advance_building_production(game, city, 0, wonder_race_losses=losses))
         self.assertIn(0, game.great_wonders_built)
         self.assertEqual((rival.producing_building, rival.shields_stored), (1, 33))
+        self.assertEqual(losses, [WonderRaceLoss(rival.owner, rival.name, building.name, 'Alternative')])
+
+    def test_scientific_wonder_adds_two_free_advances_once(self):
+        game, city = self.fixture()
+        building = game.scenario.rules.buildings[0]
+        wonder = replace(building, effects=E.WONDER | E.TWO_FREE_ADVANCES,
+                         gain_in_every_city=-1, gain_in_every_city_on_continent=-1)
+        game.scenario.rules = replace(game.scenario.rules, buildings=(wonder,))
+        player = game.players[city.owner]
+        player.free_technologies = 1
+        self.assertIsNone(advance_building_production(game, city, 0))
+        self.assertEqual(player.free_technologies, 1)
+
+        city.shields_stored = 999
+        self.assertIsNotNone(advance_building_production(game, city, 0))
+        self.assertEqual(player.free_technologies, 3)
+        city.select_building(0)
+        self.assertIsNone(advance_building_production(game, city, 0))
+        self.assertEqual(player.free_technologies, 3)
 
     def test_fallback_to_wealth_and_duplicate_completion_prevented(self):
         game, city = self.fixture()

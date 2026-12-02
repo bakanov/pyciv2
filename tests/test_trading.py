@@ -82,6 +82,12 @@ class TradingTests(unittest.TestCase):
 
     def test_recurring_gold_reserves_income_and_leaves_current_treasury_intact(self):
         game, left, right = self.fixture()
+        capital = game.cities[0]
+        city_id = game.allocate_city_id()
+        resident = replace(capital.residents[0], nationality=right.civilization, city=city_id, tile_worked=None)
+        game.cities.append(replace(capital, id=city_id, owner=right.civilization, x=capital.x + 4,
+                                   residents=[resident], buildings=[], culture={right.civilization: 0}))
+        right.tax_rate, right.science_rate, right.luxury_rate = 0, 10, 0
         offer = TradeOffer(gold_per_turn=3)
         self.assertEqual(offer.value_for(game, right.civilization), 60)
         execute_deal(game, TradeDeal(left.civilization, right.civilization, offer, TradeOffer()))
@@ -160,6 +166,13 @@ class TradingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'known eligible'):
             execute_deal(game, offer)
         game.turn += 20
+        membership = game.diplomacy.membership
+        game.diplomacy.membership = {**membership, lhs: 1, rhs: 1}
+        self.assertEqual(expire_deals(game, lhs), ())
+        self.assertEqual(game.diplomacy.active_trade_embargoes(game.turn), network_pairs)
+        with self.assertRaisesRegex(ValueError, 'known eligible'):
+            execute_deal(game, offer)
+        game.diplomacy.membership = membership
         expire_deals(game, lhs)
         self.assertFalse(game.diplomacy.active_trade_embargoes(game.turn))
         self.assertEqual(proposal_values(game, offer), (0, 0))

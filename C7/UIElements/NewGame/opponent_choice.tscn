@@ -1,4 +1,4 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [sub_resource type="StyleBoxFlat" id="outline"]
 bg_color = Color(1, 1, 1, 0)
@@ -12,7 +12,11 @@ content_margin_right = 4.0
 content_margin_top = 4.0
 content_margin_bottom = 4.0
 
+[sub_resource type="Theme" id="popup_theme"]
+PopupMenu/styles/panel = SubResource("outline")
+
 [node name="Opponent" type="OptionButton"]
+theme = SubResource("popup_theme")
 theme_override_styles/normal = SubResource("outline")
 theme_override_styles/hover = SubResource("outline")
 theme_override_styles/pressed = SubResource("outline")

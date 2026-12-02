@@ -1,5 +1,4 @@
 """JSON media catalogs and Civ III's case-insensitive asset search order."""
-import copy
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,17 +10,14 @@ from .pcx import Crop
 from .settings import Settings
 from .atlas import crop_region
 
+_CLASSIC_LAYERS = ("Conquests", "civ3PTW", "")
 
-def merge_patch(target: Json, patch: Json) -> Json:
-    if not isinstance(patch, dict):
-        return copy.deepcopy(patch)
-    result: dict[str, Json] = copy.deepcopy(target) if isinstance(target, dict) else {}
-    for key, value in patch.items():
-        if value is None:
-            result.pop(key, None)
-        else:
-            result[key] = merge_patch(result.get(key), value)
-    return result
+
+def _classic_candidates(root: Path, path: str) -> Iterator[Path]:
+    for prefix in _CLASSIC_LAYERS:
+        found = case_insensitive_file(root, f"{prefix}/{path}")
+        if found is not None:
+            yield found
 
 
 @dataclass(frozen=True)
@@ -59,21 +55,10 @@ class MediaCatalog:
         self.project = project
         self.settings = settings
         self.mod_paths: list[str] = []
-        self.textures: dict[str, Json] = {}
-        self.audio: dict[str, str] = {}
-        self.reload()
-
-    def reload(self) -> None:
-        textures: Json = read_object(self.project / "GameModes/civ3/textures.json")
-        audio = read_object(self.project / "GameModes/civ3/audio.json")
-        if self.settings.standalone:
-            textures = merge_patch(textures, read_object(self.project / "GameModes/standalone/textures.json"))
-            audio.update(read_object(self.project / "GameModes/standalone/audio.json"))
-        if not isinstance(textures, dict):
-            raise ValueError("Texture catalog must be an object")
+        self.textures = read_object(project / "GameModes/civ3/textures.json")
+        audio = read_object(project / "GameModes/civ3/audio.json")
         if not all(isinstance(value, str) for value in audio.values()):
             raise ValueError("Audio catalog paths must be strings")
-        self.textures = textures
         self.audio = cast(dict[str, str], audio)
 
     def texture(self, key: str) -> TextureSpec:
@@ -89,7 +74,6 @@ class MediaCatalog:
 
     def atlas_texture(self, key: str, index: int = 0, *, era: int = 0,
                       kind: str = '', path_key: str = 'path') -> TextureSpec:
-        """Resolve a dynamic atlas descriptor after standalone catalog merging."""
         entry = self._texture_entry(key)
         if not isinstance(entry, dict) or not isinstance(entry.get('layout'), str):
             raise ValueError(f'Missing atlas layout: {key}')
@@ -101,44 +85,25 @@ class MediaCatalog:
         descriptor['crop_region'] = list(crop_region(cast(str, entry['layout']), index, era, kind))
         return TextureSpec.parse(descriptor)
 
-    def technology_thumbnail(self, key: str, classic_path: str) -> TextureSpec | None:
-        entry = self._texture_entry('tech_icons.small')
-        if not isinstance(entry, dict) or entry.get('layout') != 'technology_replacement':
-            return TextureSpec.parse(classic_path) if classic_path else None
-        extra = entry.get('extra_data')
-        if not isinstance(extra, dict):
-            raise ValueError('Missing technology replacement catalog')
-        directory, icons, fallback = extra.get('directory'), extra.get('icons'), extra.get('fallback')
-        if not isinstance(directory, str) or not isinstance(icons, dict) or not isinstance(fallback, str):
-            raise ValueError('Invalid technology replacement catalog')
-        filename = icons.get(key, fallback)
-        if not isinstance(filename, str):
-            raise ValueError(f'Invalid technology replacement for {key}')
-        descriptor = dict(entry)
-        descriptor['path'] = directory.rstrip('/') + '/' + filename
-        return TextureSpec.parse(descriptor)
+    def base_terrain_paths(self) -> tuple[str, ...]:
+        entry = self._texture_entry('terrain.base')
+        extra = entry.get('extra_data') if isinstance(entry, dict) else None
+        paths = extra.get('triple_sheets') if isinstance(extra, dict) else None
+        if not isinstance(paths, list) or not paths or not all(isinstance(path, str) for path in paths):
+            raise ValueError('Missing base terrain sheets in the media catalog')
+        return tuple(cast(list[str], paths))
 
     def _candidates(self, path: str) -> Iterator[Path]:
         root = self.settings.civ3_root
-        prefixes = ("", "Conquests/Conquests", "Conquests/Scenarios", "civ3PTW/Scenarios")
-        if root:
-            for mod in self.mod_paths:
-                for prefix in prefixes:
-                    found = case_insensitive_file(root, f"{prefix}/{mod}/{path}")
-                    if found:
-                        yield found
-        packaged = case_insensitive_file(self.project / "Assets", path)
-        if self.settings.standalone:
-            if packaged:
-                yield packaged
+        if root is None:
             return
-        if root:
-            for prefix in ("Conquests", "civ3PTW", ""):
-                found = case_insensitive_file(root, f"{prefix}/{path}")
+        prefixes = ("", "Conquests/Conquests", "Conquests/Scenarios", "civ3PTW/Scenarios")
+        for mod in self.mod_paths:
+            for prefix in prefixes:
+                found = case_insensitive_file(root, f"{prefix}/{mod}/{path}")
                 if found:
                     yield found
-        if packaged:
-            yield packaged
+        yield from _classic_candidates(root, path)
 
     def resolve(self, path: str) -> Path:
         found = next(self._candidates(path), None)
@@ -154,9 +119,15 @@ class MediaCatalog:
         return found
 
     def classic_available(self, root: Path | None = None) -> bool:
-        root = root if root is not None else self.settings.civ3_root
-        return root is not None and any(case_insensitive_file(root, prefix + "Art/buttonsFINAL.pcx")
-                                       for prefix in ("Conquests/", "civ3PTW/", ""))
+        return not self.missing_classic_files(root)
 
-    def standalone_available(self) -> bool:
-        return case_insensitive_file(self.project / 'Assets', 'Art/buttonsFINAL.png') is not None
+    def missing_classic_files(self, root: Path | None = None) -> tuple[str, ...]:
+        """Report missing shared files needed to open the menu and start a map."""
+        root = root if root is not None else self.settings.civ3_root
+        rules = 'Conquests/conquests.biq'
+        media = (self.texture('ui.button.inactive').path, 'Text/PediaIcons.txt',
+                 self.texture('terrain.fog_of_war').path, *self.base_terrain_paths())
+        if root is None:
+            return (rules, *media)
+        missing_rules = (rules,) if case_insensitive_file(root, rules) is None else ()
+        return (*missing_rules, *(path for path in media if next(_classic_candidates(root, path), None) is None))

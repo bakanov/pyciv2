@@ -1,11 +1,13 @@
 """Standalone unit rules and art replacements, formerly a Lua modifier."""
 from copy import deepcopy
+from functools import cache
 from pathlib import Path
 
 from .json_io import Json, read_object
 
+@cache
 def _load_unit_art() -> dict[str, str]:
-    path = Path('GameModes/standalone/unit-art.json')
+    path = Path(__file__).resolve().parents[1] / 'GameModes/standalone/unit-art.json'
     result: dict[str, str] = {}
     for unit, art in read_object(path).items():
         if not isinstance(art, str):
@@ -14,11 +16,8 @@ def _load_unit_art() -> dict[str, str]:
     return result
 
 
-UNIT_ART = _load_unit_art()
-
-
 def replacement_art(name: str) -> str:
-    replacement = UNIT_ART.get(name)
+    replacement = _load_unit_art().get(name)
     if replacement is None:
         raise ValueError(f'No standalone art replacement for unit: {name}')
     return replacement
@@ -26,6 +25,7 @@ def replacement_art(name: str) -> str:
 
 def standalone_ruleset(base: dict[str, Json]) -> dict[str, Json]:
     """Copy a base ruleset, retaining supported units and removing dead upgrades."""
+    replacement_art_by_name = _load_unit_art()
     result = deepcopy(base)
     prototypes = result.get('unitPrototypes')
     if not isinstance(prototypes, list):
@@ -36,7 +36,7 @@ def standalone_ruleset(base: dict[str, Json]) -> dict[str, Json]:
             raise ValueError('Each unit prototype must have a name')
         name = prototype['name']
         assert isinstance(name, str)
-        replacement = UNIT_ART.get(name)
+        replacement = replacement_art_by_name.get(name)
         if replacement is None:
             continue
         art = prototype.get('art')
@@ -53,7 +53,7 @@ def standalone_ruleset(base: dict[str, Json]) -> dict[str, Json]:
         if not isinstance(upgrades, list) or any(not isinstance(target, str) for target in upgrades):
             raise ValueError(f'Invalid upgrade list for {name}')
         prototype['upgradesTo'] = [
-            target for target in upgrades if isinstance(target, str) and target in UNIT_ART
+            target for target in upgrades if isinstance(target, str) and target in replacement_art_by_name
         ]
         supported.append(prototype)
     result['unitPrototypes'] = supported

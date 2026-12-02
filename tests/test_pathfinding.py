@@ -1,7 +1,7 @@
 from dataclasses import replace
 import unittest
 
-from openciv3.pathfinding import find_path, movement_cost, UnitPath
+from openciv3.pathfinding import find_goto_path, find_path, find_paths, movement_cost, UnitPath
 from openciv3.unit_movement import MoveStatus, move_unit
 from openciv3.rules import TechnologyEffect
 from openciv3.unit_rules import UnitAbility, UnitDomain
@@ -120,6 +120,16 @@ class PathfindingTests(unittest.TestCase):
         self.assertNotIn((12,10), path.steps)
         self.assertEqual(path.steps[-1], (14,10))
 
+    def test_adjacent_goto_crosses_river_directly_even_with_a_shorter_road_detour(self):
+        game, unit = self.fixture()
+        self.change(game, (10, 10), overlays=Overlay.ROAD, river_connections=1 << 1)
+        self.change(game, (12, 10), overlays=Overlay.ROAD)
+        target = self.change(game, (11, 9), overlays=Overlay.ROAD)
+        game.players[unit.owner].known_technologies.clear()
+
+        self.assertEqual(find_path(game, unit, target).steps, ((12, 10), (11, 9)))
+        self.assertEqual(find_goto_path(game, unit, target).steps, ((11, 9),))
+
     def test_unreachable_and_same_tile_are_distinct(self):
         game, unit = self.fixture()
         current = game.world.tile_at(10,10)
@@ -155,6 +165,18 @@ class PathfindingTests(unittest.TestCase):
         self.assertEqual(find_path(game, unit, target).steps, ((12,10),))
         self.assertNotIn((12,10), find_path(game, unit, game.world.tile_at(14,10)).steps)
 
+    def test_ranked_paths_skip_unreachable_targets_and_do_not_cross_hostile_goals(self):
+        game, unit = self.fixture()
+        game.units.append(replace(unit, id=1, owner=1, x=12))
+        unreachable = self.change(game, (10, 8), base_terrain=11)
+        hostile = game.world.tile_at(12, 10)
+        farther = game.world.tile_at(14, 10)
+        blocked_path, attack_path, detour = find_paths(game, unit, (unreachable, hostile, farther))
+        self.assertFalse(blocked_path.reachable)
+        self.assertEqual(attack_path.steps, ((12, 10),))
+        self.assertTrue(detour.reachable)
+        self.assertNotIn((12, 10), detour.steps)
+
     def test_naval_land_strip_requires_detour(self):
         game, unit = self.fixture()
         game.scenario.rules = replace(game.scenario.rules,
@@ -164,3 +186,4 @@ class PathfindingTests(unittest.TestCase):
         path = find_path(game, unit, game.world.tile_at(12,10))
         self.assertTrue(path.reachable)
         self.assertGreater(len(path.steps), 1)
+        self.assertEqual(find_goto_path(game, unit, game.world.tile_at(12,10)), path)

@@ -10,10 +10,12 @@ from py4godot.classes.HSlider import HSlider
 from py4godot.classes.HBoxContainer import HBoxContainer
 from py4godot.classes.TextureRect import TextureRect
 from py4godot.classes.TextureButton import TextureButton
+from py4godot.classes.TextServer import OverrunBehavior
 from py4godot.classes.OptionButton import OptionButton
 from py4godot.classes.AcceptDialog import AcceptDialog
 from py4godot.classes.ConfirmationDialog import ConfirmationDialog
 from py4godot.classes.core import Vector2, Color
+from openciv3.cities import CitizenMood
 from openciv3.runtime import services
 from openciv3.domestic_report import domestic_report
 from openciv3.godot_media import load_texture, load_descriptor
@@ -30,7 +32,7 @@ class DomesticAdvisor(CenterContainer):
     def _ready(self) -> None:
         self._connections = []
         self._rows = []
-        self._connect(cast(BaseButton, self.get_node('Background/Close')), self.hide)
+        self._connect(cast(BaseButton, self.get_node('Background/Close')), self.close)
         self._connect(cast(BaseButton, self.get_node('Background/ChangeGovernment')), self.change_government)
         cast(HSlider, self.get_node('Background/ScienceSlider')).value_changed.connect(self.change_science)
         cast(HSlider, self.get_node('Background/LuxurySlider')).value_changed.connect(self.change_luxury)
@@ -56,7 +58,8 @@ class DomesticAdvisor(CenterContainer):
         cast(Label, self.get_node('Background/' + path)).text = text
 
     def ShowAdvisor(self) -> None:
-        game = services().pending_game
+        runtime = services()
+        game = runtime.pending_game
         if game is None:
             return
         player = game.players[game.human_player]
@@ -64,6 +67,10 @@ class DomesticAdvisor(CenterContainer):
         self._refreshing = True
         cast(HSlider, self.get_node('Background/ScienceSlider')).set_value_no_signal(report.science_rate)
         cast(HSlider, self.get_node('Background/LuxurySlider')).set_value_no_signal(report.luxury_rate)
+        for name in ('ScienceSlider', 'LuxurySlider'):
+            cast(HSlider, self.get_node('Background/' + name)).editable = not runtime.observer_mode
+        for name in ('MoreScience', 'LessScience', 'MoreLuxury', 'LessLuxury'):
+            cast(BaseButton, self.get_node('Background/' + name)).disabled = runtime.observer_mode
         self._text('ScienceRate', f'{report.science_rate * 10}%')
         self._text('LuxuryRate', f'{report.luxury_rate * 10}%')
         self._text('ChangeGovernment/GovernmentLabel', report.government)
@@ -77,12 +84,13 @@ class DomesticAdvisor(CenterContainer):
         self._text('Growth', 'Growing!' if c.net_gold > 0 else 'Shrinking!' if c.net_gold < 0 else 'Balanced')
         science = 'No research selected'
         if player.researching is not None:
-            turns = estimate_research_turns(game, player, player.researching)
+            turns = estimate_research_turns(game, player, player.researching, beakers_per_turn=c.beakers)
             science = game.scenario.rules.technologies[player.researching].name + (' (stalled)' if turns is None else f' ({turns} turns)')
         self._text('ScienceStatus', science)
         transition = game.scenario.rules.governments[player.government].transition_type
         self._text('Advice', f'{max(0, player.anarchy_until - game.turn)} turns of anarchy left' if transition else 'You are running OpenCiv3!')
-        cast(BaseButton, self.get_node('Background/ChangeGovernment')).disabled = (not transition and len(available_governments(game, game.human_player)) < 2)
+        cast(BaseButton, self.get_node('Background/ChangeGovernment')).disabled = (
+            runtime.observer_mode or (not transition and len(available_governments(game, game.human_player)) < 2))
         cast(TextureRect, self.get_node('Background/Portrait')).texture = load_descriptor(
             services().media.atlas_texture('advisor_heads', era=player.era, kind='Happy', path_key='domestic_path'), services().media)
         self._clear_rows()
@@ -93,53 +101,89 @@ class DomesticAdvisor(CenterContainer):
             child.queue_free()
         for city in report.cities:
             row = HBoxContainer.new()
+            row.add_theme_constant_override('separation', 0)
             container.add_child(row)
+            inset = Control.new()
+            inset.custom_minimum_size = Vector2.new3(20, 0)
+            row.add_child(inset)
             button = Button.new()
             button.text = city.name
-            button.custom_minimum_size = Vector2.new3(130, 42)
+            button.tooltip_text = city.name
+            button.disabled = runtime.observer_mode
+            button.clip_text = True
+            button.text_overrun_behavior = OverrunBehavior.OVERRUN_TRIM_ELLIPSIS
+            button.custom_minimum_size = Vector2.new3(142, 48)
             row.add_child(button)
             callback = self._city_callback(city.x, city.y)
             button.pressed.connect(callback)
             self._rows.append((button, callback))
-            values = ((f'{city.food.consumed}·{city.food.surplus}', 48),
-                      (f'{city.production.lost}·{city.production.useful}',48),
-                      (f'{city.corrupted}·{city.useful_commerce}',48),
-                      (str(city.maintenance),48), (f'{city.happy}·{city.content}',48),
-                      (str(city.beakers),48), (str(city.taxes),48))
-            for text, width in values:
+            values = (
+                (f'{city.food.consumed}·{city.food.surplus}', 52, 'Food eaten · Surplus'),
+                (f'{city.production.lost}·{city.production.useful}', 46, 'Shields lost · Usable'),
+                (f'{city.corrupted}·{city.useful_commerce}', 44, 'Commerce lost · Usable'),
+                (str(city.maintenance), 60, 'Building maintenance per turn'),
+                (f'{city.happy}·{city.content}', 52, 'Happy · Content citizens'),
+                (str(city.beakers), 40, 'Science per turn'),
+                (str(city.taxes), 48, 'Taxes per turn'),
+            )
+            for text, width, description in values:
                 label = Label.new()
                 label.text = text
+                label.tooltip_text = f'{description}\n{text}'
+                label.mouse_filter = 1
+                label.horizontal_alignment = 1
+                label.vertical_alignment = 1
+                label.clip_text = True
                 label.custom_minimum_size = Vector2.new3(width, 0)
                 label.add_theme_color_override('font_color', Color.new4(0, 0, 0, 1))
                 row.add_child(label)
             heads = Control.new()
-            heads.custom_minimum_size = Vector2.new3(215, 0)
+            heads.custom_minimum_size = Vector2.new3(291, 0)
             row.add_child(heads)
-            residents = sorted(city.residents, key=lambda resident: (
-                not game.scenario.rules.citizens[resident[0]].default_citizen, int(resident[1])))
-            spacing = min(24, 175 / max(1, len(residents) - 1))
-            for position, (citizen, mood) in enumerate(residents):
+            groups: dict[int, list[tuple[int, str]]] = {}
+            for citizen, mood in city.residents:
                 default = game.scenario.rules.citizens[citizen].default_citizen
-                kind = ('Happy', 'Content', 'Unhappy')[int(mood)] if default else 'specialist'
-                head = TextureRect.new()
-                head.texture = load_descriptor(services().media.atlas_texture('popheads', citizen, era=player.era, kind=kind), services().media)
-                heads.add_child(head)
-                head.set_position(Vector2.new3(position * spacing, 0))
+                group = int(mood) if default else len(CitizenMood)
+                groups.setdefault(group, []).append((citizen, mood.name.title() if default else 'specialist'))
+            slots = len(city.residents) + max(0, len(groups) - 1)
+            size = min(48.0, 232 / max(1, slots))
+            x = 49 + (232 - slots * size) / 2
+            for group in sorted(groups):
+                for citizen, kind in groups[group]:
+                    head = TextureRect.new()
+                    spec = runtime.media.atlas_texture('popheads', citizen, era=player.era, kind=kind)
+                    head.texture = load_descriptor(spec, runtime.media)
+                    head.expand_mode = 1
+                    head.mouse_filter = 2
+                    heads.add_child(head)
+                    head.set_position(Vector2.new3(x, (48 - size) / 2))
+                    head.set_size(Vector2.new3(size, size))
+                    x += size
+                x += size
             label = Label.new()
-            turns = city.production.turns
-            label.text = city.production_name + ('\nStalled' if turns is None else f'\n{turns} turns')
+            label.text = city.production_caption
+            label.tooltip_text = city.production_caption
+            label.mouse_filter = 1
+            label.custom_minimum_size = Vector2.new3(104, 0)
+            label.horizontal_alignment = 1
+            label.vertical_alignment = 1
+            label.clip_text = True
+            label.text_overrun_behavior = OverrunBehavior.OVERRUN_TRIM_ELLIPSIS
             label.add_theme_color_override('font_color', Color.new4(0, 0, 0, 1))
             row.add_child(label)
         self._refreshing = False
         self.show()
-        if transition and game.turn >= player.anarchy_until:
+        if transition and game.turn >= player.anarchy_until and not runtime.observer_mode:
             self.change_government()
 
     def _city_callback(self, x: int, y: int) -> Callable[[], None]:
         def callback() -> None:
-            self.hide()
+            self.close()
             self.get_tree().current_scene.call('open_city', x, y)
         return callback
+
+    def close(self) -> None:
+        self.get_tree().current_scene.call('close_active_report')
 
     def _spending(self, value: float, science: bool) -> None:
         if self._refreshing:

@@ -1,12 +1,15 @@
 """Combat strength and defender selection, without damage rolls or animations."""
 from dataclasses import dataclass
 from enum import Enum, auto
+from math import atan2, pi
 
 from .building_effects import effective_buildings
 from .building_rules import BuildingEffect
 from .game_state import GameState
-from strategy.grid import ring
+from strategy.grid import axis_delta, ring
 from .hydrology import river_edges
+from .treasure import is_treasure
+from .unit_entry import can_attack_unit
 from .units import Unit
 from .visibility import DIRECTIONS
 from .world import Overlay, Tile
@@ -69,21 +72,23 @@ def strength_bonuses(game: GameState, unit: Unit, role: CombatRole, *,
         result.append(StrengthBonus('Fortified',global_rules.fortifications_defensive_bonus / 100))
     terrain = rules.terrains[location.overlay_terrain]
     result.append(StrengthBonus(terrain.name,terrain.defense_bonus / 100))
-    # Both use the holdings layer: an upgraded barricade replaces its fortress.
-    if location.overlays & Overlay.BARRICADE:
+    overlays = location.active_overlays
+    if overlays & Overlay.BARRICADE:
         result.append(StrengthBonus('Barricade',improvements.barricade))
-    elif location.overlays & Overlay.FORTRESS:
+    elif overlays & Overlay.FORTRESS:
         result.append(StrengthBonus('Fortress',improvements.fortress))
     for flag, description, amount in global_rules.extra_improvement_defenses:
-        if location.overlays & flag:
+        if overlays & flag:
             result.append(StrengthBonus(description, amount))
-    if attack_from is not None:
+    if attack_from is not None and (attack_from.x, attack_from.y) != (location.x, location.y):
         # Preserve legacy behavior for defense roles, including bombard defense.
         # Defender selection omits this directional bonus, as in the C# engine.
-        for index, (dx,dy) in enumerate(DIRECTIONS):
-            if game.world.tile_at(location.x+dx,location.y+dy) == attack_from and river_edges(game.world,location) & (1<<index):
-                result.append(StrengthBonus('Behind river',global_rules.river_defensive_bonus / 100))
-                break
+        world = game.world
+        dx = axis_delta(attack_from.x, location.x, world.width, world.wrap_x)
+        dy = axis_delta(attack_from.y, location.y, world.height, world.wrap_y)
+        direction = round(atan2(dx, -dy) / (pi / 4)) % len(DIRECTIONS)
+        if river_edges(world, location) & (1 << direction):
+            result.append(StrengthBonus('Behind river', global_rules.river_defensive_bonus / 100))
     city = next((city for city in game.cities if (city.x,city.y) == (unit.x,unit.y)),None)
     if city is not None:
         town = city.size <= global_rules.maximum_level1_city_size
@@ -103,10 +108,18 @@ def strength_bonuses(game: GameState, unit: Unit, role: CombatRole, *,
 
 
 def combat_strength(game: GameState, unit: Unit, role: CombatRole, *,
-                    attack_from: Tile | None = None,
+                    opponent: Unit | None = None, attack_from: Tile | None = None,
                     improvements: ImprovementDefense | None = None) -> float:
-    kind = game.scenario.rules.units[unit.prototype]
+    rules = game.scenario.rules
+    kind = rules.units[unit.prototype]
     base = kind.defense if role.defending else kind.attack if role == CombatRole.ATTACK else kind.bombard_strength
+    if role in (CombatRole.ATTACK, CombatRole.DEFENSE) and opponent is not None and game.players[opponent.owner].barbarian:
+        known = game.players[unit.owner].known_technologies
+        buildings = (rules.buildings[item.building] for city in game.cities if city.owner == unit.owner
+                     for item in city.buildings)
+        if any(building.effects & BuildingEffect.DOUBLE_COMBAT_VS_BARBARIANS
+               and building.rendered_obsolete_by not in known for building in buildings):
+            base *= 2
     multiplier = max(0.0,1.0 + sum(bonus.amount for bonus in strength_bonuses(
         game,unit,role,attack_from=attack_from,improvements=improvements)))
     return base * multiplier
@@ -118,7 +131,8 @@ def top_defender(game: GameState, attacker: Unit, tile: Tile, *,
     domain = game.scenario.rules.units[attacker.prototype].domain
     candidates = [unit for unit in game.units if (unit.x,unit.y) == (tile.x,tile.y)
                   and unit.id != attacker.id and unit.transported_by is None and unit.hit_points > 0
+                  and not is_treasure(game, unit)
                   and game.scenario.rules.units[unit.prototype].domain == domain]
     return max(candidates,key=lambda unit: (
-        game.diplomacy.at_war(attacker.owner,unit.owner),
-        combat_strength(game,unit,CombatRole.DEFENSE,improvements=improvements) * unit.hit_points),default=None)
+        can_attack_unit(game, attacker, unit),
+        combat_strength(game,unit,CombatRole.DEFENSE,opponent=attacker,improvements=improvements) * unit.hit_points),default=None)

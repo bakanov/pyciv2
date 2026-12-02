@@ -6,7 +6,7 @@ resolve a bankrupt treasury.
 from dataclasses import dataclass
 
 from .building_rules import BuildingEffect
-from .city_economy import city_commerce, city_maintenance
+from .city_economy import city_commerce, city_maintenance, pays_trade_maintenance
 from .corruption import corruption_levels
 from .game_state import GameState
 from .hydrology import Hydrology
@@ -32,11 +32,12 @@ def unit_support(game: GameState, player: Player) -> UnitSupport:
     difficulty = game.scenario.difficulties[game.difficulty]
     sizes = rules.global_rules[0]
     units = [unit for unit in game.units if unit.owner == player.civilization]
-    allowed = 0 if player.human else difficulty.additional_free_support
+    human = game.is_human_controlled(player)
+    allowed = 0 if human else difficulty.additional_free_support
     for city in game.cities:
         if city.owner != player.civilization:
             continue
-        if not player.human:
+        if not human:
             allowed += difficulty.support_per_settlement
         if city.size <= sizes.maximum_level1_city_size:
             allowed += government.free_units_per_town
@@ -74,24 +75,28 @@ class PlayerCommerce:
 
 
 def player_commerce(game: GameState, player: Player, *, interest_rate: float | None = None,
-                    max_interest: int | None = None) -> PlayerCommerce:
+                    max_interest: int | None = None, hydro: Hydrology | None = None) -> PlayerCommerce:
     """Aggregate current income and expenses."""
     result = PlayerCommerce()
+    cities = [city for city in game.cities if city.owner == player.civilization]
+    if not cities:
+        # A civilization can survive with a settler but has no treasury flows
+        # until it owns a city again. Its existing agreements remain in place.
+        return result
     diplomatic = payments(deal for (owner, _), relationship in game.diplomacy.relationships.items()
                           if owner == player.civilization for deal in relationship.deals)
     result.from_other_civilizations = diplomatic.incoming
     result.to_other_civilizations = diplomatic.outgoing
-    cities = [city for city in game.cities if city.owner == player.civilization]
-    if not cities:
-        return result
     rules = game.scenario.rules
     if interest_rate is None:
         interest_rate = rules.global_rules[0].treasury_interest_rate if rules.global_rules else 0.05
     if max_interest is None:
         max_interest = rules.global_rules[0].max_interest if rules.global_rules else 50
-    corruption = corruption_levels(game)
-    hydro = Hydrology.from_world(game.world)
+    corruption = corruption_levels(game, owner=player.civilization)
+    if hydro is None:
+        hydro = Hydrology.from_world(game.world)
     interest_buildings = 0
+    trade_maintenance_paid = pays_trade_maintenance(game, player.civilization)
     for city in cities:
         commerce = city_commerce(game, city, corruption[city.id], hydro)
         specialist_taxes = sum(rules.citizens[resident.citizen_type].taxes for resident in city.residents)
@@ -101,7 +106,7 @@ def player_commerce(game: GameState, player: Player, *, interest_rate: float | N
         result.beakers += commerce.beakers
         result.happiness += commerce.happiness
         result.wealth += commerce.wealth
-        result.maintenance += city_maintenance(game, city)
+        result.maintenance += city_maintenance(game, city, trade_maintenance_paid=trade_maintenance_paid)
         # Like legacy accounting, constructed interest buildings still count
         # after obsolescence; virtual wonder-granted buildings do not count.
         interest_buildings += sum(bool(rules.buildings[item.building].effects & BuildingEffect.TREASURY_EARNS_INTEREST)

@@ -3,6 +3,8 @@ from .building_effects import effective_buildings
 from .building_rules import BuildingEffect as E
 from .game_state import GameState
 from .global_rules import HealingRates as HealingRates
+from .naval_risk import movement_allowance
+from .unit_animation import queue_unit_sound
 from .unit_rules import UnitDomain
 from .units import Unit
 
@@ -19,14 +21,15 @@ def healing_rate(game: GameState, unit: Unit, rates: HealingRates | None = None)
     known = game.players[unit.owner].known_technologies
     kind = rules.units[unit.prototype]
     city = next((city for city in game.cities if (city.x, city.y) == (unit.x, unit.y)), None)
-    if city is not None and city.owner == unit.owner:
-        repair = {UnitDomain.LAND: E.VETERAN_GROUND_UNITS,
-                  UnitDomain.SEA: E.VETERAN_SEA_UNITS,
-                  UnitDomain.AIR: E.VETERAN_AIR_UNITS}[kind.domain]
-        for item in effective_buildings(city, game.cities, game.players, game.world, rules):
-            building = rules.buildings[item.building]
-            if building.effects & repair and building.rendered_obsolete_by not in known:
-                return max(0, max_hit_points(game, unit) - unit.hit_points)
+    if city is not None and not game.diplomacy.at_war(unit.owner, city.owner):
+        if city.owner == unit.owner:
+            repair = {UnitDomain.LAND: E.VETERAN_GROUND_UNITS,
+                      UnitDomain.SEA: E.VETERAN_SEA_UNITS,
+                      UnitDomain.AIR: E.VETERAN_AIR_UNITS}[kind.domain]
+            for item in effective_buildings(city, game.cities, game.players, game.world, rules):
+                building = rules.buildings[item.building]
+                if building.effects & repair and building.rendered_obsolete_by not in known:
+                    return max(0, max_hit_points(game, unit) - unit.hit_points)
         return rates.city
     if kind.domain == UnitDomain.SEA:
         return 0
@@ -36,6 +39,8 @@ def healing_rate(game: GameState, unit: Unit, rates: HealingRates | None = None)
     territory = next(city.owner for city in game.cities if city.id == claim)
     if territory == unit.owner:
         return rates.friendly
+    if not game.diplomacy.at_war(unit.owner, territory):
+        return rates.neutral
     for city in game.cities:
         if city.owner != unit.owner:
             continue
@@ -47,17 +52,21 @@ def healing_rate(game: GameState, unit: Unit, rates: HealingRates | None = None)
 
 
 def skip_unit_turn(game: GameState, unit: Unit) -> None:
-    unit.skipped_with_full_movement |= unit.movement_remaining >= game.scenario.rules.units[unit.prototype].movement
+    unit.skipped_with_full_movement |= unit.movement_remaining >= movement_allowance(game, unit)
     unit.movement_remaining = 0.0
 
 
-def fortify_unit_state(unit: Unit) -> Unit:
+def fortify_unit_state(unit: Unit, *, game: GameState | None = None) -> Unit:
+    was_fortified = unit.fortified
     unit.fortified = True
+    unit.facing_override = 'SE'
+    if game is not None and not was_fortified:
+        queue_unit_sound(game, unit, 'FORTIFY')
     return unit
 
 
-def fortify_unit(unit: Unit) -> None:
-    fortify_unit_state(unit)
+def fortify_unit(unit: Unit, *, game: GameState | None = None) -> None:
+    fortify_unit_state(unit, game=game)
     return
 
 
@@ -78,7 +87,7 @@ def begin_unit_turn_state(game: GameState, unit: Unit, *, skip: bool = False,
     A forced skipped turn grants no healing. Explicitly skipping with all moves
     preserves resting eligibility; skipping after moving does not.
     """
-    movement = game.scenario.rules.units[unit.prototype].movement
+    movement = movement_allowance(game, unit)
     healed = 0
     if not skip and (unit.movement_remaining >= movement or unit.skipped_with_full_movement):
         maximum = max_hit_points(game, unit)
@@ -96,6 +105,14 @@ def begin_unit_turn(game: GameState, unit: Unit, *, skip: bool = False,
                     rates: HealingRates | None = None) -> int:
     _, healed = begin_unit_turn_state(game, unit, skip=skip, rates=rates)
     return healed
+
+
+def skip_initial_unit_turns(game: GameState) -> None:
+    if game.turn == 0:
+        skipped_owners = {player.civilization for player in game.players if player.sits_out_first_turn}
+        for unit in game.units:
+            if unit.owner in skipped_owners:
+                begin_unit_turn(game, unit, skip=True)
 
 
 def begin_player_unit_turn_state(game: GameState, owner: int, *, skip: bool = False,

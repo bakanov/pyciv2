@@ -65,6 +65,16 @@ class DiplomacyTests(unittest.TestCase):
         state.relationships[1, 2].war_declaration_count = 9
         self.assertEqual(state.relationships[2, 1].war_declaration_count, 0)
 
+    def test_defeated_alliance_members_do_not_restart_locked_wars(self):
+        players = self.players()
+        players[1].defeated = True
+        state = initialize_diplomacy(self.options(), players)
+        self.assertEqual(state.membership, {3: 1, 1: 2, 2: 3})
+        self.assertTrue(state.at_war(2, 3))
+        self.assertTrue(state.at_war(3, 2))
+        self.assertEqual(set(state.relationships), {(2, 3), (3, 2)})
+        self.assertTrue(all(1 not in player.contacts for player in players))
+
     def test_game_state_attaches_diplomacy(self):
         definition = test_game_state.GameStateTests().definition()
         definition.options = replace(definition.options, alliance_ids=(1, 2),

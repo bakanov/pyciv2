@@ -4,6 +4,7 @@ import unittest
 from openciv3.combat import CombatOutcome as O
 from openciv3.unit_animation import facing
 from openciv3.unit_movement import AttackCue, move_unit, follow_path, MoveStatus as S
+from openciv3.unit_rules import UnitAbility
 from openciv3.pathfinding import UnitPath
 from openciv3.city_culture import refresh_ownership
 import test_combat
@@ -25,6 +26,11 @@ class CombatMovementTests(unittest.TestCase):
         self.assertEqual(result.cost,2)
         self.assertEqual(facing(attacker, game.world), 'E')
         self.assertEqual((attacker.x,attacker.y,attacker.movement_remaining),(12,10,0))
+        replay = result.combat.replay
+        self.assertIsNotNone(replay)
+        self.assertEqual((replay.attacker.x, replay.attacker.y), (10, 10))
+        self.assertEqual((replay.defender.id, replay.defender.hit_points), (defender.id, 1))
+        self.assertEqual(replay.health_after_rounds[-1], (replay.attacker.hit_points, 0))
         game.validate()
 
     def test_another_defender_stops_advance_and_charges_one(self):
@@ -38,6 +44,19 @@ class CombatMovementTests(unittest.TestCase):
         self.assertEqual(attacker.movement_remaining,1)
         self.assertIn(other,game.units)
         self.assertEqual(facing(attacker, game.world), 'W')
+
+    def test_retreat_reverses_the_attacker_broadside_bearing(self):
+        game, attacker, _ = test_combat.CombatTests().fixture(attacker_speed=2)
+        rules = game.scenario.rules
+        kind = rules.units[attacker.prototype]
+        game.scenario.rules = replace(rules, units=(replace(kind, abilities=kind.abilities | UnitAbility.TURN_TO_ATTACK),
+                                                    *rules.units[1:]))
+        attacker.hit_points = 1
+        result = move_unit(game, attacker, game.world.tile_at(12, 10), rng=test_combat.FixedRandom([0.99, 0]))
+
+        self.assertEqual(result.combat.outcome, O.ATTACKER_RETREATED)
+        self.assertEqual((attacker.x, attacker.y), (10, 10))
+        self.assertEqual(facing(attacker, game.world), 'S')
 
     def test_death_does_not_advance(self):
         game,attacker,defender = self.fixture()

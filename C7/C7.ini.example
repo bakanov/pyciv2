@@ -1,8 +1,7 @@
 [locations]
 # Keep commercial Civilization III files outside this repository.
-# Set an absolute path, use CIV3_HOME, or select the directory in Preferences.
+# Set an absolute path, use CIV3_HOME, or select the directory at startup.
 civ3InstallDir =
-useStandaloneMode = false
 
 [Audio]
 

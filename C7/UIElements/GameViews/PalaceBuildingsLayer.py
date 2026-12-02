@@ -37,7 +37,7 @@ class PalaceBuildingsLayer(TextureRect):
             return
         runtime = services()
         state = PalaceState(load_palace(runtime.media.resolve('Text/PalaceView.txt'),
-                                       runtime.settings.get('locations', 'scenarioEncoding', 'cp1252')))
+                                       runtime.settings.scenario_encoding))
         # Resolve all switch art before publishing any controls.
         for culture in state.cultures:
             for path in (culture.normal, culture.hover, culture.pressed):

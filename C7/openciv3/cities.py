@@ -3,9 +3,10 @@ from dataclasses import dataclass, field
 from enum import IntEnum
 
 from .building_rules import BuildingEffect
+from .rules import RuleCatalog
 from .scenario_model import ScenarioDefinition
 from .world import resolve_owner
-from .inflows import Inflow
+from .inflows import Inflow, WealthRule
 
 
 class CitizenMood(IntEnum):
@@ -29,6 +30,7 @@ class CityBuilding:
     built_by: int
     year: int = 0
     total_culture: int = 0
+    unit_production_progress: int = 0
 
 
 @dataclass
@@ -99,7 +101,10 @@ def initialize_cities(definition: ScenarioDefinition) -> list[City]:
     default_citizen = next((i for i, citizen in enumerate(rules.citizens) if citizen.default_citizen), None)
     if default_citizen is None:
         raise ValueError("City initialization needs a default citizen type")
-    production = rules.global_rules[0].start_unit_type2
+    # Authored cities start on Worker production in the original BIQ importer.
+    production = next((index for index, unit in enumerate(rules.units)
+                       if unit.name.casefold() == "worker" or unit.civilopedia_entry.casefold() == "prto_worker"),
+                      rules.global_rules[0].start_unit_type2)
     if production >= len(rules.units):
         raise ValueError(f"Invalid initial city production unit: {production}")
     cities: list[City] = []
@@ -128,7 +133,20 @@ def initialize_cities(definition: ScenarioDefinition) -> list[City]:
         # Tile allocation follows cultural ownership calculation. The BIQ has no
         # resident assignments, so do not fabricate worked tiles at import time.
         cities.append(city)
+    restore_biq_wealth(cities, rules)
     return cities
+
+
+def restore_biq_wealth(cities: list[City], rules: RuleCatalog) -> None:
+    """Keep BIQ building indices stable while treating Wealth as an inflow."""
+    placeholders = {index for index, building in enumerate(rules.buildings) if building.is_wealth_placeholder}
+    if not placeholders:
+        return
+    inflow = Inflow.WEALTH if rules.global_rules[0].wealth is not WealthRule.UNAVAILABLE else None
+    for city in cities:
+        if city.producing_building in placeholders:
+            city.select_inflow(inflow)
+        city.buildings[:] = [item for item in city.buildings if item.building not in placeholders]
 
 
 def built_great_wonders(cities: list[City], definition: ScenarioDefinition) -> set[int]:

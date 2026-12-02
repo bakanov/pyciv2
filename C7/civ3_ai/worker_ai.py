@@ -8,6 +8,7 @@ paths across turns, and delegates every terrain mutation to worker rules.
 from dataclasses import dataclass, replace
 from random import Random
 
+from .movement import repair_path
 from openciv3.game_state import GameState
 from strategy.grid import distance
 from openciv3.hydrology import Hydrology, is_water, river_edges
@@ -122,7 +123,7 @@ def plan_worker(game: GameState, unit: Unit) -> WorkerPlan | None:
 
 
 def advance_worker_plan(game: GameState, unit: Unit, plan: WorkerPlan, *,
-                        rng: Random | None, work_en_route: bool = True) -> WorkerStep:
+                        rng: Random | None) -> WorkerStep:
     if not any(other.id == unit.id for other in game.units):
         return WorkerStep(None)
     if unit.movement_remaining <= EPSILON:
@@ -130,20 +131,20 @@ def advance_worker_plan(game: GameState, unit: Unit, plan: WorkerPlan, *,
     tile = game.world.tile_at(unit.x, unit.y)
     assert tile is not None
     at_target = (tile.x, tile.y) == plan.path.destination
-    job = plan.job if at_target else None
-    if not at_target and work_en_route:
-        job = choose_improvement(game, unit, tile)
+    job = plan.job if at_target else choose_improvement(game, unit, tile)
     if job is not None:
         if not can_work(game, unit, job):
             return WorkerStep(None)
         game, unit, completion = assign_worker_job_state(game, unit, job)
         return WorkerStep(plan, started_job=job, completion=completion, unit=unit, game=game)
-    if not plan.path.reachable or not plan.path.steps:
+    path = repair_path(game, unit, plan.path)
+    if path is None:
         return WorkerStep(None)
-    movement = move_unit(game, unit, game.world.tile_at(*plan.path.steps[0]), rng=rng)
+    point = path.steps[0]
+    movement = move_unit(game, unit, game.world.tile_at(*point), rng=rng)
     if movement.status == MoveStatus.EXHAUSTED:
-        return WorkerStep(plan, movement)
+        return WorkerStep(replace(plan, path=path), movement)
     if movement.status != MoveStatus.MOVED or movement.combat is not None:
         return WorkerStep(None, movement)
-    unit = apply_move_result(unit, plan.path.steps[0], movement)
-    return WorkerStep(replace(plan, path=replace(plan.path, steps=plan.path.steps[1:])), movement, unit=unit)
+    unit = apply_move_result(unit, point, movement)
+    return WorkerStep(replace(plan, path=replace(path, steps=path.steps[1:])), movement, unit=unit)

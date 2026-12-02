@@ -1,16 +1,21 @@
 """Direct combat rounds, defensive bombard, retreat, and victory effects."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum, auto
 from random import Random
 
 from .combat_strength import CombatRole, combat_strength
 from .diplomacy_actions import WarDeclaration, honor_mutual_protection
 from .game_state import GameState
+from .golden_age import start_golden_age
 from strategy.grid import axis_delta
-from .unit_lifecycle import RemovalResult, remove_unit
+from .treasure import is_treasure
+from .unit_entry import can_attack_unit, transported_units
+from .unit_lifecycle import RemovalResult, remove_units
 from .unit_movement import MoveStatus, move_unit
-from .unit_rules import UnitAbility
+from .unit_animation import CombatReplay, UnitActionReplay, record_combat
+from .unit_rules import UnitAbility, UnitDomain
 from .units import Unit
+from .victory import score_unit_defeat
 
 
 class CombatOutcome(Enum):
@@ -42,6 +47,10 @@ class CombatResult:
     golden_age_started: int | None = None
     attacker_state: Unit | None = None
     defender_state: Unit | None = None
+    replay: CombatReplay | None = None
+    retreat_camp_gold: int | None = None
+    retreat_camp_replay: UnitActionReplay | None = None
+    captured_ship: bool = False
 
     @property
     def promoted(self) -> int | None:
@@ -81,18 +90,32 @@ def roll_promotion(game: GameState, unit: Unit, opponent: Unit, rng: Random) -> 
     return Promotion(unit.id, unit.owner, unit.name, rank)
 
 
-def _capture_defeated_unit(game: GameState, victor: Unit, defeated: Unit, rng: Random) -> int | None:
+def _capture_defeated_unit(game: GameState, victor: Unit, defeated: Unit,
+                           rng: Random) -> tuple[int | None, tuple[Unit, ...]]:
     rules = game.scenario.rules
     result = rules.units[victor.prototype].enslave_result
     if not 0 <= result < len(rules.units) or rng.random() >= 1 / 3:
-        return None
+        return None, ()
     kind = rules.units[result]
+    if kind.domain == UnitDomain.SEA and rules.units[defeated.prototype].domain == UnitDomain.SEA:
+        cargo = transported_units(game, defeated)
+        if any(is_treasure(game, unit) for unit in cargo):
+            captured_ids: dict[int, int] = {}
+            # Move the ship and its cargo together, preserving nested escorts.
+            for unit in (defeated, *cargo):
+                new_id = game.allocate_unit_id()
+                captured_ids[unit.id] = new_id
+                parent = captured_ids[unit.transported_by] if unit.transported_by is not None else None
+                game.units.append(Unit(new_id, unit.prototype, victor.owner, unit.nationality, unit.name,
+                                       victor.x, victor.y, victor.x, victor.y, unit.experience,
+                                       max(1, unit.hit_points), 0.0, transported_by=parent, fortified=parent is not None))
+            return captured_ids[defeated.id], cargo
     experience = rules.global_rules[0].default_unit_experience if rules.global_rules else 0
     unit_id = game.allocate_unit_id()
     game.units.append(Unit(unit_id, result, victor.owner, defeated.nationality, kind.name,
                            victor.x, victor.y, victor.x, victor.y, experience,
                            rules.experience_levels[experience].base_hit_points + kind.hp_bonus, 0.0))
-    return unit_id
+    return unit_id, ()
 
 
 def fight(game: GameState, attacker: Unit, defender: Unit, *, rng: Random) -> CombatResult:
@@ -111,12 +134,14 @@ def fight(game: GameState, attacker: Unit, defender: Unit, *, rng: Random) -> Co
     if (origin is None or target is None or target not in game.world.neighbors(origin)
             or attacker.hit_points <= 0 or defender.hit_points <= 0 or attack_kind.attack <= 0
             or defender.transported_by is not None or attack_kind.domain != defense_kind.domain
-            or not game.diplomacy.at_war(attacker.owner, defender.owner)):
+            or not can_attack_unit(game, attacker, defender)):
         return impossible
-    attack = combat_strength(game, attacker, CombatRole.ATTACK)
-    defense = combat_strength(game, defender, CombatRole.DEFENSE, attack_from=origin)
+    attack = combat_strength(game, attacker, CombatRole.ATTACK, opponent=defender)
+    defense = combat_strength(game, defender, CombatRole.DEFENSE, opponent=attacker, attack_from=origin)
     if attack + defense <= 0:
         return impossible
+    replay = record_combat(game, attacker, defender, (target.x, target.y))
+    health: list[tuple[int, int]] = []
     wars = honor_mutual_protection(game, attacker.owner, defender.owner, (target.x, target.y), rng=rng)
     odds = attack / (attack + defense)
     bombarder: Unit | None = None
@@ -138,6 +163,8 @@ def fight(game: GameState, attacker: Unit, defender: Unit, *, rng: Random) -> Co
         hit = rng.random() < bombard_strength / (bombard_strength + resistance)
         attacker.hit_points -= int(hit)
         bombarder.defensive_bombards_remaining -= 1
+        if replay is not None:
+            replay = replace(replay, bombarder=replace(bombarder), defensive_hit=hit)
     retreat_eligible = defender.hit_points > 1 and not any(
         (city.x, city.y) == (defender.x, defender.y) for city in game.cities)
     rounds = 0
@@ -150,38 +177,46 @@ def fight(game: GameState, attacker: Unit, defender: Unit, *, rng: Random) -> Co
                 dx = axis_delta(target.x, origin.x, game.world.width, game.world.wrap_x)
                 dy = axis_delta(target.y, origin.y, game.world.height, game.world.wrap_y)
                 destination = game.world.tile_at(target.x + dx, target.y + dy)
-                if move_unit(game, defender, destination).status == MoveStatus.MOVED:
+                retreat = move_unit(game, defender, destination)
+                if retreat.status == MoveStatus.MOVED:
+                    if replay is not None:
+                        health.append((attacker.hit_points, defender.hit_points))
+                        replay = replace(replay, health_after_rounds=tuple(health), retreat=(defender.x, defender.y))
                     return CombatResult(CombatOutcome.DEFENDER_RETREATED, rounds, fired, hit, protection_wars=wars,
-                                    attacker_state=attacker, defender_state=defender)
+                                        attacker_state=attacker, defender_state=defender, replay=replay,
+                                        retreat_camp_gold=retreat.camp_gold if retreat.camp_cleared else None,
+                                        retreat_camp_replay=retreat.camp_replay)
             defender.hit_points -= 1
-            if defender.hit_points <= 0:
-                outcome = CombatOutcome.DEFENDER_KILLED
-                dead, survivor = defender, attacker
-                break
         else:
             if attacker.hit_points == 1 and rng.random() < retreat_chance(game, attacker, defender):
+                if replay is not None:
+                    health.append((attacker.hit_points, defender.hit_points))
+                    replay = replace(replay, health_after_rounds=tuple(health))
                 return CombatResult(CombatOutcome.ATTACKER_RETREATED, rounds, fired, hit, protection_wars=wars,
-                                    attacker_state=attacker, defender_state=defender)
+                                    attacker_state=attacker, defender_state=defender, replay=replay)
             attacker.hit_points -= 1
-            if attacker.hit_points <= 0:
-                outcome = CombatOutcome.ATTACKER_KILLED
-                dead, survivor = attacker, defender
-                break
+        if replay is not None:
+            health.append((attacker.hit_points, defender.hit_points))
+        if defender.hit_points <= 0:
+            break
+        if attacker.hit_points <= 0:
+            outcome = CombatOutcome.ATTACKER_KILLED
+            dead, survivor = attacker, defender
+            break
     promotion = roll_promotion(game, survivor, dead, rng)
-    scoring = game.scenario.victory_point_rules
-    if scoring is not None and survivor.owner and not game.game_over:
-        game.players[survivor.owner].victory_points += (
-            scoring.unit * max(0, game.scenario.rules.units[dead.prototype].shield_cost) // 10)
+    if replay is not None:
+        replay = replace(replay, health_after_rounds=tuple(health),
+                         promoted_unit=replace(survivor) if promotion is not None else None)
+    score_unit_defeat(game, survivor.owner, dead.prototype)
     rules = game.scenario.rules
-    player = game.players[survivor.owner]
     age_started = None
-    if (not game.game_over and not player.barbarian and not game.players[dead.owner].barbarian
-            and player.golden_age_turns is None
+    if (not game.players[dead.owner].barbarian
             and rules.units[survivor.prototype].abilities & UnitAbility.STARTS_GOLDEN_AGE
-            and rules.global_rules and rules.global_rules[0].golden_age_duration > 0):
-        player.golden_age_turns = rules.global_rules[0].golden_age_duration
+            and start_golden_age(game, survivor.owner)):
         age_started = survivor.owner
-    captured = _capture_defeated_unit(game, survivor, dead, rng)
-    removal = remove_unit(game, dead)
+    captured, captured_cargo = _capture_defeated_unit(game, survivor, dead, rng)
+    if captured_cargo and replay is not None:
+        replay = replace(replay, captured_ship=dead.id)
+    removal = remove_units(game, (dead, *captured_cargo))
     return CombatResult(outcome, rounds, fired, hit, promotion, removal, wars, captured, age_started,
-                        attacker_state=attacker, defender_state=defender)
+                        attacker_state=attacker, defender_state=defender, replay=replay, captured_ship=bool(captured_cargo))

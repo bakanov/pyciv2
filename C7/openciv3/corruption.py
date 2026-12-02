@@ -1,4 +1,5 @@
 """Distance and rank corruption using the existing engine's rules."""
+from .binary import single_precision
 from .building_effects import effective_buildings
 from .building_rules import BuildingEffect
 from .game_state import GameState
@@ -10,14 +11,21 @@ def corruption_fraction(distance: float, max_distance: float, rank: int, city_co
     if max_distance <= 0 or government not in range(7):
         raise ValueError('Invalid map size or government corruption type')
     if government == 5:
-        distance = max_distance / 4
+        distance = single_precision(max_distance / 4)
         rank = city_count // 2
     government_factor = float((0.75, 1, 1, 1.5, 1, 1, 0)[government])
-    distance_part = 0.5 ** reducers * min(government_factor * 1.25 * distance, max_distance) / max_distance
-    optimum = max(1.0, adjusted_optimum + 0.25 * reducers)
-    rank_part = rank / (2 * optimum) if rank < optimum else (2 * rank - optimum) / (2 * optimum)
-    maximum = max(0.0, 0.9 - (0.1 * reducers + 0.7 * wonders))
-    return min(maximum, max(0.0, distance_part + rank_part))
+    # C# rounds each float operation before the next one, including the cap.
+    capped_distance = min(single_precision(government_factor * 1.25 * distance), max_distance)
+    adjusted_distance = single_precision(single_precision(0.5 ** reducers) * capped_distance)
+    distance_part = single_precision(adjusted_distance / max_distance)
+    optimum = max(1.0, single_precision(adjusted_optimum + 0.25 * reducers))
+    rank_numerator = rank if rank < optimum else single_precision(2 * rank - optimum)
+    rank_part = single_precision(rank_numerator / (2 * optimum))
+    reducer_discount = single_precision(single_precision(0.1) * reducers)
+    wonder_discount = single_precision(single_precision(0.7) * wonders)
+    total_discount = single_precision(reducer_discount + wonder_discount)
+    maximum = max(0.0, single_precision(single_precision(0.9) - total_discount))
+    return min(maximum, max(0.0, single_precision(distance_part + rank_part)))
 
 
 def adjusted_optimal_cities(game: GameState, owner: int, *, government: int | None = None) -> int:
@@ -31,20 +39,23 @@ def adjusted_optimal_cities(game: GameState, owner: int, *, government: int | No
         raise ValueError('Invalid government corruption type')
     wonders = sum(bool(rules.buildings[item.building].effects & BuildingEffect.FORBIDDEN_PALACE)
                   for city in game.cities if city.owner == owner for item in city.buildings)
-    factor = float((0.1, 0.1, 0, 0, 0, 2, 0)[corruption])
+    factor = single_precision((0.1, 0.1, 0, 0, 0, 2, 0)[corruption])
     wonder_factor = 3.0 if corruption == 5 else 0.375
     # Preserve the original engine's missing commercial-trait modifier.
-    return int(size.optimal_cities * game.scenario.difficulties[game.difficulty].optimal_cities_percent / 100
-               * (1 + factor + wonder_factor * wonders))
+    percent = game.scenario.difficulties[game.difficulty].optimal_cities_percent
+    scaled_limit = single_precision(size.optimal_cities * percent / 100)
+    modifier = single_precision(single_precision(1 + factor) + single_precision(wonder_factor * wonders))
+    return int(single_precision(scaled_limit * modifier))
 
 
-def corruption_levels(game: GameState) -> dict[int, float]:
+def corruption_levels(game: GameState, *, owner: int | None = None) -> dict[int, float]:
     size = game.scenario.world_size
     if size is None:
         raise ValueError('Corruption calculation requires selected world-size rules')
     rules = game.scenario.rules
     result: dict[int, float] = {}
-    for player in game.players:
+    players = game.players if owner is None else [game.players[owner]]
+    for player in players:
         cities = [city for city in game.cities if city.owner == player.civilization]
         if not cities:
             continue

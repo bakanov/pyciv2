@@ -1,7 +1,7 @@
 from dataclasses import replace
 import unittest
 
-from openciv3.citizen_moods import luxury_happiness, recalculate_moods, recalculate_all_moods, resolve_moods
+from openciv3.citizen_moods import first_unhappy_city, luxury_happiness, recalculate_moods, recalculate_all_moods, resolve_moods
 from openciv3.cities import CitizenMood as M
 from openciv3.city_economy import city_production
 from openciv3.game_state import GameState
@@ -29,6 +29,16 @@ class CitizenMoodTests(unittest.TestCase):
         recalculate_all_moods(game, enter_disorder=True)
         self.assertEqual([resident.mood for resident in city.residents], [M.CONTENT] * 3)
         self.assertFalse(city.disorder)
+
+    def test_end_turn_warning_rechecks_current_moods_without_starting_disorder(self):
+        game = GameState.from_scenario(self.unhappy_definition())
+        city = game.cities[0]
+        self.assertIsNone(first_unhappy_city(game, 0))
+        city.residents[0].mood = M.HAPPY
+        self.assertIs(first_unhappy_city(game, city.owner), city)
+        self.assertFalse(city.disorder)
+        game.scenario.difficulties = (replace(game.scenario.difficulties[0], content_citizens=3),)
+        self.assertIsNone(first_unhappy_city(game, city.owner))
 
     def test_initialization_uses_connected_luxury(self):
         from openciv3.rules import Resource, ResourceKind, WorkerJob, Yield
@@ -68,6 +78,10 @@ class CitizenMoodTests(unittest.TestCase):
         self.assertTrue(recalculate_moods(game, city, 0, 0))
         self.assertFalse(city.disorder)
         self.assertTrue(recalculate_moods(game, city, 0, 0, enter_disorder=True))
+        self.assertTrue(city.disorder)
+        recalculate_all_moods(game)
+        self.assertTrue(city.disorder)
+        self.assertFalse(recalculate_moods(game, city, 0, 8))
         self.assertTrue(city.disorder)
         self.assertEqual(city_production(game, city, 0).useful, 0)
         self.assertFalse(recalculate_moods(game, city, 0, 8, enter_disorder=True))

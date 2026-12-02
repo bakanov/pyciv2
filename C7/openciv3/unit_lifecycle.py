@@ -4,10 +4,12 @@ from dataclasses import dataclass
 from math import floor, isfinite
 
 from .building_rules import BuildingEffect
-from .game_state import GameState
+from .game_state import CivilizationDefeat, GameState
+from .hydrology import is_water
 from .scenario_model import REGICIDE_MODES
+from .treasure import is_treasure
 from .unit_missions import clear_unit_missions
-from .unit_rules import UnitAbility, UnitOrder
+from .unit_rules import UnitAbility, UnitDomain, UnitOrder
 from .units import Unit
 from .visibility import update_visibility
 
@@ -48,6 +50,16 @@ def remove_units(game: GameState, units: Sequence[Unit]) -> RemovalResult:
     return result
 
 
+def _mark_defeated(game: GameState, owner: int) -> None:
+    game.civilization_defeats.append(CivilizationDefeat(owner, game.diplomacy.at_war(game.human_player, owner)))
+    game.players[owner].defeated = True
+    # Keep the defeated civilization's knowledge for the victory report.
+    for player in game.players:
+        player.contacts.discard(owner)
+    game.diplomacy.relationships = {pair: relation for pair, relation in game.diplomacy.relationships.items()
+                                   if owner not in pair}
+
+
 def remove_units_state(game: GameState, units: Sequence[Unit]) -> tuple[GameState, RemovalResult]:
     """Remove a group and its cargo before checking elimination and visibility.
 
@@ -70,7 +82,17 @@ def remove_units_state(game: GameState, units: Sequence[Unit]) -> tuple[GameStat
         dead = pending.pop()
         if live.pop(dead.id, None) is None:
             continue
-        pending.extend(other for other in game.units if other.transported_by == dead.id and other.id != dead.id)
+        tile = game.world.tile_at(dead.x, dead.y)
+        land_escort = (tile is not None and not is_water(tile)
+                       and game.scenario.rules.units[dead.prototype].domain == UnitDomain.LAND)
+        for other in game.units:
+            if other.transported_by != dead.id or other.id == dead.id:
+                continue
+            if land_escort and is_treasure(game, other):
+                other.transported_by = None
+                other.fortified = False
+            else:
+                pending.append(other)
         affected.add(dead.owner)
         if regicide and _king(game, dead):
             lost_kings.add(dead.owner)
@@ -101,14 +123,9 @@ def remove_units_state(game: GameState, units: Sequence[Unit]) -> tuple[GameStat
                   or any(other.owner == owner and game.scenario.rules.units[other.prototype].orders & UnitOrder.BUILD_CITY
                          for other in game.units)):
                 continue
-            player.defeated = True
+            _mark_defeated(game, owner)
             defeated.append(owner)
             pending.extend(other for other in game.units if other.owner == owner)
-            player.contacts.clear()
-            for other_player in game.players:
-                other_player.contacts.discard(owner)
-            game.diplomacy.relationships = {pair: relation for pair, relation in game.diplomacy.relationships.items()
-                                           if owner not in pair}
     game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
     return game, RemovalResult(tuple(removed), tuple(defeated))
 
@@ -153,11 +170,6 @@ def eliminate_if_needed(game: GameState, owner: int, *, force: bool = False) -> 
                       or any(unit.owner == owner and game.scenario.rules.units[unit.prototype].orders & UnitOrder.BUILD_CITY
                              for unit in game.units)):
         return RemovalResult((), ())
-    player.defeated = True
-    player.contacts.clear()
-    for other in game.players:
-        other.contacts.discard(owner)
-    game.diplomacy.relationships = {pair: relation for pair, relation in game.diplomacy.relationships.items()
-                                   if owner not in pair}
+    _mark_defeated(game, owner)
     result = remove_units(game, [unit for unit in game.units if unit.owner == owner])
     return RemovalResult(result.removed, (owner, *result.defeated))

@@ -8,7 +8,7 @@ from openciv3.pathfinding import UnitPath, find_path
 from openciv3.standalone import load_ruleset
 from openciv3.unit_entry import EntryIntent
 from openciv3.unit_movement import MoveStatus, move_unit, follow_path
-from openciv3.unit_rules import UnitDomain, UnitOrder
+from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder
 from openciv3.world import Overlay
 import test_pathfinding
 
@@ -32,6 +32,23 @@ class UnitMovementTests(unittest.TestCase):
         self.assertEqual(unit.movement_remaining, 0)
         self.assertIn((14,10), game.visibility[unit.owner].known)
         self.assertIn((12,10), game.visibility[unit.owner].visible)
+
+    def test_foreign_railroad_skips_the_run_with_right_of_passage(self):
+        for right_of_passage in (False, True):
+            with self.subTest(right_of_passage=right_of_passage):
+                game, unit = self.fixture()
+                self.change(game, (10, 10), overlays=Overlay.RAILROAD)
+                target = self.change(game, (12, 10), overlays=Overlay.RAILROAD)
+                rival = next(player.civilization for player in game.players
+                             if player.included and player.civilization not in (0, unit.owner))
+                game.cities.append(replace(game.cities[0], id=1, owner=rival, x=16))
+                game.ownership[(12, 10)] = 1
+                game.diplomacy.relationships[unit.owner, rival] = Relationship(right_of_passage=right_of_passage)
+                game.diplomacy.relationships[rival, unit.owner] = Relationship(right_of_passage=right_of_passage)
+                result = move_unit(game, unit, target)
+                self.assertEqual(result.status, MoveStatus.MOVED)
+                self.assertEqual(result.cost, 0 if right_of_passage else 1)
+                self.assertEqual(result.move_replay is None, right_of_passage)
 
     def test_blocked_and_exhausted_steps_do_not_mutate(self):
         game, unit = self.fixture()
@@ -87,9 +104,17 @@ class UnitMovementTests(unittest.TestCase):
         rival = replace(unit, id=3, owner=1, x=13, y=9, transported_by=None)
         game.units.append(rival)
         game.diplomacy.relationships[unit.owner, rival.owner] = Relationship(at_war=True)
+        rejected = move_unit(game, unit, shore)
+        self.assertEqual((rejected.status, rejected.intent), (MoveStatus.INTERACTION, EntryIntent.NOTICE_AMPHIBIOUS))
+        self.assertEqual((unit.transported_by, unit.movement_remaining), (ship.id, cargo_moves))
+
+        rules = game.scenario.rules
+        amphibious = replace(rules.units[0], abilities=rules.units[0].abilities | UnitAbility.AMPHIBIOUS)
+        game.scenario.rules = replace(rules, units=(amphibious, *rules.units[1:]))
         encounter = move_unit(game, unit, shore)
         self.assertEqual((encounter.status, encounter.intent), (MoveStatus.INTERACTION, EntryIntent.FIGHT))
         self.assertEqual(unit.transported_by, ship.id)
+        game.scenario.rules = rules
         game.units.remove(rival)
         landing = move_unit(game, unit, shore)
         self.assertEqual((landing.status, landing.intent), (MoveStatus.MOVED, EntryIntent.UNLOAD))

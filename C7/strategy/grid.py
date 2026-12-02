@@ -1,9 +1,7 @@
 """Geometry for wrapped, staggered grids with eight neighboring directions."""
 from collections.abc import Iterator
-from typing import Protocol, TYPE_CHECKING, TypeVar
-
-if TYPE_CHECKING:
-    from openciv3.world import Tile, WorldMap
+from functools import lru_cache
+from typing import Protocol, TypeVar
 
 
 class GridPoint(Protocol):
@@ -70,31 +68,60 @@ def rank_distance(world: DistanceMap, first: GridPoint, second: GridPoint) -> in
     return (dx + dy) // 2 + abs(dx - dy) // 4
 
 
-def ring(world: 'WorldMap', center: 'Tile', radius: int, *, clockwise: bool = True) -> Iterator['Tile']:
+def _ring_offsets(radius: int, clockwise: bool) -> Iterator[tuple[int, int]]:
+    x, y = 0, -2 * radius
+    directions = ((1, 1), (-1, 1), (-1, -1), (1, -1)) if clockwise else ((-1, 1), (1, 1), (1, -1), (-1, -1))
+    for dx, dy in directions:
+        for _ in range(2 * radius):
+            yield x, y
+            x, y = x + dx, y + dy
+
+
+def ring(world: GridMap[Point], center: Point, radius: int, *, clockwise: bool = True) -> Iterator[Point]:
     """Visit from north, including square corners; skip off-map positions."""
     if radius < 0:
         raise ValueError("Ring radius must be nonnegative")
     if radius == 0:
         yield center
         return
-    x, y = center.x, center.y - 2 * radius
-    directions = ((1, 1), (-1, 1), (-1, -1), (1, -1)) if clockwise else ((-1, 1), (1, 1), (1, -1), (-1, -1))
-    for dx, dy in directions:
-        for _ in range(2 * radius):
-            tile = world.tile_at(x, y)
-            if tile is not None:
-                yield tile
-            x, y = x + dx, y + dy
+    for dx, dy in _ring_offsets(radius, clockwise):
+        tile = world.tile_at(center.x + dx, center.y + dy)
+        if tile is not None:
+            yield tile
 
 
-def within_rank(world: 'WorldMap', center: 'Tile', rank: int) -> Iterator['Tile']:
+@lru_cache(maxsize=32)
+def _rank_offsets(rank: int) -> tuple[tuple[int, int, int], ...]:
+    offsets: list[tuple[int, int, int]] = []
+    for radius in range(1, rank + 1):
+        for dx, dy in _ring_offsets(radius, clockwise=True):
+            distance = (abs(dx) + abs(dy)) // 2 + abs(abs(dx) - abs(dy)) // 4
+            if distance <= rank:
+                offsets.append((dx, dy, distance))
+    return tuple(offsets)
+
+
+def within_rank(world: GridMap[Point], center: Point, rank: int) -> Iterator[Point]:
+    for tile, _ in tiles_with_rank(world, center, rank):
+        yield tile
+
+
+def tiles_with_rank(world: GridMap[Point], center: Point, rank: int) -> Iterator[tuple[Point, int]]:
     """Spiral order, with duplicate wrapped tiles removed on small maps."""
     if rank < 0:
         raise ValueError("Border rank must be nonnegative")
+    # Offsets are already the shortest wrapped distances when the rings fit
+    # within half of each wrapped axis. Each offset then identifies a unique tile.
+    if (not world.wrap_x or world.width > 4 * rank) and (not world.wrap_y or world.height > 4 * rank):
+        yield center, 0
+        for dx, dy, tile_rank in _rank_offsets(rank):
+            if (tile := world.tile_at(center.x + dx, center.y + dy)) is not None:
+                yield tile, tile_rank
+        return
     seen: set[tuple[int, int]] = set()
     for radius in range(rank + 1):
         for tile in ring(world, center, radius):
             point = (tile.x, tile.y)
-            if point not in seen and rank_distance(world, center, tile) <= rank:
+            if point not in seen and (tile_rank := rank_distance(world, center, tile)) <= rank:
                 seen.add(point)
-                yield tile
+                yield tile, tile_rank

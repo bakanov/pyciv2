@@ -1,4 +1,4 @@
-"""Unit movement mutations and resumable routes, independent of animations/UI."""
+"""Unit movement mutations and resumable routes, independent of Godot."""
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 from random import Random
@@ -8,12 +8,14 @@ from .diplomacy_actions import WarDeclaration, establish_contact, honor_mutual_p
 from .game_state import GameState
 from .global_rules import DEFAULT_BARBARIAN_CAMP_GOLD
 from .hydrology import is_water, land_strip
-from .pathfinding import EPSILON, UnitPath, movement_cost
-from .unit_animation import facing_toward
-from .unit_entry import EntryIntent, resolve_entry, transported_units, transports_to_board
+from .pathfinding import EPSILON, MovementCosts, UnitPath
+from .treasure import TreasureDelivery, deliver_treasure, is_treasure, seize_treasure
+from .unit_animation import UnitActionReplay, UnitMoveReplay, facing_toward, record_unit_action
+from .unit_entry import EntryIntent, can_attack_unit, has_hidden_nationality, resolve_entry, transported_units, transports_to_board
 from .unit_missions import clear_unit_missions
-from .unit_rules import UnitDomain, UnitOrder
+from .unit_rules import UnitAbility, UnitDomain, UnitOrder
 from .units import Unit
+from .victory import check_victory_point_limit
 from .visibility import update_visibility
 from .world import Overlay, Tile
 
@@ -53,17 +55,38 @@ class MoveResult:
     attack_cue: AttackCue | None = None
     camp_cleared: bool = False
     protection_wars: tuple[WarDeclaration, ...] = ()
+    camp_replay: UnitActionReplay | None = None
+    move_replay: UnitMoveReplay | None = None
+    treasure_seized: str | None = None
+    treasure_delivery: TreasureDelivery | None = None
+
+
+def board_transport(game: GameState, passenger: Unit, transport: Unit) -> None:
+    """Board a chosen transport already sharing the passenger's tile."""
+    from .unit_turns import fortify_unit
+    from .worker_jobs import cancel_worker_job
+
+    tile = game.world.tile_at(passenger.x, passenger.y)
+    if tile is None or passenger.movement_remaining <= EPSILON or transport not in transports_to_board(game, passenger, tile):
+        raise ValueError('This transport is no longer available')
+    clear_unit_missions(game, passenger)
+    cancel_worker_job(passenger)
+    passenger.transported_by = transport.id
+    fortify_unit(passenger)
+    game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules,
+                                        game.ownership, game.visibility, only_owner=passenger.owner)
 
 
 def _discover_neighbors(game: GameState, unit: Unit, tile: Tile) -> tuple[int, ...]:
     owner = game.players[unit.owner]
-    if owner.barbarian or owner.defeated or not owner.included:
+    if owner.barbarian or owner.defeated or not owner.included or has_hidden_nationality(game, unit):
         return ()
     discovered: set[int] = set()
     cities = {city.id: city for city in game.cities}
     for neighbor in game.world.neighbors(tile):
         point = (neighbor.x, neighbor.y)
-        others = [other.owner for other in game.units if (other.x, other.y) == point]
+        others = [other.owner for other in game.units if (other.x, other.y) == point
+                  and other.transported_by is None and not has_hidden_nationality(game, other)]
         claim = game.ownership.get(point)
         if claim is not None:
             others.append(cities[claim].owner)
@@ -106,23 +129,30 @@ def move_unit(game: GameState, unit: Unit, destination: Tile | None, *,
         return MoveResult(MoveStatus.BLOCKED, EntryIntent.DISABLED)
     intent = resolve_entry(game, unit, destination, respect_fog=False)
     if intent == EntryIntent.FIGHT and rng is not None:
-        return _combat_move(game, unit, source, destination, rng, passage, camp_gold)
-    if not intent.peaceful:
+        result = _combat_move(game, unit, source, destination, rng, passage, camp_gold)
+    elif not intent.peaceful:
         status = MoveStatus.BLOCKED if intent == EntryIntent.DISABLED else MoveStatus.INTERACTION
         return MoveResult(status, intent)
-    cost = movement_cost(game, unit.owner, source, destination, passage=passage,
-                         prototype=unit.prototype, respect_fog=False)
+    else:
+        result = _enter_tile(game, unit, source, destination, intent, passage, camp_gold)
+    delivery = result.treasure_delivery
+    if delivery is not None and delivery.points and (victory := check_victory_point_limit(game)) is not None:
+        result = replace(result, treasure_delivery=replace(delivery, victory=victory))
+    return result
+
+
+def _enter_tile(game: GameState, unit: Unit, source: Tile, destination: Tile, intent: EntryIntent,
+                passage: frozenset[int], camp_gold: int) -> MoveResult:
+    movement = MovementCosts(game, unit.owner, passage, unit.prototype, respect_fog=False)
+    cost = movement.edge(source, destination)
     if cost < 0:
         raise ValueError("Negative movement cost")
-    return _enter_tile(game, unit, destination, intent, cost, camp_gold)
-
-
-def _enter_tile(game: GameState, unit: Unit, destination: Tile, intent: EntryIntent,
-                cost: float, camp_gold: int) -> MoveResult:
+    animate_move = not game.observer_mode and not movement.has_rail_connection(source, destination)
     kind = game.scenario.rules.units[unit.prototype]
     passengers = transported_units(game, unit)
-    if passengers and (kind.capacity <= 0 or not kind.orders & UnitOrder.UNLOAD
-                       or any((other.x, other.y) != (unit.x, unit.y) for other in passengers)):
+    has_cargo = any(other.transported_by == unit.id and not is_treasure(game, other) for other in passengers)
+    if ((has_cargo and (kind.capacity <= 0 or not kind.orders & UnitOrder.UNLOAD))
+            or any((other.x, other.y) != (unit.x, unit.y) for other in passengers)):
         raise ValueError("Invalid transport passengers")
     transport_id = unit.transported_by
     if intent == EntryIntent.LOAD:
@@ -139,6 +169,8 @@ def _enter_tile(game: GameState, unit: Unit, destination: Tile, intent: EntryInt
     unit.facing_override = None
     unit.transported_by = transport_id
     unit.movement_remaining = max(0.0, unit.movement_remaining - cost)
+    prize = seize_treasure(game, unit, hostile_only=True) if intent == EntryIntent.FIGHT else None
+    delivery = deliver_treasure(game, unit, passengers if prize is None else (*passengers, prize))
     reward = 0
     camp_cleared = bool(destination.overlays & Overlay.BARBARIAN_CAMP) and unit.owner != 0
     if camp_cleared:
@@ -158,7 +190,18 @@ def _enter_tile(game: GameState, unit: Unit, destination: Tile, intent: EntryInt
     # overlay change was already applied to every player's remembered tile.
     game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership,
                                         game.visibility, only_owner=unit.owner)
-    return MoveResult(MoveStatus.MOVED, intent, cost, reward, contacts, camp_cleared=camp_cleared)
+    camp_replay = record_unit_action(game, unit, 'VICTORY') if camp_cleared else None
+    move_replay = None
+    if animate_move:
+        origin = source.x, source.y
+        visible = frozenset((origin, (destination.x, destination.y)))
+        if unit.owner != game.human_player:
+            visible &= game.visibility[game.human_player].visible
+        if visible:
+            move_replay = UnitMoveReplay(replace(unit), origin, visible)
+    return MoveResult(MoveStatus.MOVED, intent, cost, reward, contacts,
+                      camp_cleared=camp_cleared, camp_replay=camp_replay, move_replay=move_replay,
+                      treasure_seized=None if prize is None else prize.name, treasure_delivery=delivery)
 
 
 def _combat_move(game: GameState, unit: Unit, source: Tile, destination: Tile,
@@ -174,7 +217,7 @@ def _combat_move(game: GameState, unit: Unit, source: Tile, destination: Tile,
     battle = None
     cue = None
     combat_cost = 0.0
-    if defender is not None and game.diplomacy.at_war(unit.owner, defender.owner):
+    if defender is not None and can_attack_unit(game, unit, defender):
         if game.scenario.rules.units[unit.prototype].attack <= 0:
             return MoveResult(MoveStatus.BLOCKED, EntryIntent.FIGHT)
         unit.fortified = False
@@ -187,13 +230,11 @@ def _combat_move(game: GameState, unit: Unit, source: Tile, destination: Tile,
         combat_cost = 1.0
         unit.movement_remaining = max(0.0, unit.movement_remaining - combat_cost)
         if battle.outcome == CombatOutcome.ATTACKER_RETREATED or top_defender(game, unit, destination) is not None:
-            unit.facing_override = facing_toward(game.world, cue.target, cue.origin)
+            rotate = bool(game.scenario.rules.units[unit.prototype].abilities & UnitAbility.TURN_TO_ATTACK)
+            unit.facing_override = facing_toward(game.world, cue.target, cue.origin, rotate_before_attack=rotate)
             return MoveResult(MoveStatus.COMBAT, EntryIntent.FIGHT, combat_cost, combat=battle, attack_cue=cue)
     # Winning units may advance even if combat consumed their last movement point.
-    cost = movement_cost(game, unit.owner, source, destination, passage=passage,
-                         prototype=unit.prototype, respect_fog=False)
-    result = _enter_tile(game, unit, destination, EntryIntent.FIGHT, cost, camp_gold)
-    unit = apply_move_result(unit, (destination.x, destination.y), result)
+    result = _enter_tile(game, unit, source, destination, EntryIntent.FIGHT, passage, camp_gold)
     destroyed = None
     raid = None
     wars: tuple[WarDeclaration, ...] = ()
@@ -208,8 +249,9 @@ def _combat_move(game: GameState, unit: Unit, source: Tile, destination: Tile,
                 game.players[unit.owner].victory_points += scoring.city * city.size
             destroyed = destroy_city(game, city, conquered=True)
     return replace(result, status=MoveStatus.KILLED if raid is not None else MoveStatus.MOVED,
-                   cost=cost + combat_cost, combat=battle, city_destroyed=destroyed, raid=raid,
-                   attack_cue=cue, protection_wars=wars)
+                   cost=result.cost + combat_cost, combat=battle, city_destroyed=destroyed, raid=raid,
+                   attack_cue=cue, protection_wars=wars,
+                   move_replay=result.move_replay if raid is None else None)
 
 
 def apply_move_result(unit: Unit, point: tuple[int, int], result: MoveResult) -> Unit:
@@ -244,6 +286,8 @@ def follow_path(game: GameState, unit: Unit, path: UnitPath, *,
         if result.status != MoveStatus.MOVED:
             return PathProgress(UnitPath(path.destination, path.steps[index:], True), tuple(moves), result)
         moves.append(result)
+        if result.treasure_delivery is not None and result.treasure_delivery.victory is not None:
+            return PathProgress(UnitPath(path.destination, (), False), tuple(moves), None, cancelled=True)
         if result.intent == EntryIntent.LOAD and index + 1 < len(path.steps):
             return PathProgress(UnitPath(path.destination, (), False), tuple(moves), None, cancelled=True)
     return PathProgress(UnitPath(path.destination, (), True), tuple(moves), None)

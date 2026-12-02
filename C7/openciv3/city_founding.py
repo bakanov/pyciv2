@@ -78,7 +78,7 @@ def found_city_state(game: GameState, settler: Unit, name: str, *, rng: Random) 
     corruption = corruption_levels(game)[city.id]
     recalculate_moods(game, city, corruption, enter_disorder=None)
     city = choose_production(game, city, corruption, rng=rng,
-                             worker_types=workers).apply(city)
+                             worker_types=workers, founding_settler=settler.id).apply(city)
     city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
     game.cities[city_index] = city
     game, removal = remove_unit_state(game, settler)

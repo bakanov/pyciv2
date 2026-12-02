@@ -3,6 +3,20 @@ extends SceneTree
 func _initialize() -> void:
     call_deferred("run_test")
 
+func select_option(dialog: Window, button: Button) -> void:
+    var center := Vector2(dialog.position) + button.get_global_rect().get_center()
+    var motion := InputEventMouseMotion.new()
+    motion.position = center
+    root.push_input(motion, true)
+    for pressed in [true, false]:
+        var event := InputEventMouseButton.new()
+        event.position = center
+        event.global_position = center
+        event.button_index = MOUSE_BUTTON_LEFT
+        event.pressed = pressed
+        root.push_input(event, true)
+        await process_frame
+
 func run_test() -> void:
     assert(not ClassDB.class_exists("CSharpScript"))
     var fixture := Node.new()
@@ -47,10 +61,32 @@ func run_test() -> void:
     assert(not launch.disabled)
     launch.emit_signal("pressed")
     assert(not space_report.visible)
-    var notice := current_scene.get_node("Notice") as AcceptDialog
-    assert(notice.visible and "wins by space race" in notice.dialog_text)
-    print("STATIC_REPORTS_SMOKE: PASS — report shortcuts, switching, and spaceship launch")
-    current_scene.queue_free()
+    var notice := current_scene.get_node("VictoryNotice") as AcceptDialog
+    var message := notice.get_node("Contents/Message") as Label
+    assert(notice.visible and notice.title == "Victory" and "won by space race" in message.text)
+    assert(notice.get_node("Contents/Background").texture != null)
+    await process_frame
+    await select_option(notice, notice.get_node("Contents/Continue"))
+    assert(not notice.visible and current_scene.call("awaiting_human"))
+    fixture.call("prepare_time_limit")
+    current_scene.get_node("HUD/Bar/EndTurn").emit_signal("pressed")
+    var riot := current_scene.get_node("CityRiotWarning") as ConfirmationDialog
+    if riot.visible:
+        riot.get_ok_button().emit_signal("pressed")
+    for frame in range(120):
+        if notice.visible:
+            break
+        await process_frame
+    assert(notice.visible and "won by time limit" in message.text)
+    await process_frame
+    assert(not current_scene.call("awaiting_human"))
+    await select_option(notice, notice.get_node("Contents/Retire"))
+    for frame in range(30):
+        await process_frame
+        if current_scene != null and current_scene.name == "MainMenu":
+            break
+    assert(current_scene != null and current_scene.name == "MainMenu")
+    print("STATIC_REPORTS_SMOKE: PASS — reports, continuing after spaceship victory, and retiring after the time limit")
     fixture.queue_free()
     await process_frame
     quit(0)

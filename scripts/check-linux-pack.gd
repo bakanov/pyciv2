@@ -26,6 +26,10 @@ func _initialize() -> void:
         printerr("The resource pack is missing the Godot project or Python gameplay entry point")
         quit(1)
         return
+    if DirAccess.dir_exists_absolute("res://Assets") or DirAccess.dir_exists_absolute("res://GameModes/standalone"):
+        printerr("The Linux resource pack includes substitute game media")
+        quit(1)
+        return
     var directories := ["res://"]
     while not directories.is_empty():
         var folder: String = directories.pop_back()

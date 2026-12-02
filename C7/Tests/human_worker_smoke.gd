@@ -37,15 +37,29 @@ func run_test() -> void:
         await click_at(screen)
         if game.call("selected_unit") == probe.call("selected_id"):
             break
-    var jobs := game.get_node("HUD/Units/Jobs") as OptionButton
-    if not jobs.visible or jobs.item_count == 0:
-        push_error("HUMAN_WORKER_SMOKE: Worker jobs are missing")
-        quit(1)
-        return
-    var job := jobs.get_selected_id()
+    var job: int = probe.call("mine_job")
+    var orders := game.get_node("HUD/Units/WorkerOrders") as HBoxContainer
+    var mine_button := orders.get_node("Job%d" % job) as TextureButton
+    assert(mine_button.is_visible_in_tree() and mine_button.texture_normal != null)
+    assert(mine_button.texture_hover != null and mine_button.texture_pressed != null)
+    assert("turn" in mine_button.tooltip_text)
+    await process_frame
     await RenderingServer.frame_post_draw
     root.get_texture().get_image().save_png("res://../.tools/python-worker-choices.png")
-    await click_at(game.get_node("HUD/Units/Work").get_global_rect().get_center())
+    await click_at(mine_button.get_global_rect().get_center())
+    var replacement := game.get_node("ReplaceImprovement") as ConfirmationDialog
+    assert(replacement.visible and "irrigation" in replacement.dialog_text and not probe.call("working", job))
+    replacement.get_cancel_button().emit_signal("pressed")
+    await process_frame
+    assert(not replacement.visible and not probe.call("working", job))
+    var mine := InputEventAction.new()
+    mine.action = "unit_build_mine"
+    mine.pressed = true
+    Input.parse_input_event(mine)
+    await process_frame
+    assert(replacement.visible and not probe.call("working", job))
+    replacement.get_ok_button().emit_signal("pressed")
+    await process_frame
     if not probe.call("working", job):
         push_error("HUMAN_WORKER_SMOKE: Start Work did not assign the selected job")
         quit(1)
@@ -61,7 +75,7 @@ func run_test() -> void:
         await click_at(screen)
         if game.call("selected_unit") == probe.call("selected_id"):
             break
-    if jobs.visible or not probe.call("working", job):
+    if orders.visible or game.get_node("HUD/Units/Jobs").visible or not probe.call("working", job):
         push_error("HUMAN_WORKER_SMOKE: Inspecting the worker changed its job or offered new work")
         quit(1)
         return
@@ -102,5 +116,5 @@ func run_test() -> void:
         push_error("HUMAN_WORKER_SMOKE: Wake did not cancel the job")
         quit(1)
         return
-    print("HUMAN_WORKER_SMOKE: PASS — assignment, automatic selection, stop prompt, cancellation, animated frames, and confirmed stop")
+    print("HUMAN_WORKER_SMOKE: PASS — replacing irrigation by button and keyboard, cancel, confirm, animation and stop work")
     quit(0)

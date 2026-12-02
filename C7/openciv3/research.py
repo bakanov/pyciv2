@@ -1,9 +1,12 @@
 """Research eligibility, selection, remaining cost, and turn estimates."""
 import math
-import struct
+from collections import Counter
 from collections.abc import Iterable
 
+from .binary import single_precision
+from .building_rules import BuildingEffect
 from .game_state import GameState
+from .hydrology import Hydrology
 from .player_economy import player_commerce
 from .players import Player
 from .rules import TechnologyEffect
@@ -31,12 +34,17 @@ def acquire_technology_result(game: GameState, player: Player, technology: int, 
     player.known_technologies.add(technology)
     if any(improvement_for(job) in (Overlay.ROAD, Overlay.RAILROAD) and job.prerequisite == technology
            for job in game.scenario.rules.worker_jobs):
-        game.world = connect_city_roads(game.world,
-            (city for city in game.cities if city.owner == player.civilization), game.players, game.scenario.rules)
+        cities = [city for city in game.cities if city.owner == player.civilization]
+        previous = game.world
+        game.world = connect_city_roads(previous, cities, game.players, game.scenario.rules)
         game.scenario.world = game.world
-        # Refresh only visible overlay snapshots: exploration is not live sight.
-        for knowledge in game.visibility.values():
-            knowledge.observe(game.world, knowledge.visible)
+        if game.world is not previous:
+            changed = {(city.x, city.y) for city in cities
+                       if previous.tile_at(city.x, city.y) is not game.world.tile_at(city.x, city.y)}
+            for knowledge in game.visibility.values():
+                seen = changed & knowledge.visible
+                if seen:
+                    knowledge.reveal(game.world, seen)
     if player.era + 1 < game.scenario.era_count and all(index in player.known_technologies
             or item.effects & TechnologyEffect.OPTIONAL_FOR_ERA
             for index, item in enumerate(technologies) if item.era == player.era):
@@ -68,7 +76,7 @@ def claim_free_technology(game: GameState, player: Player, technology: int) -> b
 
 def pick_ai_research_state(game: GameState, player: Player, *, automated_human: bool = False) -> Player:
     """Spend automated free advances, then choose the cheapest available technology."""
-    if (player.human and not automated_human) or player.barbarian or player.defeated or not player.included:
+    if (game.is_human_controlled(player) and not automated_human) or player.barbarian or player.defeated or not player.included:
         return player
     while player.free_technologies > 0:
         available = available_technologies(game, player)
@@ -101,7 +109,7 @@ def pick_ai_research(game: GameState, player: Player, *, automated_human: bool =
 
 
 def acquire_technologies_state(game: GameState, player: Player, technologies: Iterable[int]) -> Player:
-    """Grant a trade's advances before spending AI bonuses or choosing research."""
+    """Grant a batch of advances before spending AI bonuses or choosing research."""
     targets = list(technologies)
     if any(not 0 <= item < len(game.scenario.rules.technologies) for item in targets):
         raise ValueError('Invalid technology index')
@@ -116,12 +124,40 @@ def acquire_technologies(game: GameState, player: Player, technologies: Iterable
     acquire_technologies_state(game, player, technologies)
 
 
+def great_library_advances(game: GameState) -> dict[int, tuple[int, ...]]:
+    """Find advances shared by two known rivals while a Great Library is active."""
+    rules = game.scenario.rules
+    libraries = {index for index in game.great_wonders_built
+                 if rules.buildings[index].effects & BuildingEffect.GAIN_ANY_TECH_KNOWN_BY_TWO_CIVS}
+    if not libraries:
+        return {}
+    owners = {city.owner for city in game.cities if any(
+        item.building in libraries
+        and rules.buildings[item.building].rendered_obsolete_by not in game.players[city.owner].known_technologies
+        for item in city.buildings)}
+    awards: dict[int, tuple[int, ...]] = {}
+    for owner in sorted(owners):
+        player = game.players[owner]
+        if not player.included or player.defeated or player.barbarian:
+            continue
+        discoveries: Counter[int] = Counter()
+        for rival in game.players:
+            if (rival.civilization != owner and rival.civilization in player.contacts
+                    and rival.included and not rival.defeated and not rival.barbarian):
+                discoveries.update(rival.known_technologies - player.known_technologies)
+        shared = [tech for tech, count in discoveries.items() if count >= 2]
+        if shared:
+            awards[owner] = tuple(sorted(shared, key=lambda tech: (rules.technologies[tech].era, tech)))
+    return awards
+
+
 def advance_research(game: GameState, player: Player, *, income: int | None = None) -> int | None:
     player, technology = advance_research_result(game, player, income=income)
     return technology
 
 
-def advance_research_result(game: GameState, player: Player, *, income: int | None = None) -> tuple[Player, int | None]:
+def advance_research_result(game: GameState, player: Player, *, income: int | None = None,
+                            hydro: Hydrology | None = None) -> tuple[Player, int | None]:
     """Apply one science-income/update phase; return a completed technology ID.
 
     The future turn coordinator must call this once, before city growth.
@@ -129,7 +165,7 @@ def advance_research_result(game: GameState, player: Player, *, income: int | No
     """
     if player.barbarian:
         return player, None
-    current_income = player_commerce(game, player).beakers
+    current_income = player_commerce(game, player, hydro=hydro).beakers
     if income is None:
         income = current_income
     if income < 0:
@@ -229,11 +265,6 @@ def select_research(game: GameState, player: Player, technology: int | None) -> 
     return player
 
 
-def _single(value: float) -> float:
-    """Preserve C# float intermediate rounding before flooring the cost."""
-    return float(struct.unpack('<f', struct.pack('<f', value))[0])
-
-
 def remaining_research_cost(game: GameState, player: Player, technology: int) -> int:
     if not 0 <= technology < len(game.scenario.rules.technologies):
         raise ValueError('Invalid technology index')
@@ -246,24 +277,26 @@ def remaining_research_cost(game: GameState, player: Player, technology: int) ->
     known = sum((player.civilization, other.civilization) in game.diplomacy.relationships
                 and technology in other.known_technologies for other in game.players)
     difficulty = game.scenario.difficulties[game.difficulty]
-    factor = difficulty.human_cost_factor if player.human else difficulty.ai_cost_factor
+    factor = difficulty.human_cost_factor if game.is_human_controlled(player) else difficulty.ai_cost_factor
     if factor <= 0:
         raise ValueError('Research difficulty cost factor must be positive')
-    knowledge = _single(1 - _single(known / _single(living * 1.75)))
+    knowledge = single_precision(1 - single_precision(known / single_precision(living * 1.75)))
     base = size.tech_rate * 10 * game.scenario.rules.technologies[technology].cost
-    cost = _single(_single(_single(base) * knowledge) / (factor * 10))
+    cost = single_precision(single_precision(single_precision(base) * knowledge) / (factor * 10))
     if player.researching == technology:
-        cost = _single(cost - player.beakers)
+        cost = single_precision(cost - player.beakers)
     return max(0, math.floor(cost))
 
 
-def estimate_research_turns(game: GameState, player: Player, technology: int) -> int | None:
-    income = player_commerce(game, player).beakers
-    if income == 0:
+def estimate_research_turns(game: GameState, player: Player, technology: int, *,
+                            beakers_per_turn: int | None = None) -> int | None:
+    if beakers_per_turn is None:
+        beakers_per_turn = player_commerce(game, player).beakers
+    if beakers_per_turn == 0:
         return None
     rules = game.scenario.rules.global_rules[0]
     remaining = remaining_research_cost(game, player, technology)
-    turns = (remaining + income - 1) // income
+    turns = (remaining + beakers_per_turn - 1) // beakers_per_turn
     # The original estimator applies elapsed turns even when previewing another
     # technology; preserve that behavior until research UI parity is reviewed.
     return max(min(turns, rules.maximum_research_time - player.turns_researched),

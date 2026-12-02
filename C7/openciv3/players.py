@@ -44,6 +44,10 @@ class Player:
     def barbarian(self) -> bool:
         return self.civilization == 0
 
+    @property
+    def sits_out_first_turn(self) -> bool:
+        return self.barbarian or self.skip_first_turn
+
 
 def initialize_players(definition: ScenarioDefinition) -> list[Player]:
     """Preserve civilization indices so BIQ ownership references remain stable."""

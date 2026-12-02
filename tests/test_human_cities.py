@@ -43,6 +43,18 @@ class HumanCityTests(unittest.TestCase):
         with self.assertRaises(ValueError): controls.choose(request,option)
         self.assertEqual((city.producing_unit,city.producing_building,city.producing_inflow),before)
 
+    def test_population_cost_is_shown_on_selectable_production_options(self):
+        game, city, controls, request = self.fixture()
+        rules = game.scenario.rules
+        game.scenario.rules = replace(rules, units=tuple(replace(unit, population_cost=city.size)
+                                                         for unit in rules.units))
+        option = next(option for option in controls.options(request) if option.kind == 'unit')
+        detail, = controls.production_details(request, (option,))
+        self.assertEqual(detail.estimate, f'Pop. {city.size + 1}+')
+        self.assertIn(f'needs population {city.size + 1}', detail.label())
+        controls.choose(request, option)
+        self.assertEqual(city.producing_unit, option.index)
+
     def test_stale_turn_removed_city_and_changed_owner(self):
         for change in ('turn','removed','owner'):
             game,city,controls,request = self.fixture()

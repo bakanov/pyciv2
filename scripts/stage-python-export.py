@@ -6,7 +6,6 @@ from setup_py4godot import BOOTSTRAP_FILES, unsupported_entry
 
 
 PROJECT = Path(__file__).resolve().parents[1] / "C7"
-ASSET_EXCLUDES = (".git", ".gitmodules", "*.import")
 
 
 def stage(destination: Path) -> None:
@@ -21,11 +20,6 @@ def stage(destination: Path) -> None:
         ignored.update(name for name in names if unsupported_entry(name))
         return ignored
 
-    def ignore_asset_files(directory: str, names: list[str]) -> set[str]:
-        ignored = set(shutil.ignore_patterns(*ASSET_EXCLUDES)(directory, names))
-        ignored.update(name for name in names if unsupported_entry(name))
-        return ignored
-
     for source in PROJECT.glob("*.py"):
         shutil.copy2(source, destination / source.name)
     for directory in ("Audio", "Map", "Textures", "UIElements", "openciv3", "strategy", "civ", "civ3_ai", "civ3_console"):
@@ -33,10 +27,9 @@ def stage(destination: Path) -> None:
             target = destination / source.relative_to(PROJECT)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
-    for directory in ("Assets", "Text"):
-        shutil.copytree(PROJECT / directory, destination / directory, dirs_exist_ok=True,
-                        ignore=ignore_asset_files)
-    for source in (PROJECT / "GameModes").rglob("*.json"):
+    shutil.copytree(PROJECT / "Text", destination / "Text", dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("asset_credits.md"))
+    for source in (PROJECT / "GameModes/civ3").rglob("*.json"):
         target = destination / source.relative_to(PROJECT)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)

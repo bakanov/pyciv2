@@ -35,9 +35,18 @@ class CityInitializationTests(unittest.TestCase):
         self.assertEqual(city.size, 2)
         self.assertEqual(initialize_cities(definition)[0].size, 3)
 
-    def test_disabled_start_unit_leaves_production_unassigned(self) -> None:
+    def test_preplaced_city_starts_a_worker_independently_of_the_bonus_unit(self) -> None:
         definition = self.definition()
-        definition.rules = replace(definition.rules, global_rules=(replace(definition.rules.global_rules[0], start_unit_type2=-1),))
+        settler, worker = definition.rules.units
+        worker = replace(worker, name="Рабочий", civilopedia_entry="PRTO_Worker")
+        global_rules = replace(definition.rules.global_rules[0], start_unit_type2=-1)
+        definition.rules = replace(definition.rules, units=(settler, worker), global_rules=(global_rules,))
+        self.assertEqual(initialize_cities(definition)[0].producing_unit, 1)
+
+    def test_disabled_start_unit_leaves_production_unassigned_without_a_worker(self) -> None:
+        definition = self.definition()
+        global_rules = replace(definition.rules.global_rules[0], start_unit_type2=-1)
+        definition.rules = replace(definition.rules, units=definition.rules.units[:1], global_rules=(global_rules,))
         self.assertIsNone(initialize_cities(definition)[0].producing_unit)
 
     def test_invalid_placement_dependencies_and_overlapping_cities_rejected(self) -> None:

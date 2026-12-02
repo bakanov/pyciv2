@@ -1,23 +1,38 @@
-"""Unit completion from city production; independent of Godot notifications."""
+"""City production and periodic units from constructed buildings."""
+from dataclasses import dataclass
+
 from .building_effects import effective_buildings
 from .building_rules import BuildingEffect as E
 from .cities import City, CityBuilding
 from .city_economy import city_production
 from .game_state import GameState
 from .hydrology import Hydrology
+from .naval_risk import movement_allowance
 from .units import Unit
 from .visibility import update_visibility
 from .production_eligibility import can_train, can_build
-from .production_cost import unit_cost, city_building_cost
+from .production_cost import city_building_cost, city_unit_cost
 from .trade_network import TradeNetwork
 from .inflows import Inflow, WealthRule
 
 
-def select_most_expensive(game: GameState, city: City) -> None:
+@dataclass(frozen=True)
+class WonderRaceLoss:
+    owner: int
+    city: str
+    wonder: str
+    replacement: str | None
+
+    def message(self) -> str:
+        loss = f'{self.city} lost the race to build {self.wonder}'
+        if self.replacement is None:
+            return f'{loss}. The city has no replacement project.'
+        return f'{loss} and switched to {self.replacement}.'
+
+
+def select_most_expensive(game: GameState, city: City) -> str | None:
     """Legacy wonder-race fallback; retain stored shields when switching."""
     rules = game.scenario.rules
-    player = game.players[city.owner]
-    difficulty = game.scenario.difficulties[game.difficulty]
     network = TradeNetwork(game, owner=city.owner)
     hydro = Hydrology.from_world(game.world)
     best_cost = -1
@@ -25,7 +40,7 @@ def select_most_expensive(game: GameState, city: City) -> None:
     best_building: int | None = None
     for index, unit in enumerate(rules.units):
         if can_train(game, city, index, network=network):
-            cost = unit_cost(unit, player.human, difficulty)
+            cost = city_unit_cost(game, city, unit)
             if cost > best_cost:
                 best_cost, best_unit = cost, index
     for index, building in enumerate(rules.buildings):
@@ -35,14 +50,18 @@ def select_most_expensive(game: GameState, city: City) -> None:
                 best_cost, best_building = cost, index
     if best_building is not None:
         city.select_building(best_building)
-    elif best_unit is not None:
+        return rules.buildings[best_building].name
+    if best_unit is not None:
         city.select_unit(best_unit)
-    else:
-        city.select_inflow(Inflow.WEALTH if rules.global_rules[0].wealth is not WealthRule.UNAVAILABLE else None)
+        return rules.units[best_unit].name
+    inflow = Inflow.WEALTH if rules.global_rules[0].wealth is not WealthRule.UNAVAILABLE else None
+    city.select_inflow(inflow)
+    return inflow.value if inflow is not None else None
 
 
 def advance_building_production(game: GameState, city: City, corruption: float,
-                                hydro: Hydrology | None = None) -> CityBuilding | None:
+                                hydro: Hydrology | None = None, *,
+                                wonder_race_losses: list[WonderRaceLoss] | None = None) -> CityBuilding | None:
     """Accumulate shields, construct a building, and resolve lost wonder races.
 
     The completed city's target is cleared for the future chooser/controller.
@@ -55,12 +74,14 @@ def advance_building_production(game: GameState, city: City, corruption: float,
     building = rules.buildings[index]
     if building.population_cost < 0:
         raise ValueError('Building population cost cannot be negative')
+    moves_capital = bool(building.effects & E.CENTER_OF_EMPIRE)
     unavailable = False
     if building.spaceship_part >= 0:
         unavailable = not can_build(game, city, index, hydro=hydro)
     else:
         unavailable = any(item.building == index for item in city.buildings) or (
-            bool(building.effects & E.WONDER) and index in game.great_wonders_built)
+            bool(building.effects & E.WONDER) and index in game.great_wonders_built) or (
+            moves_capital and city.capital)
     if unavailable:
         select_most_expensive(game, city)
         return None
@@ -75,10 +96,22 @@ def advance_building_production(game: GameState, city: City, corruption: float,
     if building.spaceship_part >= 0:
         destination = next((other for other in game.cities if other.owner == city.owner and other.capital), city)
     destination.buildings.append(completed)
+    if moves_capital:
+        city.capital = True
+        for other in game.cities:
+            if other.owner != city.owner or other.id == city.id:
+                continue
+            other.capital = False
+            city.buildings.extend(item for item in other.buildings if rules.buildings[item.building].spaceship_part >= 0)
+            other.buildings[:] = [item for item in other.buildings
+                                  if rules.buildings[item.building].spaceship_part < 0
+                                  and not rules.buildings[item.building].effects & E.CENTER_OF_EMPIRE]
     if building.population_cost:
         del city.residents[-building.population_cost:]
     city.shields_stored = 0
     city.producing_building = None
+    if building.effects & E.TWO_FREE_ADVANCES and building.effects & (E.WONDER | E.SMALL_WONDER):
+        game.players[city.owner].free_technologies += 2
     if building.effects & E.WONDER:
         game.great_wonders_built.add(index)
         scoring = game.scenario.victory_point_rules
@@ -86,7 +119,9 @@ def advance_building_production(game: GameState, city: City, corruption: float,
             game.players[city.owner].victory_points += scoring.wonder * max(0, building.cost)
         for other in game.cities:
             if other.owner != city.owner and other.producing_building == index:
-                select_most_expensive(game, other)
+                replacement = select_most_expensive(game, other)
+                if wonder_race_losses is not None:
+                    wonder_race_losses.append(WonderRaceLoss(other.owner, other.name, building.name, replacement))
     return completed
 
 
@@ -107,11 +142,37 @@ def create_city_unit(game: GameState, city: City, prototype: int) -> Unit:
             experience = min(experience + 1, len(rules.experience_levels) - 1)
     unit = Unit(game.allocate_unit_id(), prototype,
                 city.owner, city.owner, kind.name, city.x, city.y, city.x, city.y,
-                experience, rules.experience_levels[experience].base_hit_points + kind.hp_bonus,
-                float(kind.movement))
+                experience, rules.experience_levels[experience].base_hit_points + kind.hp_bonus, 0.0)
+    unit.movement_remaining = float(movement_allowance(game, unit))
     game.units.append(unit)
-    game.visibility = update_visibility(game.world, game.cities, game.units, rules, game.ownership, game.visibility)
+    game.visibility = update_visibility(game.world, game.cities, game.units, rules, game.ownership,
+                                        game.visibility, only_owner=city.owner)
     return unit
+
+
+def turns_until_building_unit(game: GameState, city: City, item: CityBuilding) -> int | None:
+    rules = game.scenario.rules
+    building = rules.buildings[item.building]
+    if (building.unit_frequency <= 0 or not 0 <= building.unit_produced < len(rules.units)
+            or building.rendered_obsolete_by in game.players[city.owner].known_technologies):
+        return None
+    return max(1, building.unit_frequency - item.unit_production_progress)
+
+
+def advance_building_units(game: GameState, city: City) -> list[int]:
+    """Produce scheduled units before the city processes new construction."""
+    created: list[int] = []
+    for item in city.buildings:
+        turns = turns_until_building_unit(game, city, item)
+        if turns is None:
+            continue
+        if turns == 1:
+            prototype = game.scenario.rules.buildings[item.building].unit_produced
+            created.append(create_city_unit(game, city, prototype).id)
+            item.unit_production_progress = 0
+        else:
+            item.unit_production_progress += 1
+    return created
 
 
 def advance_unit_production_state(game: GameState, city: City, corruption: float,

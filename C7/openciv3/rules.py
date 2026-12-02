@@ -143,7 +143,7 @@ class Terrain:
     allowed_base_terrains: frozenset[int] | None = None
     sight_height: int | None = None
 
-    @property
+    @cached_property
     def improvements(self) -> ImprovementYields:
         if self.improvement_yields is not None:
             return self.improvement_yields

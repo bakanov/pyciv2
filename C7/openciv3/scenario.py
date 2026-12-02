@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .blast import decompress
+from .text_encoding import civ3_encoding
 
 if TYPE_CHECKING:
     from .world import WorldMap
@@ -20,6 +21,21 @@ def _text(data: bytes, encoding: str) -> str:
     return bytes(data).split(b"\0", 1)[0].decode(encoding, errors="replace")
 
 
+def _named_fields(data: bytes, sections: dict[str, list[bytes]]) -> Iterator[bytes]:
+    # Sample actual text fields, since binary attributes can contain long runs
+    # of 0xff as sentinel values.
+    yield data[32:672].split(b"\0", 1)[0]
+    yield data[672:736].split(b"\0", 1)[0]
+    for section, start, width in (
+        ("TFRM", 4, 32), ("TECH", 4, 32), ("DIFF", 4, 64), ("PRTO", 8, 32), ("CITY", 6, 24),
+    ):
+        for row in sections.get(section, []):
+            yield row[start:start + width].split(b"\0", 1)[0]
+    for row in sections.get("RACE", []):
+        if len(row) >= 32 and _integer(row, 4) > 0:
+            yield row[8:32].split(b"\0", 1)[0]
+
+
 @dataclass
 class Scenario:
     title: str
@@ -30,13 +46,15 @@ class Scenario:
     world: 'WorldMap | None' = None
 
     @classmethod
-    def load(cls, path: str | Path, encoding: str = "cp1252") -> "Scenario":
+    def load(cls, path: str | Path, encoding: str | None = None) -> "Scenario":
         return cls.from_bytes(Path(path).read_bytes(), encoding)
 
     @classmethod
-    def from_bytes(cls, raw: bytes, encoding: str = "cp1252", *, embedded: bool = False) -> "Scenario":
+    def from_bytes(cls, raw: bytes, encoding: str | None = None, *, embedded: bool = False) -> "Scenario":
         if len(raw) >= 2 and raw[0] in (0, 1) and raw[1] in (4, 5, 6):
             raw = decompress(raw)
+        if not embedded and len(raw) >= 736 and raw[:8] == b"BICXVER#" and _integer(raw, 24) == 11:
+            raise ValueError("This Play the World scenario uses the older BIX format. Choose a Civilization III Conquests (.biq) scenario.")
         valid_signature = raw[:8] == b"BICXVER#" or (embedded and raw[:8] == b"BICQVER#")
         if len(raw) < 736 or not valid_signature or _integer(raw, 24) != 12:
             raise ValueError("Expected a Civilization III Conquests version 12 BIQ")
@@ -71,6 +89,8 @@ class Scenario:
                     raise ValueError(f"Invalid {name} record at byte {offset}")
                 records.append(data[offset:offset + size])
                 offset += size
+        if encoding is None:
+            encoding = civ3_encoding(_named_fields(data, sections))
         return cls(_text(data[672:736], encoding), _text(data[32:672], encoding), sections, encoding)
 
     def resources(self) -> Iterator[tuple[str, int, int, str | None]]:

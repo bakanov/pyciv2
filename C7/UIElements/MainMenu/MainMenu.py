@@ -2,7 +2,6 @@ from typing import cast
 
 from py4godot.classes import gdclass
 from py4godot.classes.ProjectSettings import ProjectSettings
-from py4godot.classes.BaseButton import BaseButton
 from py4godot.classes.Control import Control
 from py4godot.classes.FileDialog import FileDialog
 from py4godot.classes.Node import Node
@@ -33,14 +32,8 @@ class MainMenu(Node):
         self._services.call("ResetLoadGameFields")
         self._scenarios.call("open_scenarios", self._services.call("ScenarioDirectory"))
         classic = bool(self._services.call("ClassicMediaAvailable"))
-        standalone = bool(self._services.call("UsesStandaloneMedia"))
-        standalone_available = bool(self._services.call("StandaloneMediaAvailable"))
-        self._buttons.visible = standalone_available if standalone else classic
-        self._media_options.visible = not self._buttons.visible
-        cast(BaseButton, self._media_options.get_node("UseStandaloneMode")).visible = standalone_available
-        toggle = cast(BaseButton, self._buttons.get_node("ToggleGraphics"))
-        toggle.visible = classic and standalone_available
-        toggle.call("set_label", "Use Civilization III Media" if standalone else "Use OpenCiv3 Media")
+        self._buttons.visible = classic
+        self._media_options.visible = not classic
 
     def click(self) -> None:
         self._audio.call("play_sound", "UI", "buttons.button_1")
@@ -75,21 +68,14 @@ class MainMenu(Node):
         self.get_tree().change_scene_to_file("res://UIElements/Credits/Credits.tscn")
 
     def quit_game(self) -> None:
-        self.get_tree().quit()
-
-    def toggle_media(self) -> None:
-        self._services.call("ToggleStandaloneMode")
-        self.get_tree().reload_current_scene()
+        self._audio.call("request_quit")
 
     def locate_media(self) -> None:
         cast(FileDialog, self.get_node("SetCiv3HomeDialog")).popup()
 
     def select_directory(self, path: str) -> None:
-        if self._services.call("SetClassicMediaDirectory", path):
-            self.get_tree().reload_current_scene()
+        error = str(self._services.call('SetClassicMediaDirectory', path))
+        if error:
+            self.show_load_error(error)
         else:
-            self.show_load_error("The selected directory does not contain Civilization III media.")
-
-    def use_standalone(self) -> None:
-        self._services.call("ActivateStandaloneMedia")
-        self.get_tree().reload_current_scene()
+            self.get_tree().reload_current_scene()

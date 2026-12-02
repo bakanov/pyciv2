@@ -3,6 +3,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .text_encoding import read_civ3_text
+
 
 def _add_fallback_text(primary: dict[str, str], fallback: dict[str, str]) -> None:
     for key, value in fallback.items():
@@ -31,11 +33,11 @@ class PediaIcons:
     unit_icons: dict[str, int] = field(default_factory=dict)
 
     @classmethod
-    def load(cls, path: Path, encoding: str = "cp1252") -> "PediaIcons":
-        return cls.parse(path.read_text(encoding=encoding, errors="replace"))
+    def load(cls, path: Path, encoding: str | None = None) -> "PediaIcons":
+        return cls.parse(read_civ3_text(path, encoding))
 
     @classmethod
-    def load_layers(cls, paths: Sequence[Path], encoding: str = "cp1252") -> "PediaIcons":
+    def load_layers(cls, paths: Sequence[Path], encoding: str | None = None) -> "PediaIcons":
         """Read paths in priority order, with the first catalog winning each key."""
         result = cls()
         for path in paths:
@@ -52,7 +54,7 @@ class PediaIcons:
     @classmethod
     def parse(cls, source: str) -> "PediaIcons":
         result = cls()
-        lines = source.split("\n")
+        lines = source.splitlines()
         for index, key in enumerate(lines[:-1]):
             following = lines[index + 1].strip()
             second = lines[index + 2].strip() if index + 2 < len(lines) else ""

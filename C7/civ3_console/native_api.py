@@ -11,7 +11,7 @@ from civ3_ai.settler_locations import count_open_sites, settlement_scores
 from openciv3.atlas import crop_region
 from openciv3.barbarian_spawning import select_spawn_tile, spawn_barbarians
 from openciv3.border_render import border_draws, player_colors
-from openciv3.building_effects import culture_rates, effective_buildings
+from openciv3.building_effects import building_culture_rate, effective_buildings
 from openciv3.building_rules import BuildingEffect
 from openciv3.city_economy import city_commerce, city_food, city_production
 from openciv3.city_founding import can_found_city
@@ -57,7 +57,8 @@ from openciv3.world import (
     Tile,
     WorldMap,
 )
-from openciv3.yields import Yield, tile_yield
+from openciv3.rules import Yield
+from openciv3.yields import tile_yield
 
 from .session import ConsoleSession
 
@@ -1094,8 +1095,8 @@ def city_interface_data(session: ConsoleSession, city_id: int) -> str:
     food = city_food(game, city, hydro)
     production = city_production(game, city, corruption, hydro)
     commerce = city_commerce(game, city, corruption, hydro)
-    culture = culture_rates(game.cities, game.players, game.world, rules, game.year)[city.id]
     buildings = effective_buildings(city, game.cities, game.players, game.world, rules)
+    culture = building_culture_rate(buildings, rules, game.year)
     resources = TradeNetwork(game, owner=city.owner).resources_available(city)
     production_name = "Wealth" if city.producing_inflow is not None else "None"
     production_kind = "wealth" if city.producing_inflow is not None else "none"
@@ -1211,7 +1212,7 @@ def render_data(session: ConsoleSession, camera_x: float, camera_y: float, zoom:
         commands, strings = _render_image(commands, strings, textures, river.texture,
                       (river.sprite % 4 * 128, river.sprite // 4 * 64, 128, 64),
                       (river.x, river.y, 128 * zoom, 64 * zoom))
-    for feature in feature_draws(world, camera, game.seed, knowledge.known, known_terrain=knowledge.known_terrain):
+    for feature in feature_draws(world, camera, knowledge.known, known_terrain=knowledge.known_terrain):
         sprite = feature.sprite
         commands, strings = _render_image(commands, strings, textures, sprite.texture,
                       (sprite.column * 128, sprite.row * sprite.height, 128, sprite.height),
@@ -1228,7 +1229,7 @@ def render_data(session: ConsoleSession, camera_x: float, camera_y: float, zoom:
         commands, strings = _render_image(commands, strings, textures, "resources.large", crop_region("resource", resource.icon),
                       (resource.x, resource.y, 50 * zoom, 50 * zoom))
     colors = player_colors(game.players)
-    for border in border_draws(world, camera, game.cities, game.ownership, game.seed, knowledge.known):
+    for border in border_draws(world, camera, game.cities, game.ownership, knowledge.known):
         commands, strings = _render_image(commands, strings, textures, "borders",
                       crop_region("border", int(border.hilly), kind=border.direction),
                       (border.x, border.y, 128 * zoom, 72 * zoom), border_color=colors[border.owner])

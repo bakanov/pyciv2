@@ -4,6 +4,7 @@ import unittest
 
 from openciv3.building_rules import BuildingEffect as E
 from openciv3.cities import CityBuilding
+from openciv3.diplomacy import Relationship
 from openciv3.json_rules import decode_global_rules, object_field
 from openciv3.standalone import load_ruleset
 from openciv3.unit_rules import UnitDomain
@@ -97,6 +98,8 @@ class UnitTurnTests(unittest.TestCase):
         self.assertEqual(healing_rate(game,unit,rates),3)
         game.cities.append(replace(game.cities[0],id=1,owner=1,x=16))
         game.ownership[(12,10)] = 1
+        self.assertEqual(healing_rate(game, unit, rates), 2)
+        game.diplomacy.relationships[unit.owner, 1] = Relationship(at_war=True)
         self.assertEqual(healing_rate(game,unit,rates),0)
         self.building(game,E.ALLOWS_ENEMY_TERRITORY_HEALING)
         self.assertEqual(healing_rate(game,unit,rates),2)
@@ -105,6 +108,38 @@ class UnitTurnTests(unittest.TestCase):
         self.assertEqual(healing_rate(game,unit,rates),0)
         with self.assertRaises(ValueError):
             HealingRates(hostile=-1)
+
+    def test_ship_heals_at_city_rate_in_a_peaceful_foreign_port(self):
+        game, unit = self.fixture()
+        game.scenario.rules = replace(game.scenario.rules,
+            units=(replace(game.scenario.rules.units[0], domain=UnitDomain.SEA),))
+        game.cities[0].owner = 1
+        self.building(game, E.VETERAN_SEA_UNITS)
+
+        self.assertEqual(begin_unit_turn(game, unit), 2)
+        self.assertEqual(unit.hit_points, 3)
+        game.diplomacy.relationships[unit.owner, 1] = Relationship(at_war=True)
+        self.assertEqual(begin_unit_turn(game, unit), 0)
+
+    def test_naval_wonder_bonus_counts_for_turn_reset_and_resting(self):
+        game, unit = self.fixture()
+        self.building(game, E.SMALL_WONDER | E.INCREASED_SHIP_MOVEMENT)
+        rules = game.scenario.rules
+        game.scenario.rules = replace(rules,
+            units=(replace(rules.units[0], domain=UnitDomain.SEA),),
+            buildings=(replace(rules.buildings[0], extra_naval_movement=2, rendered_obsolete_by=0),))
+
+        self.assertEqual(begin_unit_turn(game, unit), 0)
+        self.assertEqual(unit.movement_remaining, 5)
+        unit.movement_remaining -= 1
+        skip_unit_turn(game, unit)
+        self.assertEqual(begin_unit_turn(game, unit), 0)
+        skip_unit_turn(game, unit)
+        self.assertEqual(begin_unit_turn(game, unit), 2)
+
+        game.players[unit.owner].known_technologies.add(0)
+        begin_unit_turn(game, unit)
+        self.assertEqual(unit.movement_remaining, 2)
 
     def test_player_boundary_only_changes_owned_units(self):
         game, unit = self.fixture()

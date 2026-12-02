@@ -140,6 +140,23 @@ class ScenarioModelTests(unittest.TestCase):
         self.assertEqual(draft.seed, 42)
         self.assertEqual([civ.name for civ in draft.playable], ["España"])
 
+    def test_selected_biq_and_default_rules_detect_their_encodings_independently(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            default = root / "default.biq"
+            path = root / "scenario.biq"
+            level = bytearray(difficulty())
+            level[4:68] = "Князь".encode("cp1251").ljust(64, b"\0")
+            default.write_bytes(biq({"ERAS": [sized(bytearray(268))], "DIFF": [bytes(level)]}))
+            path.write_bytes(biq({"RACE": [race("Barbarians"), race("España")],
+                                  "GAME": [game((1,))]}))
+
+            draft = ScenarioDefinition.load(path, default)
+            self.assertEqual((draft.scenario.encoding, draft.defaults.encoding), ("cp1252", "cp1251"))
+            self.assertEqual(draft.playable[0].name, "España")
+            self.assertEqual(draft.difficulties[0].name, "Князь")
+            self.assertEqual(Scenario.load(default, "cp1252").encoding, "cp1252")
+
     def test_invalid_array_counts_and_truncated_headers_are_rejected(self) -> None:
         data = bytearray(race("Test"))
         struct.pack_into("<i", data, 4, 999999)

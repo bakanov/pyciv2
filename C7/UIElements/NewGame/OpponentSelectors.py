@@ -2,18 +2,15 @@ from typing import cast
 
 from py4godot.classes import gdclass
 from py4godot.classes.core import Callable, Vector2, Vector2i
-from py4godot.classes.ResourceLoader import ResourceLoader
 from py4godot.classes.CenterContainer import CenterContainer
 from py4godot.classes.GridContainer import GridContainer
 from py4godot.classes.OptionButton import OptionButton
-from py4godot.classes.PackedScene import PackedScene
 
 
 @gdclass
 class OpponentSelectors(GridContainer):
     _names: list[str]
     _slots: list[OptionButton]
-    _choice: PackedScene
     _player: str
     _rows: int
 
@@ -21,7 +18,6 @@ class OpponentSelectors(GridContainer):
         self._names = ["NONE", "Random"]
         self._slots = []
         self._player = ""
-        self._choice = cast(PackedScene, ResourceLoader.instance().load("res://UIElements/NewGame/opponent_choice.tscn"))
 
     def configure(self, count: int, player: str) -> None:
         self._player = player
@@ -35,13 +31,12 @@ class OpponentSelectors(GridContainer):
         box = CenterContainer.new()
         self.add_child(box)
         box.custom_minimum_size = Vector2.new3(312.0 / self.columns, 312.0 / self._rows)
-        button = cast(OptionButton, self._choice.instantiate())
+        button = cast(OptionButton, self.get_node("ChoiceFactory").call("instantiate_choice"))
         box.add_child(button)
         button.custom_minimum_size = Vector2.new3(290.0 / self.columns, 0)
         popup = button.get_popup()
         popup.max_size = Vector2i.new3(popup.max_size.x, 300)
         popup.transparent_bg = False
-        popup.add_theme_stylebox_override("panel", button.get_theme_stylebox("normal"))
         for index, name in enumerate(self._names):
             button.add_item(name)
             popup.set_item_as_radio_checkable(index, False)

@@ -5,12 +5,13 @@ from math import ceil
 from .building_rules import BuildingEffect as E
 from .game_state import GameState
 from strategy.grid import within_rank
-from .production_cost import unit_cost, city_building_cost
+from .production_cost import city_building_cost, city_unit_cost
 from .rules import WorkerEffect
+from .unit_animation import queue_unit_sound, worker_animation
 from .unit_lifecycle import remove_unit
 from .units import Unit
 from .visibility import update_visibility
-from .worker_rules import INSTALLATION_FLAGS, can_work, improvement_for, meets_job_requirements, order_key, worker_job_cost, worker_speed
+from .worker_rules import INSTALLATION_FLAGS, can_work, improvement_for, improvement_layer, meets_job_requirements, order_key, worker_job_cost, worker_speed
 from .world import Overlay, Tile
 from .world_vegetation import FOREST
 
@@ -56,6 +57,8 @@ def assign_worker_job_state(game: GameState, unit: Unit, job: int) -> tuple[Game
     unit.worker_job = job
     unit.movement_remaining = 0.0
     unit.fortified = False
+    worker_job = game.scenario.rules.worker_jobs[job]
+    queue_unit_sound(game, unit, worker_animation(worker_job))
     tile = game.world.tile_at(unit.x, unit.y)
     assert tile is not None
     workers = _workers(game, unit, job)
@@ -63,7 +66,7 @@ def assign_worker_job_state(game: GameState, unit: Unit, job: int) -> tuple[Game
     for other in workers:
         pending += other.worker_progress + worker_speed(game, other)
     # Match the immediate-completion check used when assigning extra workers.
-    if pending == worker_job_cost(game, tile, game.scenario.rules.worker_jobs[job]):
+    if pending == worker_job_cost(game, tile, worker_job):
         game, completion = _complete_state(game, unit, job, tile)
         return game, unit, completion
     return game, unit, None
@@ -89,8 +92,6 @@ def _forest_shields_state(game: GameState, tile: Tile) -> tuple[GameState, int |
         city = cities.get((nearby.x, nearby.y))
         if city is None:
             continue
-        player = game.players[city.owner]
-        difficulty = game.scenario.difficulties[game.difficulty]
         cost = 0
         if city.producing_building is not None:
             building = rules.buildings[city.producing_building]
@@ -98,7 +99,7 @@ def _forest_shields_state(game: GameState, tile: Tile) -> tuple[GameState, int |
                 continue
             cost = city_building_cost(game, city, building)
         elif city.producing_unit is not None:
-            cost = unit_cost(rules.units[city.producing_unit], player.human, difficulty)
+            cost = city_unit_cost(game, city, rules.units[city.producing_unit])
         else:
             continue
         award = min(cost - city.shields_stored, rules.global_rules[0].forest_value_in_shields)
@@ -137,15 +138,7 @@ def _complete_state(game: GameState, unit: Unit, job: int, tile: Tile) -> tuple[
     elif key == 'PlantForest':
         terrain = FOREST
     if improvement:
-        if improvement in (Overlay.ROAD, Overlay.RAILROAD):
-            flags &= ~(Overlay.ROAD | Overlay.RAILROAD)
-        elif improvement in (Overlay.MINE, Overlay.IRRIGATION):
-            flags &= ~(Overlay.MINE | Overlay.IRRIGATION)
-        elif improvement & INSTALLATION_FLAGS:
-            flags &= ~INSTALLATION_FLAGS
-        else:
-            flags &= ~(Overlay.FORTRESS | Overlay.BARRICADE)
-        flags |= improvement
+        flags = (flags & ~improvement_layer(improvement)) | improvement
     updated = replace(tile, overlays=flags, overlay_terrain=terrain,
                       installation_owner=unit.owner if improvement & INSTALLATION_FLAGS else tile.installation_owner)
     game.world = replace(game.world, tiles=tuple(updated if other == tile else other for other in game.world.tiles))

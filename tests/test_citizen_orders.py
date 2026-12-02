@@ -1,7 +1,7 @@
 from dataclasses import replace
 import unittest
 
-from openciv3.citizen_orders import assignments, assign_citizen, CitizenAssignment
+from openciv3.citizen_orders import assignments, assign_citizen, assign_city_tile, CitizenAssignment
 from openciv3.game_state import GameState
 import test_game_state
 
@@ -52,3 +52,31 @@ class CitizenOrderTests(unittest.TestCase):
         other = replace(city,id=100,residents=[replace(resident,city=100)])
         game.cities.append(other)
         self.assertNotIn(choice,assignments(game,city,resident))
+
+    def test_map_releases_a_worker_reassigns_and_keeps_captured_nationality(self):
+        game, city, resident = self.fixture()
+        resident.nationality = 1
+        point = resident.tile_worked
+        nationalities = [worker.nationality for worker in city.residents]
+        assign_city_tile(game, city, point)
+        self.assertIsNone(resident.tile_worked)
+        assign_city_tile(game, city, point)
+        self.assertEqual(resident.tile_worked, point)
+        assign_city_tile(game, city, point)
+        assign_city_tile(game, city, (city.x, city.y))
+        self.assertEqual([worker.nationality for worker in city.residents], nationalities)
+        self.assertTrue(any(worker.tile_worked is not None for worker in city.residents))
+        game.validate()
+
+    def test_map_keeps_tile_worked_by_neighbor(self):
+        game, city, resident = self.fixture()
+        point = resident.tile_worked
+        other = replace(city, id=100, x=14, y=10, residents=[replace(resident, city=100)])
+        game.cities.append(other)
+        resident.tile_worked = None
+        before = list(city.residents)
+        assign_city_tile(game, city, point)
+        self.assertEqual(city.residents, before)
+        assign_city_tile(game, city, (city.x, city.y))
+        self.assertNotIn(point, [worker.tile_worked for worker in city.residents])
+        self.assertEqual(other.residents[0].tile_worked, point)

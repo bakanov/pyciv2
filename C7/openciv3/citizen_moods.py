@@ -10,8 +10,8 @@ from .unit_entry import can_defend_on_land
 from .corruption import corruption_levels
 
 
-def recalculate_all_moods(game: GameState, *, enter_disorder: bool | None = False) -> None:
-    """Refresh all cities using one network, hydrology, and corruption snapshot."""
+def recalculate_all_moods(game: GameState, *, enter_disorder: bool | None = None) -> None:
+    """Refresh all cities using shared inputs, preserving disorder by default."""
     if not game.cities:
         return
     corruption = corruption_levels(game)
@@ -20,6 +20,18 @@ def recalculate_all_moods(game: GameState, *, enter_disorder: bool | None = Fals
     for city in game.cities:
         recalculate_moods(game, city, corruption[city.id], network.luxury_count(city),
                           hydro, enter_disorder=enter_disorder)
+
+
+def first_unhappy_city(game: GameState, owner: int) -> City | None:
+    """Check the owner's current happiness before a turn is committed."""
+    cities = [city for city in game.cities if city.owner == owner and city.size > 0]
+    if not cities:
+        return None
+    corruption = corruption_levels(game)
+    network = TradeNetwork(game, owner=owner)
+    hydro = Hydrology.from_world(game.world)
+    return next((city for city in cities if recalculate_moods(
+        game, city, corruption[city.id], network.luxury_count(city), hydro, enter_disorder=None)), None)
 
 
 def resolve_moods(laborers: int, born_content: int, content_points: int, happy_points: int) -> list[CitizenMood]:
@@ -61,14 +73,9 @@ def luxury_happiness(count: int, marketplace: bool) -> int:
     return (count // 2) * ((count + 1) // 2) + (count + 1) // 2 if marketplace else count
 
 
-def recalculate_moods(game: GameState, city: City, corruption: float, luxury_count: int | None = None,
-                      hydro: Hydrology | None = None, *, enter_disorder: bool | None = False) -> bool:
-    """Update resident moods; return whether unhappy laborers outnumber happy.
-
-    Luxury access defaults to a fresh trade network. Batch callers can supply
-    the distinct luxury count from one shared snapshot. Callers choose whether an
-    unhappy result enters disorder. Pass None to leave the current disorder state intact.
-    """
+def laborer_moods(game: GameState, city: City, corruption: float, luxury_count: int | None = None,
+                  hydro: Hydrology | None = None) -> list[CitizenMood]:
+    """Calculate current laborer moods in resident order."""
     rules, world = game.scenario.rules, game.world
     if luxury_count is None:
         luxury_count = TradeNetwork(game, owner=city.owner).luxury_count(city)
@@ -82,19 +89,21 @@ def recalculate_moods(game: GameState, city: City, corruption: float, luxury_cou
     for source in game.cities:
         if source.owner != city.owner:
             continue
-        tile = world.tile_at(source.x, source.y)
-        assert tile is not None
         for item in source.buildings:
             building = rules.buildings[item.building]
             if building.rendered_obsolete_by in player.known_technologies:
                 continue
-            if building.effects & BuildingEffect.WONDER and building.doubles_happiness >= 0:
+            if building.doubles_happiness >= 0 and building.effects & BuildingEffect.WONDER:
                 doubled.add(building.doubles_happiness)
-            if source.id == city.id:
+            change = building.content_faces_all_cities - building.unhappy_faces_all_cities
+            if source.id == city.id or not change:
                 continue
-            if building.effects & BuildingEffect.CONTINENTAL_MOOD_EFFECTS and tile.continent != center.continent:
-                continue
-            content += building.content_faces_all_cities - building.unhappy_faces_all_cities
+            if building.effects & BuildingEffect.CONTINENTAL_MOOD_EFFECTS:
+                tile = world.tile_at(source.x, source.y)
+                assert tile is not None
+                if tile.continent != center.continent:
+                    continue
+            content += change
     content += sum(building.content_faces * (2 if item.building in doubled else 1) - building.unhappy_faces
                    for item, building in zip(effective, buildings, strict=True)
                    if building.rendered_obsolete_by not in player.known_technologies)
@@ -108,9 +117,21 @@ def recalculate_moods(game: GameState, city: City, corruption: float, luxury_cou
         if duration <= 0:
             raise ValueError('Hurry sacrifice penalty duration must be positive')
         happy -= (city.pop_rush_unhappiness_turns - 1) // duration + 1
-    laborers = [resident for resident in city.residents if rules.citizens[resident.citizen_type].default_citizen]
-    moods = resolve_moods(len(laborers), game.scenario.difficulties[game.difficulty].content_citizens, content, happy)
-    for resident, mood in zip(laborers, moods):
+    laborers = sum(rules.citizens[resident.citizen_type].default_citizen for resident in city.residents)
+    return resolve_moods(laborers, game.scenario.difficulties[game.difficulty].content_citizens, content, happy)
+
+
+def recalculate_moods(game: GameState, city: City, corruption: float, luxury_count: int | None = None,
+                      hydro: Hydrology | None = None, *, enter_disorder: bool | None = None) -> bool:
+    """Update resident moods and report whether unhappy laborers outnumber happy.
+
+    The current disorder state is preserved by default. Pass True to resolve
+    disorder for the round.
+    """
+    citizens = game.scenario.rules.citizens
+    laborers = (resident for resident in city.residents if citizens[resident.citizen_type].default_citizen)
+    moods = laborer_moods(game, city, corruption, luxury_count, hydro)
+    for resident, mood in zip(laborers, moods, strict=True):
         resident.mood = mood
     unhappy = moods.count(CitizenMood.UNHAPPY) > moods.count(CitizenMood.HAPPY)
     if enter_disorder is not None:

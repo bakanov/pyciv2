@@ -26,6 +26,7 @@ class Preferences(CenterContainer):
     _autosave: CheckBox
     _volumes: dict[str, HSlider]
     _labels: dict[str, Label]
+    _dragging: set[str]
 
     def _ready(self) -> None:
         self._services = self.get_node("/root/GlobalSingleton")
@@ -38,6 +39,7 @@ class Preferences(CenterContainer):
         self.display_autosaves(int(self._services.call("GetAutosaveCount")))
         self._volumes = {}
         self._labels = {}
+        self._dragging = set()
         for bus, name in SLIDERS.items():
             row = self.get_node("Background/Rows/AudioSection/" + name + "Row")
             slider = cast(HSlider, row.get_node(name))
@@ -84,10 +86,18 @@ class Preferences(CenterContainer):
         return str(value) + "%" if value else "Off"
 
     def volume_changed(self, value: float, bus: str) -> None:
-        self._labels[bus].text = self.volume_text(int(value))
-        self._audio.call("set_volume_percent", bus, int(value))
+        percent = int(value)
+        self._labels[bus].text = self.volume_text(percent)
+        if bus in self._dragging:
+            self._audio.call('set_volume_percent', bus, percent)
+        else:
+            self._audio.call('save_volume', bus, percent)
+
+    def drag_started(self, bus: str) -> None:
+        self._dragging.add(bus)
 
     def drag_ended(self, changed: bool, bus: str) -> None:
+        self._dragging.discard(bus)
         self._audio.call("save_volume", bus, int(self._volumes[bus].value))
         if bus in PREVIEWS:
             self._audio.call("play_sound", bus, PREVIEWS[bus])

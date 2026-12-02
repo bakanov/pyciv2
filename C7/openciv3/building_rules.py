@@ -72,6 +72,95 @@ class BuildingEffect(IntFlag):
     TOURIST_ATTRACTION = -(1 << 63)
 
 
+TRAIT_FLAGS = {'Militaristic': BuildingEffect.MILITARISTIC, 'Commercial': BuildingEffect.COMMERCIAL,
+               'Expansionist': BuildingEffect.EXPANSIONIST, 'Scientific': BuildingEffect.SCIENTIFIC,
+               'Religious': BuildingEffect.RELIGIOUS, 'Industrious': BuildingEffect.INDUSTRIOUS,
+               'Agricultural': BuildingEffect.AGRICULTURAL, 'Seafaring': BuildingEffect.SEAFARING}
+
+
+# Sparse byte and bit positions in the Conquests record.
+_BIQ_EFFECT_FLAGS = (
+    (0, 0, BuildingEffect.CENTER_OF_EMPIRE),
+    (0, 1, BuildingEffect.VETERAN_GROUND_UNITS),
+    (0, 2, BuildingEffect.PLUS50_PERCENT_RESEARCH),
+    (0, 3, BuildingEffect.PLUS50_PERCENT_LUXURY),
+    (0, 4, BuildingEffect.PLUS50_PERCENT_COMMERCE),
+    (0, 5, BuildingEffect.REMOVES_POPULATION_POLLUTION),
+    (0, 6, BuildingEffect.REDUCES_BUILDING_POLLUTION),
+    (0, 7, BuildingEffect.RESISTANT_TO_BRIBERY),
+    (1, 0, BuildingEffect.REDUCES_CORRUPTION),
+    (1, 1, BuildingEffect.DOUBLES_CITY_GROWTH_RATE),
+    (1, 2, BuildingEffect.INCREASES_LUXURY_TRADE),
+    (1, 3, BuildingEffect.ALLOWS_CITY_SIZE2),
+    (1, 4, BuildingEffect.ALLOWS_CITY_SIZE3),
+    (1, 5, BuildingEffect.REPLACES_OTHER_BUILDINGS),
+    (1, 6, BuildingEffect.MUST_BE_NEAR_WATER),
+    (1, 7, BuildingEffect.MUST_BE_NEAR_RIVER),
+    (2, 0, BuildingEffect.CAN_MELTDOWN),
+    (2, 1, BuildingEffect.VETERAN_SEA_UNITS),
+    (2, 2, BuildingEffect.VETERAN_AIR_UNITS),
+    (2, 4, BuildingEffect.ALLOWS_WATER_TRADE),
+    (2, 5, BuildingEffect.ALLOWS_AIR_TRADE),
+    (2, 6, BuildingEffect.REDUCES_WAR_WEARINESS),
+    (2, 7, BuildingEffect.INCREASES_SHIELDS_IN_WATER),
+    (3, 0, BuildingEffect.INCREASES_FOOD_IN_WATER),
+    (3, 1, BuildingEffect.INCREASES_TRADE_IN_WATER),
+    (3, 7, BuildingEffect.GOODS_MUST_BE_IN_CITY_RADIUS),
+    (4, 0, BuildingEffect.COASTAL_INSTALLATION),
+    (4, 1, BuildingEffect.MILITARISTIC),
+    (4, 2, BuildingEffect.WONDER),
+    (4, 3, BuildingEffect.SMALL_WONDER),
+    (4, 4, BuildingEffect.CONTINENTAL_MOOD_EFFECTS),
+    (4, 5, BuildingEffect.SCIENTIFIC),
+    (4, 6, BuildingEffect.COMMERCIAL),
+    (4, 7, BuildingEffect.EXPANSIONIST),
+    (5, 0, BuildingEffect.RELIGIOUS),
+    (5, 1, BuildingEffect.INDUSTRIOUS),
+    (5, 2, BuildingEffect.AGRICULTURAL),
+    (5, 3, BuildingEffect.SEAFARING),
+    (8, 0, BuildingEffect.INCREASES_LEADER_CHANCE),
+    (8, 1, BuildingEffect.ALLOWS_BUILD_ARMY),
+    (8, 2, BuildingEffect.ALLOWS_LARGER_ARMIES),
+    (8, 3, BuildingEffect.TREASURY_EARNS_INTEREST),
+    (8, 4, BuildingEffect.BUILD_SPACESHIP_PARTS),
+    (8, 5, BuildingEffect.FORBIDDEN_PALACE),
+    (8, 6, BuildingEffect.DECREASES_MISSILE_SUCCESS),
+    (8, 7, BuildingEffect.ALLOWS_SPY_MISSIONS),
+    (9, 0, BuildingEffect.ALLOWS_ENEMY_TERRITORY_HEALING),
+    (9, 2, BuildingEffect.REQUIRES_VICTORIOUS_ARMY),
+    (9, 3, BuildingEffect.REQUIRES_ELITE_SHIP),
+    (12, 0, BuildingEffect.SAFE_SEA_TRAVEL),
+    (12, 1, BuildingEffect.GAIN_ANY_TECH_KNOWN_BY_TWO_CIVS),
+    (12, 2, BuildingEffect.DOUBLE_COMBAT_VS_BARBARIANS),
+    (12, 3, BuildingEffect.INCREASED_SHIP_MOVEMENT),
+    (12, 4, BuildingEffect.DOUBLES_RESEARCH_OUTPUT),
+    (12, 5, BuildingEffect.INCREASED_TRADE),
+    (12, 6, BuildingEffect.CHEAPER_UPGRADES),
+    (12, 7, BuildingEffect.PAYS_TRADE_MAINTENANCE),
+    (13, 0, BuildingEffect.ALLOWS_NUCLEAR_WEAPONS),
+    (13, 1, BuildingEffect.DOUBLE_CITY_GROWTH),
+    (13, 2, BuildingEffect.TWO_FREE_ADVANCES),
+    (13, 3, BuildingEffect.REDUCED_WAR_WEARINESS),
+    (13, 5, BuildingEffect.ALLOW_DIPLOMATIC_VICTORY),
+    (14, 1, BuildingEffect.TOURIST_ATTRACTION),
+)
+
+
+def decode_biq_building_effects(record: Record) -> BuildingEffect:
+    mask = record.bytes(236, 16)
+    result = 0
+    for byte, bit, flag in _BIQ_EFFECT_FLAGS:
+        if mask[byte] & (1 << bit):
+            # Keep the existing signed enum constant, but accumulate its unsigned bit.
+            result |= int(flag) & ((1 << 64) - 1)
+    return BuildingEffect(result)
+
+
+def decode_biq_extra_naval_movement(record: Record) -> int:
+    flags = record.bytes(236, 16)
+    return 2 if flags[13] & (1 << 6) else 0
+
+
 @dataclass(frozen=True)
 class Building:
     description: str
@@ -117,6 +206,11 @@ class Building:
     water_yield_effects: BuildingEffect | None = None
     provides_walls: bool | None = None
     population_cost: int = 0
+    extra_naval_movement: int = 0
+
+    @property
+    def is_wealth_placeholder(self) -> bool:
+        return self.civilopedia_entry.casefold() == 'bldg_wealth'
 
     @property
     def is_wall(self) -> bool:
@@ -157,6 +251,7 @@ class Building:
             rendered_obsolete_by=record.integer(224),
             required_resource1=record.integer(228),
             required_resource2=record.integer(232),
-            effects=BuildingEffect(int.from_bytes(record.bytes(236, 16), "little")),
+            effects=decode_biq_building_effects(record),
             number_of_armies_required=record.integer(252), flavors=record.integer(256),
-            unit_produced=record.integer(264), unit_frequency=record.integer(268))
+            unit_produced=record.integer(264), unit_frequency=record.integer(268),
+            extra_naval_movement=decode_biq_extra_naval_movement(record))

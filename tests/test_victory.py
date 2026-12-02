@@ -198,6 +198,24 @@ class VictoryTests(unittest.TestCase):
         game.turn = game.scenario.options.turn_limit
         self.assertEqual(check_victory(game), VictoryResult(1, V.TIME_LIMIT, game.turn))
 
+    def test_surviving_alliance_keeps_defeated_members_victory_points(self):
+        game, city = self.fixture()
+        ally = game.players[1]
+        ally.included = True
+        game.diplomacy.membership = {city.owner: 1, ally.civilization: 1}
+        game.scenario.options = replace(game.scenario.options, victory_flags=VICTORY_POINT_SCORING,
+                                        alliance_victory_type=1)
+        rules = game.scenario.victory_point_rules
+        assert rules is not None
+        game.players[city.owner].victory_points = 1
+        ally.victory_points = rules.limit - 1
+        ally.defeated = True
+
+        status, = victory_statuses(game)
+        self.assertEqual(status.members, (city.owner,))
+        self.assertEqual(status.victory_points, rules.limit)
+        self.assertEqual(check_victory(game), VictoryResult(city.owner, V.VICTORY_POINTS, game.turn))
+
     def test_time_limit_uses_history_score_and_stable_ties(self):
         game,city=self.fixture()
         game.players[1].included=True

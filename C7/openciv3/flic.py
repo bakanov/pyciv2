@@ -106,8 +106,9 @@ class Flic:
             raise ValueError("Invalid FLC first frame offset")
         stream = _Reader(data[offset:declared_size])
         palette = bytearray(768)
+        palette_loaded = False
         animations: list[tuple[bytes, ...]] = []
-        for _ in range(directions):
+        for direction in range(directions):
             pixels = bytearray(width * height)
             images: list[bytes] = []
             for frame in range(frames + int(has_rings)):
@@ -122,7 +123,13 @@ class Flic:
                 # Ring frames transition back to frame zero; exclude from playback.
                 if frame == frames:
                     continue
+                kind = 0
                 for chunk_index in range(chunks):
+                    # Some unit exports reuse the first direction's palette but
+                    # still count a palette chunk after each direction's first full frame.
+                    if (direction > 0 and frame == 0 and chunks == 2 and chunk_index == 1
+                            and kind == 15 and palette_loaded and content.position == len(content.data)):
+                        break
                     size = content.number(4)
                     kind = content.number(2)
                     # Original Civ III exports leave the final palette size at
@@ -141,6 +148,7 @@ class Flic:
                                 raise ValueError("FLC palette packet exceeds 256 colors")
                             palette[index * 3:(index + count) * 3] = colors.take(count * 3)
                             index += count
+                        palette_loaded |= packets > 0
                     elif kind == 18:  # postage stamp preview, not frame pixels
                         continue
                     else:

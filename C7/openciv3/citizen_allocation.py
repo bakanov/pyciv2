@@ -19,7 +19,9 @@ def allocate_citizens(definition: ScenarioDefinition, cities: list[City], player
 
 
 def allocate_citizens_result(definition: ScenarioDefinition, cities: list[City], players: list[Player],
-                      ownership: Mapping[tuple[int, int], int], *, workable_rank: int | None = None) -> list[City]:
+                             ownership: Mapping[tuple[int, int], int], *, workable_rank: int | None = None,
+                             only_city: int | None = None, hydro: Hydrology | None = None) -> list[City]:
+    """Assign unplaced workers, reserving worked tiles and centers across all cities."""
     world = definition.world
     if world is None:
         raise ValueError("Citizen allocation requires a map")
@@ -28,17 +30,23 @@ def allocate_citizens_result(definition: ScenarioDefinition, cities: list[City],
         workable_rank = rules.workable_rank
     if not cities:
         return cities
-    hydro = Hydrology.from_world(world)
+    if hydro is None:
+        hydro = Hydrology.from_world(world)
     city_ids = {city.id: city for city in cities}
     centers = {(city.x, city.y) for city in cities}
     occupied = {resident.tile_worked for city in cities for resident in city.residents if resident.tile_worked is not None}
+    targets: dict[int, list[tuple[int, City]]] = {}
+    for city_index, city in enumerate(cities):
+        if only_city is None or city.id == only_city:
+            targets.setdefault(city.owner, []).append((city_index, city))
     for player in players:
+        player_cities = targets.get(player.civilization)
+        if not player_cities:
+            continue
         civilization = definition.civilizations[player.civilization]
         specialists = [i for i, citizen in enumerate(rules.citizens) if not citizen.default_citizen
                        and (citizen.prerequisite < 0 or citizen.prerequisite in player.known_technologies)]
-        for city_index, city in enumerate(cities):
-            if city.owner != player.civilization:
-                continue
+        for city_index, city in player_cities:
             center = world.tile_at(city.x, city.y)
             if center is None:
                 raise ValueError("City is outside the map")
@@ -63,13 +71,16 @@ def allocate_citizens_result(definition: ScenarioDefinition, cities: list[City],
                 target_food = city.size * rules.food_per_citizen + 2 - food
                 best: Tile | None = None
                 best_score = 0.0
+                best_food = 0
                 for tile in candidates:
                     if (tile.x, tile.y) in occupied:
                         continue
-                    value = tile_yield(tile, player, civilization, rules, river=bool(river_edges(world, tile)))
+                    value = tile_yield(tile, player, civilization, rules, city_buildings=buildings,
+                                       river=bool(river_edges(world, tile)))
                     score = tile_assignment_score(value, target_food)
                     if score > best_score:
                         best, best_score = tile, score
+                        best_food = value.food
                 if best is None:
                     if not specialists:
                         raise ValueError(f"City {city.name} has no available tile or unlocked specialist")
@@ -77,8 +88,7 @@ def allocate_citizens_result(definition: ScenarioDefinition, cities: list[City],
                 else:
                     resident.tile_worked = (best.x, best.y)
                     occupied.add(resident.tile_worked)
-                    food += tile_yield(best, player, civilization, rules, city_buildings=buildings,
-                                       river=bool(river_edges(world, best))).food
+                    food += best_food
                 updated_residents[resident_index] = resident
             cities[city_index] = replace(city, residents=updated_residents)
     return cities

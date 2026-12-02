@@ -29,6 +29,15 @@ class ProductionCostTests(unittest.TestCase):
         self.assertEqual(building_cost(building, True, difficulty, ('Religious', 'Scientific'), 1, 20,
                                        trait_discount=0.2), 22)
 
+    def test_demigod_costs_match_rise_of_rome_rounding(self):
+        rules, difficulty = self.fixture()
+        legionary = replace(rules.units[0], shield_cost=90)
+        oracle = replace(rules.buildings[0], cost=33, effects=BuildingEffect.RELIGIOUS)
+        with self.subTest('Legionary III'):
+            self.assertEqual(unit_cost(legionary, False, difficulty), 63)
+        with self.subTest('The Oracle'):
+            self.assertEqual(building_cost(oracle, False, difficulty, ('Religious',), 1, 20), 116)
+
     def test_palace_factor_is_clamped_and_invalid_optimum_rejected(self):
         rules, difficulty = self.fixture()
         palace = replace(rules.buildings[0], cost=10, effects=BuildingEffect.CENTER_OF_EMPIRE)

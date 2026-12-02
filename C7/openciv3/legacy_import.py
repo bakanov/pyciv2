@@ -7,7 +7,7 @@ from .binary import Record
 from .borders import calculate_ownership
 from .building_rules import BuildingEffect
 from .building_effects import culture_rates
-from .cities import CitizenMood, City, CityBuilding, Resident, built_great_wonders
+from .cities import CitizenMood, City, CityBuilding, Resident, built_great_wonders, restore_biq_wealth
 from .diplomacy import Relationship, initialize_diplomacy
 from .game_state import GameState
 from .inflows import Inflow
@@ -124,6 +124,7 @@ def assemble_legacy_game(save: LegacySave, definition: ScenarioDefinition) -> Ga
         else:
             raise ValueError(f'Unknown SAV production type: {source.production_type}')
         cities.append(city)
+    restore_biq_wealth(cities, rules)
     sizes = definition.scenario.sections.get('WSIZ', definition.defaults.sections.get('WSIZ', []))
     size = definition.world_size
     if 0 <= map_data.world_size_id < len(sizes):

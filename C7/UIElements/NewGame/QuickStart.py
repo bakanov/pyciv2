@@ -31,6 +31,7 @@ class QuickStart(Control):
         runtime = services()
         runtime.pending_game = None
         runtime.pending_controller = None
+        runtime.dawn_game = None
         runtime.load_path = ''
         self._finished = False
         self._result = Future()
@@ -49,7 +50,7 @@ class QuickStart(Control):
             self.show_error(str(error))
             return
         runtime = services()
-        runtime.pending_game = game
+        runtime.stage_generated_game(game)
         set_scenario_media(game.scenario.options.mod_paths)
         self.get_tree().call_deferred('change_scene_to_file', 'res://PythonGame.tscn')
 

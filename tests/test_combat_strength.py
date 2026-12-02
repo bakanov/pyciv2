@@ -2,6 +2,7 @@ from dataclasses import replace
 from pathlib import Path
 import unittest
 
+from openciv3.building_rules import BuildingEffect
 from openciv3.combat_strength import CombatRole as R, combat_strength, strength_bonuses, top_defender
 from openciv3.cities import CityBuilding
 from openciv3.diplomacy import Relationship
@@ -65,6 +66,24 @@ class CombatStrengthTests(unittest.TestCase):
         self.assertAlmostEqual(combat_strength(game, unit, R.DEFENSE), 2 * 1.35)
         self.change(game, (12, 10), overlays=Overlay.FORTRESS | Overlay.BARRICADE)
         self.assertAlmostEqual(combat_strength(game, unit, R.DEFENSE), 2 * 1.85)
+
+    def test_great_wall_doubles_direct_combat_only_against_barbarians_until_obsolete(self):
+        game, unit = self.fixture()
+        city = game.cities[0]
+        _, _, template = test_production_eligibility.BuildingEligibilityTests().fixture()
+        wall = replace(template, effects=BuildingEffect.WONDER | BuildingEffect.DOUBLE_COMBAT_VS_BARBARIANS,
+                       rendered_obsolete_by=6)
+        game.scenario.rules = replace(game.scenario.rules, buildings=(wall,))
+        city.buildings.append(CityBuilding(0, city.owner, game.year))
+        barbarian = replace(unit, owner=0)
+        rival = replace(unit, owner=1)
+
+        self.assertEqual(combat_strength(game, unit, R.ATTACK, opponent=barbarian), 8)
+        self.assertAlmostEqual(combat_strength(game, unit, R.DEFENSE, opponent=barbarian), 4.4)
+        self.assertEqual(combat_strength(game, unit, R.BOMBARD, opponent=barbarian), 6)
+        self.assertEqual(combat_strength(game, unit, R.ATTACK, opponent=rival), 4)
+        game.players[unit.owner].known_technologies.add(6)
+        self.assertEqual(combat_strength(game, unit, R.ATTACK, opponent=barbarian), 4)
 
     def test_river_direction_and_combat_role_base_values(self):
         game,unit = self.fixture()

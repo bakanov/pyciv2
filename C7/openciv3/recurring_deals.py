@@ -81,6 +81,9 @@ class RecurringDeal:
                 and self.kind not in (DealKind.PEACE, DealKind.MUTUAL_PROTECTION)
                 and self.turns_remaining(turn) == 0)
 
+    def is_active(self, turn: int, *, locked_peace: bool = False) -> bool:
+        return self.start <= turn and not self.expires(turn, locked_peace=locked_peace)
+
 
 @dataclass(frozen=True)
 class DiplomaticPayments:

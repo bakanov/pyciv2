@@ -23,9 +23,9 @@ func run_test() -> void:
     var media_check := Node.new()
     media_check.set_script(load("res://Tests/MediaSmoke.py"))
     root.add_child(media_check)
-    if not check(media_check.call("run"), "Python texture checks failed"):
+    var media_root: String = media_check.call("start_without_media")
+    if not check(not media_root.is_empty(), "Original Civilization III installation is unavailable"):
         return
-    media_check.queue_free()
     var scene := load("res://UIElements/MainMenu/main_menu.tscn") as PackedScene
     if not check(scene != null, "Main menu failed to load"):
         return
@@ -33,12 +33,56 @@ func run_test() -> void:
     root.add_child(menu)
     current_scene = menu
     await process_frame
+    if not check(menu.get_node("%NoCiv3Options").visible and not menu.get_node("%MainMenuContainer").visible,
+            "Missing media should show the installation picker"):
+        return
+    menu.get_node("%NoCiv3Options/SetCiv3Home").emit_signal("pressed")
+    var picker := menu.get_node("SetCiv3HomeDialog") as FileDialog
+    if not check(picker.visible, "The installation picker did not open"):
+        return
+    picker.hide()
+    picker.emit_signal("dir_selected", media_root.path_join("Conquests"))
+    var error := menu.get_node("LoadError") as AcceptDialog
+    if not check(error.visible and "Conquests/conquests.biq" in error.dialog_text,
+            "The incomplete installation did not identify its missing rules file"):
+        return
+    error.hide()
+    picker.emit_signal("dir_selected", media_root)
+    await process_frame
+    await process_frame
+    menu = current_scene
+    if not check(not menu.get_node("%NoCiv3Options").visible and menu.get_node("%MainMenuContainer").visible,
+            "Selecting the original installation did not enable the main menu"):
+        return
+    if not check(media_check.call("run"), "Original PCX texture check failed"):
+        return
     if "--capture-dialog" in OS.get_cmdline_user_args():
         await RenderingServer.frame_post_draw
         root.get_texture().get_image().save_png("res://../.tools/python-main-menu.png")
     var preferences := menu.get_node("Preferences") as Control
     menu.call("preferences")
     if not check(preferences.visible, "Preferences did not open"):
+        return
+    var music := preferences.get_node("Background/Rows/AudioSection/MusicVolumeRow/MusicVolume") as HSlider
+    var settings := root.get_node("GlobalSingleton")
+    var before_key := music.value
+    music.grab_focus()
+    var left := InputEventKey.new()
+    left.keycode = KEY_LEFT
+    left.physical_keycode = KEY_LEFT
+    left.pressed = true
+    root.push_input(left, true)
+    await process_frame
+    var keyed_volume := int(music.value)
+    if not check(music.value < before_key and settings.call("ReadAudioVolume", "MusicVolume") == keyed_volume,
+            "Keyboard audio adjustment was not saved"):
+        return
+    music.drag_started.emit()
+    music.value = 83
+    if not check(settings.call("ReadAudioVolume", "MusicVolume") == keyed_volume, "Audio was saved during a drag"):
+        return
+    music.drag_ended.emit(true)
+    if not check(settings.call("ReadAudioVolume", "MusicVolume") == 83, "Drag release did not save audio volume"):
         return
     if "--capture-dialog" in OS.get_cmdline_user_args():
         await RenderingServer.frame_post_draw
@@ -95,7 +139,18 @@ func run_test() -> void:
     if not check(dialog.visible, "Scenario dialog did not reopen"):
         return
     dialog.hide()
-    print("MAIN_MENU_SMOKE: PASS — pressed signal opens and reopens LoadScenarioDialog at " + expected)
-    menu.queue_free()
-    await process_frame
-    quit(0)
+    var player := root.get_node("GlobalAudioManager/MusicPlayer") as AudioStreamPlayer
+    if not check(not auto_accept_quit and player.playing, "Window close must be handled while menu music is playing"):
+        return
+    root.close_requested.emit()
+    if not check(not player.playing and player.stream == null, "Closing the window did not stop menu music"):
+        return
+    menu.call("quit_game")
+    menu.call("click")
+    for channel in root.get_node("GlobalAudioManager").get_children():
+        if channel is AudioStreamPlayer and not check(not channel.playing and channel.stream == null,
+                "Playback restarted during shutdown"):
+            return
+    print("MAIN_MENU_SMOKE: PASS — Load Scenario dialog and window-close audio cleanup")
+    await create_timer(2.0).timeout
+    check(false, "Window close did not finish shutting down")

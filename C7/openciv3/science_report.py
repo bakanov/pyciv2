@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from .game_state import GameState
+from .player_economy import player_commerce
 from .research import available_technologies, estimate_research_turns
 from .rules import TechnologyEffect
 
@@ -59,6 +60,7 @@ def science_report(game: GameState, owner: int, era: int) -> tuple[TechCard, ...
     rules = game.scenario.rules
     available = set(available_technologies(game, player))
     cards: list[TechCard] = []
+    beakers_per_turn: int | None = None
     for index, tech in enumerate(rules.technologies):
         if tech.era != era:
             continue
@@ -77,7 +79,11 @@ def science_report(game: GameState, owner: int, era: int) -> tuple[TechCard, ...
         effects.extend(TechEffect('obsolete', i, 'Obsoletes ' + building.name)
                        for i, building in enumerate(rules.buildings) if building.rendered_obsolete_by == index)
         queue_number = player.research_queue.index(index) + 1 if index in player.research_queue else 0
-        turns = estimate_research_turns(game, player, index) if state in (TechState.IN_PROGRESS, TechState.POSSIBLE) else None
+        turns = None
+        if state in (TechState.IN_PROGRESS, TechState.POSSIBLE):
+            if beakers_per_turn is None:
+                beakers_per_turn = player_commerce(game, player).beakers
+            turns = estimate_research_turns(game, player, index, beakers_per_turn=beakers_per_turn)
         cards.append(TechCard(index, tech.name, tech.civilopedia_entry, era, tech.x, tech.y, state,
                              queue_number, turns, bool(tech.effects & TechnologyEffect.OPTIONAL_FOR_ERA), tuple(effects)))
     return tuple(cards)

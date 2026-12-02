@@ -17,8 +17,7 @@ respective owners.
 - Linux x86-64
 - Python 3.13 or newer for tools and console tests
 - Standard Godot 4.7.2 for the graphical frontend; no .NET/Mono version
-- Git with submodule support
-- Optional: a legally owned Civilization III Conquests or Complete installation
+- A Civilization III Conquests or Complete installation for the graphical game
 
 Commercial Civilization III files are **not included** and must stay outside the
 repository. See [asset configuration](doc/assets.md).
@@ -26,15 +25,8 @@ repository. See [asset configuration](doc/assets.md).
 ## Clone
 
 ```bash
-git clone --recurse-submodules <repository-url> OpenCiv3
+git clone <repository-url> OpenCiv3
 cd OpenCiv3
-```
-
-If the repository is already cloned, initialize its open-assets and UI
-submodules with:
-
-```bash
-git submodule update --init --recursive
 ```
 
 ## Run in the console
@@ -78,8 +70,8 @@ python3 scripts/setup_godot.py
 python3 scripts/setup_py4godot.py
 ```
 
-Set classic media or configure standalone/open assets as described in
-[asset configuration](doc/assets.md), then launch:
+Set `CIV3_HOME` or choose the Civilization III installation on first launch.
+See [asset configuration](doc/assets.md).
 
 ```bash
 scripts/run-godot.sh --rendering-method gl_compatibility
@@ -139,7 +131,6 @@ when media is unavailable. Godot smoke tests use `CIV3_HOME` or the settings in
 - `C7/openciv3` — Civ3 rules, game logic, models, importers, and persistence
 - `C7/civ3_ai` — documented, replaceable nonhuman decision engine
 - `C7/civ3_console` — Godot-free text frontend
-- `C7/Assets` — separate open-assets submodule, not commercial media
 - `tests` — Python regression and console campaign tests
 - `doc` — architecture, assets, build, and testing documentation
 - `scripts` — setup, launch, conversion, and export tools

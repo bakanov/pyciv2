@@ -6,6 +6,11 @@
 [ext_resource type="Script" path="res://UIElements/Civ3TextureButton.py" id="close"]
 
 [node name="VictoryStatusView" type="CenterContainer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 mouse_filter = 0
 script = ExtResource("1_m5w0r")
 
@@ -25,24 +30,29 @@ theme_override_constants/h_separation = 16
 theme_override_constants/v_separation = 6
 columns = 3
 
-[node name="Grid" type="GridContainer" parent="VictoryStatusBG"]
-layout_mode = 2
+[node name="Standings" type="ScrollContainer" parent="VictoryStatusBG"]
+layout_mode = 0
 offset_left = 160.0
 offset_top = 125.0
 offset_right = 931.0
-offset_bottom = 650.0
-theme_override_constants/h_separation = 16
+offset_bottom = 695.0
+horizontal_scroll_mode = 0
+
+[node name="Grid" type="GridContainer" parent="VictoryStatusBG/Standings"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 12
 theme_override_constants/v_separation = 6
 columns = 6
 
 [node name="Title" type="Label" parent="VictoryStatusBG"]
-offset_left = 350.0
 offset_top = 25.0
-offset_right = 700.0
+offset_right = 1024.0
 offset_bottom = 65.0
 theme_override_colors/font_color = Color(0, 0, 0, 1)
 theme_override_font_sizes/font_size = 28
 text = "VICTORY STATUS"
+horizontal_alignment = 1
 
 [node name="Close" type="TextureButton" parent="VictoryStatusBG"]
 offset_left = 952.0

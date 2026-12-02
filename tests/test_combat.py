@@ -3,11 +3,14 @@ from random import Random
 import unittest
 
 from openciv3.combat import CombatOutcome as O, fight, promote, retreat_chance, roll_promotion
-from openciv3.bombardment import bombard_target, fire_bombardment
+from openciv3.bombardment import BombardKind, bombard_target, fire_bombardment
 from openciv3.building_rules import BuildingEffect
 from openciv3.cities import CityBuilding
 from openciv3.diplomacy import Relationship
-from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder
+from openciv3.scenario_model import CAPTURE_THE_UNIT, VICTORY_POINT_SCORING
+from openciv3.unit_movement import MoveStatus, move_unit
+from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder, UnitStrategy
+from openciv3.world import Overlay
 import test_combat_strength
 import test_production_eligibility
 
@@ -98,6 +101,44 @@ class CombatTests(unittest.TestCase):
                     self.assertIsNone(result.captured_unit)
                     self.assertEqual(game.units, [attacker])
 
+    def test_privateer_captures_treasure_ship_without_declaring_war(self):
+        for capture_roll in (0.1, 0.5):
+            with self.subTest(capture_roll=capture_roll):
+                game, privateer, ship = self.fixture()
+                game.diplomacy.relationships.clear()
+                scenario = game.scenario
+                scenario.options = replace(scenario.options, victory_flags=CAPTURE_THE_UNIT)
+                rules = scenario.rules
+                scenario.rules = replace(rules, units=(
+                    replace(rules.units[0], domain=UnitDomain.SEA, abilities=UnitAbility.HIDDEN_NATIONALITY, enslave_result=0),
+                    replace(rules.units[1], domain=UnitDomain.SEA, capacity=3, orders=UnitOrder.UNLOAD),
+                    replace(rules.units[1], domain=UnitDomain.LAND),
+                    replace(rules.units[1], domain=UnitDomain.LAND, strategies=UnitStrategy.FLAG),
+                ))
+                target = test_combat_strength.CombatStrengthTests().change(game, (ship.x, ship.y),
+                                                                         base_terrain=11, overlay_terrain=11)
+                ship.hit_points = 1
+                escort = replace(ship, id=game.allocate_unit_id(), prototype=2, transported_by=ship.id)
+                prize = replace(ship, id=game.allocate_unit_id(), prototype=3, transported_by=escort.id)
+                game.units.extend((escort, prize))
+
+                result = move_unit(game, privateer, target, rng=FixedRandom([0, 0.9, capture_roll]))
+                self.assertEqual(result.status, MoveStatus.MOVED)
+                battle = result.combat
+                self.assertEqual(battle.outcome, O.DEFENDER_KILLED)
+                self.assertFalse(game.diplomacy.at_war(privateer.owner, ship.owner))
+                self.assertTrue({ship.id, escort.id, prize.id}.isdisjoint(unit.id for unit in game.units))
+                if capture_roll >= 1 / 3:
+                    self.assertIsNone(battle.captured_unit)
+                    self.assertFalse(battle.captured_ship)
+                    continue
+                self.assertTrue(battle.captured_ship)
+                captured = {unit.prototype: unit for unit in game.units}
+                self.assertEqual((captured[1].id, captured[1].hit_points), (battle.captured_unit, 1))
+                self.assertEqual(captured[2].transported_by, captured[1].id)
+                self.assertEqual(captured[3].transported_by, captured[2].id)
+                self.assertTrue(all(unit.owner == privateer.owner for unit in captured.values()))
+
     def test_attacker_victory_removes_defender_and_can_promote(self):
         game,attacker,defender = self.fixture()
         rank = attacker.experience
@@ -115,20 +156,95 @@ class CombatTests(unittest.TestCase):
         self.assertEqual((attacker.x,attacker.y),(10,10))
         game.validate()
 
-    def test_lethal_bombardment_reports_removal_and_promotion(self):
+    def test_lethal_bombardment_removes_unit_promotes_and_awards_victory_points(self):
         game, attacker, defender = self.fixture()
+        game.scenario.options = replace(game.scenario.options, victory_flags=VICTORY_POINT_SCORING)
+        game.scenario.scenario.sections.pop('GAME', None)
+        game.scenario.defaults.sections.pop('GAME', None)
         attacker.movement_remaining = 1
         defender.hit_points = 1
         units = game.scenario.rules.units
         artillery = replace(units[0], orders=units[0].orders | UnitOrder.BOMBARD,
                             abilities=units[0].abilities | UnitAbility.LETHAL_LAND_BOMBARDMENT,
                             bombard_strength=10, bombard_range=2, rate_of_fire=1)
-        game.scenario.rules = replace(game.scenario.rules, units=(artillery, units[1]))
+        game.scenario.rules = replace(game.scenario.rules, units=(artillery, replace(units[1], shield_cost=35)))
         point = (defender.x, defender.y)
         game.visibility[attacker.owner].visible.add(point)
         result = fire_bombardment(game, attacker, game.world.tile_at(*point), FixedRandom([0, 0]))
         self.assertEqual(result.removal.removed, (defender.id,))
         self.assertEqual(result.promotion.unit_id, attacker.id)
+        self.assertEqual(attacker.facing_override, 'E')
+        self.assertEqual(game.players[attacker.owner].victory_points, 35)
+
+    def test_bombardment_prioritizes_enemies_in_a_mixed_stack(self):
+        game, attacker, enemy = self.fixture()
+        neutral = replace(enemy, id=2, owner=3, hit_points=3)
+        enemy.hit_points = 2
+        game.units.append(neutral)
+        kind, defender_kind = game.scenario.rules.units
+        artillery = replace(kind, orders=UnitOrder.BOMBARD, bombard_strength=10, bombard_range=2, rate_of_fire=1)
+        game.scenario.rules = replace(game.scenario.rules, units=(artillery, defender_kind))
+        point = enemy.x, enemy.y
+        game.visibility[attacker.owner].visible.add(point)
+        target = bombard_target(game, attacker, game.world.tile_at(*point))
+        self.assertIsNotNone(target)
+        self.assertEqual((target.opponent, target.unit_id), (enemy.owner, enemy.id))
+
+    def test_cruise_missile_is_expended_on_hit_or_miss(self):
+        for roll, hits in ((0.0, 1), (0.999, 0)):
+            with self.subTest(roll=roll):
+                game, missile, defender = self.fixture()
+                attacker, target = game.scenario.rules.units
+                launcher = replace(attacker, orders=UnitOrder.BOMBARD, abilities=UnitAbility.CRUISE_MISSILE,
+                                   bombard_strength=10, bombard_range=2, rate_of_fire=1)
+                game.scenario.rules = replace(game.scenario.rules, units=(launcher, target))
+                point = defender.x, defender.y
+                game.visibility[missile.owner].visible.add(point)
+
+                result = fire_bombardment(game, missile, game.world.tile_at(*point), FixedRandom([roll]))
+
+                self.assertEqual(result.hits, hits)
+                self.assertNotIn(missile, game.units)
+                self.assertEqual(result.replay.health_after_rounds[0][0], 0)
+                self.assertIsNone(result.promotion)
+
+    def test_bombardment_checks_river_crossing_toward_the_gun(self):
+        game, attacker, defender = self.fixture()
+        rules = game.scenario.rules
+        gun = replace(rules.units[0], orders=UnitOrder.BOMBARD, bombard_range=2, rate_of_fire=1)
+        game.scenario.rules = replace(rules, units=(gun, rules.units[1]))
+        point = (12, 12)
+        defender.x, defender.y = point
+        test_combat_strength.CombatStrengthTests().change(game, point, river_connections=1 << 7)
+        game.visibility[attacker.owner].visible.add(point)
+        target = game.world.tile_at(*point)
+        attacker.movement_remaining = 2
+
+        # A shot from across the northwestern river misses. The same roll
+        # succeeds from the southeastern side of the same tile.
+        self.assertEqual(fire_bombardment(game, attacker, target, FixedRandom([0.71])).hits, 0)
+        attacker.x, attacker.y = 14, 14
+        self.assertEqual(fire_bombardment(game, attacker, target, FixedRandom([0.71])).hits, 1)
+
+    def test_bombardment_downgrades_imported_improvement_layers_one_step_at_a_time(self):
+        for upgrade, base in ((Overlay.RAILROAD, Overlay.ROAD), (Overlay.BARRICADE, Overlay.FORTRESS)):
+            with self.subTest(upgrade=upgrade):
+                game, attacker, defender = self.fixture()
+                game.units.remove(defender)
+                attacker.movement_remaining = 2
+                rules = game.scenario.rules
+                artillery = replace(rules.units[0], orders=UnitOrder.BOMBARD, bombard_strength=100,
+                                    bombard_range=2, rate_of_fire=3)
+                game.scenario.rules = replace(rules, units=(artillery, rules.units[1]))
+                point = (defender.x, defender.y)
+                test_combat_strength.CombatStrengthTests().change(game, point, overlays=upgrade | base)
+                game.visibility[attacker.owner].visible.add(point)
+
+                for expected in (base, Overlay(0)):
+                    tile = game.world.tile_at(*point)
+                    result = fire_bombardment(game, attacker, tile, Random(1))
+                    self.assertEqual(result.hits, 1)
+                    self.assertEqual(game.world.tile_at(*point).overlays, expected)
 
     def test_bombing_uses_operational_range_and_consumes_the_aircraft_turn(self):
         game, aircraft, defender = self.fixture()
@@ -178,6 +294,34 @@ class CombatTests(unittest.TestCase):
         self.assertFalse(city.walls)
         self.assertTrue(city.disorder)
 
+    def test_bombardment_targets_existing_walls_after_a_town_grows(self):
+        game, attacker, defender = self.fixture()
+        city = game.cities[0]
+        city.owner = defender.owner
+        attacker.x, defender.x = defender.x, city.x
+        rules = game.scenario.rules
+        artillery = replace(rules.units[0], orders=UnitOrder.BOMBARD, bombard_strength=10, bombard_range=2)
+        _, _, building = test_production_eligibility.BuildingEligibilityTests().fixture()
+        walls = replace(building, name='Walls', effects=BuildingEffect(0), bombard_defense=8)
+        game.scenario.rules = replace(rules, units=(artillery, rules.units[1]), buildings=(walls,))
+        city.buildings = [CityBuilding(0, city.owner)]
+        while city.size <= rules.global_rules[0].maximum_level1_city_size:
+            city.residents.append(replace(city.residents[0], nationality=city.owner, tile_worked=None))
+        point = (city.x, city.y)
+        tile = game.world.tile_at(*point)
+        knowledge = game.visibility[attacker.owner]
+        knowledge.visible.discard(point)
+        knowledge.known.discard(point)
+        self.assertIsNone(bombard_target(game, attacker, tile))
+        knowledge.reveal(game.world, {point})
+
+        self.assertEqual(bombard_target(game, attacker, tile).kind, BombardKind.CITY)
+        result = fire_bombardment(game, attacker, tile, FixedRandom([0]))
+        self.assertEqual(result.description, f'{city.name} lost Walls')
+        self.assertEqual(defender.hit_points, 3)
+        self.assertEqual(bombard_target(game, attacker, tile).unit_id, defender.id)
+        self.assertNotIn(point, knowledge.visible)
+
     def test_attacker_death_no_promotion_when_roll_fails(self):
         game,attacker,defender = self.fixture()
         result = fight(game,attacker,defender,rng=FixedRandom([0.99,0.99,0.99,0.99,0.99]))
@@ -205,6 +349,29 @@ class CombatTests(unittest.TestCase):
         result = fight(game,attacker,defender,rng=FixedRandom([0,0,0,0,0.99]))
         self.assertEqual(result.outcome,O.DEFENDER_KILLED)
         self.assertEqual((defender.x,defender.y),(12,10))
+
+    def test_defender_retreat_preserves_camp_reward_and_animation(self):
+        game, attacker, defender = self.fixture(defender_speed=2)
+        game.players[attacker.owner].human = False
+        game.players[defender.owner].human = True
+        game.human_player = defender.owner
+        point = (14, 10)
+        game.world = replace(game.world, tiles=tuple(
+            replace(tile, overlays=tile.overlays | Overlay.BARBARIAN_CAMP)
+            if (tile.x, tile.y) == point else tile for tile in game.world.tiles
+        ))
+        game.scenario.world = game.world
+        before = game.players[defender.owner].gold
+
+        result = fight(game, attacker, defender, rng=FixedRandom([0, 0, 0, 0]))
+
+        self.assertEqual(result.outcome, O.DEFENDER_RETREATED)
+        gold = game.scenario.rules.global_rules[0].barbarian_camp_gold
+        self.assertEqual(result.retreat_camp_gold, gold)
+        self.assertEqual(game.players[defender.owner].gold, before + gold)
+        self.assertFalse(game.world.tile_at(*point).overlays & Overlay.BARBARIAN_CAMP)
+        self.assertEqual(result.replay.retreat, point)
+        self.assertEqual((result.retreat_camp_replay.point, result.retreat_camp_replay.action), (point, 'VICTORY'))
 
     def test_defensive_bombard_fires_once_and_never_at_one_hp(self):
         game,attacker,defender = self.fixture()

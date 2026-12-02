@@ -46,10 +46,37 @@ class WorkerJobTests(unittest.TestCase):
 
     def test_assignment_immediate_completion_and_duplicate_advance_noop(self):
         game,unit = self.fixture(cost=2)
+        game.unit_sound_cues = []
         result = assign_worker_job(game,unit,0)
         self.assertIsNotNone(result)
         self.assertEqual(unit.movement_remaining,0)
         self.assertIsNone(advance_worker(game,unit))
+        (worker, action), = game.unit_sound_cues
+        self.assertEqual((worker.id, worker.worker_job, action), (unit.id, 0, 'ROAD'))
+
+    def test_legacy_barricade_orders_upgrade_fortress(self):
+        for label in ('Build Barricades', 'Укрепить крепость'):
+            with self.subTest(label=label):
+                game, unit = self.fixture(label)
+                rules = game.scenario.rules
+                civilopedia = '' if label == 'Build Barricades' else 'TFRM_Barricades'
+                game.scenario.rules = replace(
+                    rules, worker_jobs=(replace(rules.worker_jobs[0], civilopedia_entry=civilopedia),),
+                    terrains=tuple(replace(terrain, allow_forts=True) for terrain in rules.terrains),
+                )
+                test_pathfinding.PathfindingTests().change(game, (unit.x, unit.y), overlays=Overlay.FORTRESS)
+
+                turns = turns_to_finish(game, unit, 0)
+                self.assertIsNotNone(turns)
+                completed = assign_worker_job(game, unit, 0)
+                for _ in range(turns):
+                    if completed is not None:
+                        break
+                    completed = advance_worker(game, unit)
+
+                self.assertIsNotNone(completed)
+                self.assertEqual(game.world.tile_at(unit.x, unit.y).overlays, Overlay.BARRICADE)
+                self.assertIsNone(unit.worker_job)
 
     def test_moving_cancels_work_and_discards_progress(self):
         game,unit = self.fixture()

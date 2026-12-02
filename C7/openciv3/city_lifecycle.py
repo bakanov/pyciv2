@@ -53,6 +53,9 @@ class CityDestruction:
     removed_units: tuple[int, ...]
     defeated: tuple[int, ...]
     new_capital: int | None
+    city_owner: int
+    city_name: str
+    position: tuple[int, int]
 
 
 def raze_cities(game: GameState, cities: Sequence[City]) -> None:
@@ -101,7 +104,7 @@ def destroy_city(game: GameState, city: City, *, conquered: bool = False) -> Cit
     # Corruption and trade are computed from current state; no stale cache remains.
     return CityDestruction(city.id, garrison.removed + result.removed,
                            tuple(dict.fromkeys(garrison.defeated + result.defeated)),
-                           None if capital is None else capital.id)
+                           None if capital is None else capital.id, city.owner, city.name, (city.x, city.y))
 
 
 @dataclass(frozen=True)
@@ -110,6 +113,7 @@ class CityRaid:
     removal: RemovalResult
     city_owner: int
     city_name: str
+    position: tuple[int, int]
 
 
 def ransack_city(game: GameState, barbarian: Unit, city: City) -> CityRaid:
@@ -122,4 +126,4 @@ def ransack_city(game: GameState, barbarian: Unit, city: City) -> CityRaid:
     gold = max(0, player.gold // 4)
     removal = remove_unit(game, barbarian)
     player.gold -= gold
-    return CityRaid(gold, removal, city.owner, city.name)
+    return CityRaid(gold, removal, city.owner, city.name, (city.x, city.y))

@@ -11,4 +11,5 @@ class Civ3TextureRect(TextureRect):
         if self.textureConfigKey:
             texture = load_optional_texture(self.textureConfigKey)
             if texture is not None:
-                self.texture = texture
+                # The typed py4godot setter retains the texture on scripted controls.
+                self.call('set_texture', texture)

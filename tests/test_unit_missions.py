@@ -1,5 +1,6 @@
 from dataclasses import replace
 import unittest
+from unittest.mock import patch
 
 from openciv3.unit_missions import SettlerMission, plan_settler, reserved_settlements, assign_escort, clear_unit_missions
 from openciv3.city_production import create_city_unit
@@ -33,6 +34,24 @@ class UnitMissionTests(unittest.TestCase):
         mission = plan_settler(game, settler)
         self.assertEqual((mission.goal, mission.destination, mission.excluded), ('join_city', None, {(4,4)}))
         self.assertEqual(reserved_settlements(game, settler.owner), frozenset())
+
+    def test_illegal_start_and_unreachable_preferred_site_are_skipped(self):
+        game, settler, _ = self.fixture()
+        game.cities[0].owner = 1
+        settler.x = 12
+        blocked, reachable = (18, 12), (16, 10)
+        rules = game.scenario.rules
+        impassable = replace(rules.terrains[0], impassable=True)
+        game.scenario.rules = replace(rules, terrains=(*rules.terrains, impassable))
+        game.world = replace(game.world, tiles=tuple(
+            replace(tile, overlay_terrain=len(rules.terrains)) if (tile.x, tile.y) == blocked else tile
+            for tile in game.world.tiles))
+        knowledge = game.visibility[settler.owner]
+        knowledge.observe(game.world, {(tile.x, tile.y) for tile in game.world.tiles})
+
+        with patch("civ3_ai.settler_locations.settlement_scores", return_value={blocked: 100, reachable: 10}):
+            mission = plan_settler(game, settler)
+        self.assertEqual((mission.goal, mission.destination), ('build_city', reachable))
 
     def test_reciprocal_escort_assignment_and_cleanup(self):
         game, settler, escort = self.fixture()

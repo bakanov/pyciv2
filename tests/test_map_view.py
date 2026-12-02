@@ -40,6 +40,16 @@ class MapViewTests(unittest.TestCase):
         self.assertAlmostEqual(camera.x, -665.6)
         self.assertAlmostEqual(camera.y, -532.8)
 
+    def test_automatic_focus_keeps_nearby_tiles_including_wrapped_copies(self):
+        camera = MapCamera(20, 20, True, True, 800, 600)
+        camera.center_on(0, 0)
+        before = camera.x, camera.y
+        self.assertFalse(camera.center_if_outside_focus(2, 0))
+        self.assertFalse(camera.center_if_outside_focus(19, 19))
+        self.assertEqual((camera.x, camera.y), before)
+        self.assertTrue(camera.center_if_outside_focus(10, 10))
+        self.assertEqual(camera.screen_position(10, 10), (400, 300))
+
     def test_visible_tiles_keep_wrapped_copies(self):
         world = replace(test_borders.world_map(), wrap_x=True, wrap_y=True)
         camera = MapCamera(world.width, world.height, True, True, 3000, 1500)

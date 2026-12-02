@@ -76,35 +76,31 @@ class HumanUnitSmoke(Node):
         return False
 
     def prepare_worker(self) -> Vector2:
-        from openciv3.worker_jobs import SUPPORTED
-        from openciv3.worker_rules import can_work, order_key
-        game = services().pending_game
-        assert game is not None
-        for unit in game.units:
-            if unit.owner != game.human_player or unit.movement_remaining <= 0:
-                continue
-            for index, job in enumerate(game.scenario.rules.worker_jobs):
-                if order_key(job) in SUPPORTED and can_work(game, unit, index):
-                    self._unit_id = unit.id
-                    return Vector2.new3(unit.x, unit.y)
-        # The initial Rome scenario has no ready worker on an improvable tile.
-        # Produce its actual Worker prototype and place it on a legal nearby tile.
         from openciv3.city_production import create_city_unit
         from openciv3.visibility import update_visibility
+        from openciv3.worker_rules import can_work, replaced_improvements
+        game = services().pending_game
+        assert game is not None
         city = next(city for city in game.cities if city.owner == game.human_player)
         prototype = next(index for index, kind in enumerate(game.scenario.rules.units)
-                         if kind.orders & UnitOrder.BUILD_ROAD)
+                         if kind.orders & UnitOrder.BUILD_MINE)
         unit = create_city_unit(game, city, prototype)
         center = game.world.tile_at(city.x, city.y)
         assert center is not None
+        index = self.mine_job()
         for tile in game.world.neighbors(center):
             unit.x, unit.y = tile.x, tile.y
-            for index, job in enumerate(game.scenario.rules.worker_jobs):
-                if order_key(job) in SUPPORTED and can_work(game, unit, index):
-                    self._unit_id = unit.id
-                    game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
-                    return Vector2.new3(unit.x, unit.y)
-        raise ValueError('No available worker tile near Rome')
+            if can_work(game, unit, index) and replaced_improvements(tile, game.scenario.rules.worker_jobs[index]):
+                self._unit_id = unit.id
+                game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
+                return Vector2.new3(unit.x, unit.y)
+        raise ValueError('No irrigated tile near Rome can be mined')
+
+    def mine_job(self) -> int:
+        from openciv3.worker_rules import order_key
+        game = services().pending_game
+        assert game is not None
+        return next(index for index, job in enumerate(game.scenario.rules.worker_jobs) if order_key(job) == 'BuildMine')
 
     def working(self, job: int) -> bool:
         game = services().pending_game
@@ -147,6 +143,26 @@ class HumanUnitSmoke(Node):
         self._target = city.x, city.y
         return Vector2.new3(city.x, city.y)
 
+    def worked_tile(self) -> Vector2:
+        game = services().pending_game
+        assert game is not None
+        city = next(city for city in game.cities if (city.x, city.y) == self._target)
+        point = next(resident.tile_worked for resident in city.residents if resident.tile_worked is not None)
+        return Vector2.new3(*point)
+
+    def city_works_tile(self, x: int, y: int) -> bool:
+        game = services().pending_game
+        assert game is not None
+        city = next(city for city in game.cities if (city.x, city.y) == self._target)
+        game.validate()
+        return any(resident.tile_worked == (x, y) for resident in city.residents)
+
+    def city_stack_fortified(self) -> int:
+        game = services().pending_game
+        assert game is not None
+        return sum(unit.owner == game.human_player and (unit.x, unit.y) == self._target and unit.fortified
+                   for unit in game.units)
+
     def city_abandoned(self) -> bool:
         game = services().pending_game
         assert game is not None
@@ -170,6 +186,7 @@ class HumanUnitSmoke(Node):
         assert game is not None
         city = next(city for city in game.cities if (city.x, city.y) == self._target)
         rules = game.scenario.rules
+        city.food_stored = 12
         game.scenario.rules = replace(rules,governments=tuple(replace(g,hurrying=2) for g in rules.governments))
         self._hurry_gold = game.players[city.owner].gold
         self._hurry_cost = hurry_quote(game,city)
@@ -226,14 +243,29 @@ class HumanUnitSmoke(Node):
         city = next(city for city in game.cities if city.owner == game.human_player)
         unit = next(unit for unit in game.units if unit.owner == game.human_player and (unit.x, unit.y) == (city.x, city.y))
         self._unit_id = unit.id
+        occupied = {(item.x, item.y) for item in game.cities} | {(item.x, item.y) for item in game.units}
         for tile in game.world.tiles:
-            if abs(tile.x-unit.x)>6 or abs(tile.y-unit.y)>8 or (tile.x,tile.y) not in game.visibility[unit.owner].visible:
+            point = (tile.x, tile.y)
+            if (point in occupied or abs(tile.x - unit.x) > 6 or abs(tile.y - unit.y) > 8
+                    or point not in game.visibility[unit.owner].visible):
                 continue
             path = find_path(game,unit,tile)
             if path.reachable and 1.5 <= path.cost <= 3 and resolve_entry(game,unit,tile).peaceful:
                 self._target = tile.x,tile.y
                 return Vector2.new3(unit.x,unit.y)
         raise ValueError('No multi-turn route in the initial viewport')
+
+    def fortify_route_unit(self) -> None:
+        game = services().pending_game
+        assert game is not None
+        unit = next(unit for unit in game.units if unit.id == self._unit_id)
+        unit.fortified = True
+
+    def route_unit_awake_at(self, x: int, y: int) -> bool:
+        game = services().pending_game
+        assert game is not None
+        unit = next(unit for unit in game.units if unit.id == self._unit_id)
+        return (unit.x, unit.y) == (x, y) and not unit.fortified and unit.goto_destination is None
 
     def record_route(self) -> bool:
         game = services().pending_game

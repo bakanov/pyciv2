@@ -124,3 +124,16 @@ class OwnershipTests(unittest.TestCase):
         second.owner = 1
         second.culture = {1: 0}
         self.assertIn((10, 10), calculate_ownership(world, [first, second], 13, {1: 0, 2: 0}))
+
+    def test_new_gap_claims_can_close_a_second_gap(self) -> None:
+        from openciv3.borders import calculate_ownership
+        from openciv3.cities import Resident
+        world = world_map()
+        cities = [city(1, 5, 5), city(2, 9, 5), city(3, 7, 11)]
+        for item in cities:
+            item.owner = 1
+            item.residents = [Resident(0, 1, item.id)]
+        rates = dict.fromkeys((item.id for item in cities), 0)
+        owners = calculate_ownership(world, cities, 13, rates)
+        self.assertEqual(owners[(7, 7)], 1)
+        self.assertEqual(owners, calculate_ownership(world, cities[::-1], 13, rates))

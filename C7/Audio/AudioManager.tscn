@@ -1,9 +1,11 @@
-[gd_scene load_steps=2 format=3 uid="uid://4hh28tdyqvfg"]
+[gd_scene load_steps=3 format=3 uid="uid://4hh28tdyqvfg"]
 
 [ext_resource type="Script" path="res://Audio/AudioManager.py" id="1_l0aok"]
+[ext_resource type="Script" path="res://native/audio_playback.gd" id="2_playback"]
 
 [node name="AudioManager" type="Node"]
 script = ExtResource("1_l0aok")
 
 [node name="MusicPlayer" type="AudioStreamPlayer" parent="."]
 bus = &"Music"
+script = ExtResource("2_playback")

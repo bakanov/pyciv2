@@ -2,13 +2,16 @@ from dataclasses import replace
 from pathlib import Path
 import unittest
 
+from openciv3.game_state import GameState
 from openciv3.json_rules import decode_rule_catalog, records
 from openciv3.standalone import load_ruleset
+from openciv3.tile_info import tile_information
 from openciv3.unit_rules import UnitAbility
 from openciv3.units import Unit
 from openciv3.visibility import TileKnowledge, unit_sight, update_visibility
 from openciv3.world import Overlay
 import test_borders
+import test_game_state
 import test_units
 
 
@@ -53,8 +56,13 @@ class VisibilityTests(unittest.TestCase):
         update_visibility(world, [], [unit], rules, {}, knowledge)
         self.assertNotIn((10, 6), knowledge[1].visible)
         hills['height'] = 2
-        update_visibility(world, [], [unit], decode_rule_catalog(root), {}, knowledge)
+        rules = decode_rule_catalog(root)
+        update_visibility(world, [], [unit], rules, {}, knowledge)
         self.assertIn((10, 6), knowledge[1].visible)
+        forest = terrain_at(world, 10, 8, 7)
+        update_visibility(forest, [], [unit], rules, {}, knowledge)
+        self.assertNotIn((10, 6), knowledge[1].visible)
+        self.assertIn((10, 6), knowledge[1].known)
 
     def test_exploration_and_last_seen_improvements_survive_loss_of_sight(self) -> None:
         world = test_borders.world_map()
@@ -69,6 +77,24 @@ class VisibilityTests(unittest.TestCase):
         self.assertNotIn((10, 10), knowledge.frontier)
         knowledge.observe(changed, {(10, 10)})
         self.assertEqual(knowledge.known_overlays[(10, 10)], Overlay(0))
+
+    def test_terrain_info_shows_active_upgrades_on_visible_and_remembered_tiles(self) -> None:
+        game = GameState.from_scenario(test_game_state.GameStateTests().definition())
+        point = (12, 10)
+        overlays = Overlay.ROAD | Overlay.RAILROAD | Overlay.FORTRESS | Overlay.BARRICADE
+        game.world = replace(game.world, tiles=tuple(
+            replace(tile, overlays=overlays) if (tile.x, tile.y) == point else tile for tile in game.world.tiles))
+        knowledge = game.visibility[game.human_player]
+        knowledge.observe(game.world, {point})
+        note = 'Improvements: Railroad, Barricade'
+        self.assertIn(note, tile_information(game, *point).notes)
+
+        game.world = replace(game.world, tiles=tuple(
+            replace(tile, overlays=Overlay(0)) if (tile.x, tile.y) == point else tile for tile in game.world.tiles))
+        knowledge.observe(game.world, {(10, 10)})
+        fogged = tile_information(game, *point)
+        self.assertIn('Outside current sight', fogged.notes)
+        self.assertIn(note, fogged.notes)
 
     def test_radar_from_any_friendly_stacked_unit_but_not_enemy(self) -> None:
         definition = test_units.UnitInitializationTests().definition()

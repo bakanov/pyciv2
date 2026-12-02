@@ -78,6 +78,26 @@ class DefenderAITests(unittest.TestCase):
         self.assertTrue(unit.fortified)
         self.assertEqual(unit.defender_destination,(10,10))
 
+    def test_defender_routes_around_a_neutral_unit_and_keeps_its_city_assignment(self):
+        game, unit = self.fixture()
+        city = game.cities.pop(0)
+        game.ownership = {point: owner for point, owner in game.ownership.items() if owner != city.id}
+        plan = plan_city_defense(game, unit)
+        assert plan is not None and len(plan.path.steps) > 1
+        blocked = plan.path.steps[0]
+        neutral = replace(unit, id=game.allocate_unit_id(), owner=1, x=blocked[0], y=blocked[1],
+                          defender_destination=None)
+        game.units.append(neutral)
+        game.diplomacy.relationships[unit.owner, neutral.owner].at_war = False
+
+        result = advance_defense_plan(game, unit, plan, rng=Random(0))
+
+        self.assertEqual(result.movement.status, MoveStatus.MOVED)
+        self.assertNotEqual((unit.x, unit.y), blocked)
+        self.assertEqual(result.plan.path.destination, plan.path.destination)
+        self.assertEqual(result.plan.city, plan.city)
+        self.assertFalse(game.diplomacy.at_war(unit.owner, neutral.owner))
+
     def test_exhaustion_retains_plan_and_lost_city_cancels(self):
         game,unit = self.fixture()
         plan = plan_city_defense(game,unit)

@@ -61,11 +61,10 @@ class TileKnowledge:
             newly_known = self.known
         else:
             self.frontier.difference_update(newly_known)
-        known = self.known.copy()
         self.frontier.update((neighbor.x, neighbor.y) for point in newly_known
                              if (tile := world.tile_at(*point)) is not None
                              for neighbor in world.neighbors(tile)
-                             if (neighbor.x, neighbor.y) not in known)
+                             if (neighbor.x, neighbor.y) not in self.known)
         return self
 
 
@@ -119,13 +118,21 @@ def update_visibility(world: WorldMap, cities: Sequence[City], units: Sequence[U
             raise ValueError(f"Missing tile knowledge for unit owner {unit.owner}")
         key = (unit.owner, (unit.x, unit.y))
         occupied[key] = occupied.get(key, False) or bool(rules.units[unit.prototype].abilities & UnitAbility.RADAR)
+    if occupied and radar_radius < 0:
+        raise ValueError("Radar radius must be nonnegative")
+    terrain_heights = tuple(terrain.sight_height for terrain in rules.terrains)
+    sight_cache = world.unit_sight_cache
     for (owner, point), radar in occupied.items():
-        center = world.tile_at(*point)
-        if center is None:
-            raise ValueError(f"Unit is outside the map at {point}")
-        sight = visible[owner]
-        sight.update(unit_sight(world, center, radar=radar, radar_radius=radar_radius, terrains=rules.terrains))
-        visible[owner] = sight
+        sight_key = (point, radar_radius, ()) if radar else (point, None, terrain_heights)
+        unit_tiles = sight_cache.get(sight_key)
+        if unit_tiles is None:
+            center = world.tile_at(*point)
+            if center is None:
+                raise ValueError(f"Unit is outside the map at {point}")
+            unit_tiles = frozenset(unit_sight(world, center, radar=radar, radar_radius=radar_radius,
+                                             terrains=rules.terrains))
+            sight_cache[sight_key] = unit_tiles
+        visible[owner].update(unit_tiles)
     for point, city_id in ownership.items():
         owner = cities_by_id[city_id].owner
         if only_owner is not None and owner != only_owner:
@@ -139,9 +146,7 @@ def update_visibility(world: WorldMap, cities: Sequence[City], units: Sequence[U
         if (owner, point) not in occupied:
             sight.update((neighbor.x, neighbor.y) for neighbor in world.neighbors(center))
         visible[owner] = sight
-    for tile in world.tiles:
-        if not tile.overlays & Overlay.OUTPOST:
-            continue
+    for tile in world.outposts:
         point = (tile.x, tile.y)
         claim = ownership.get(point)
         territory_owner = cities_by_id[claim].owner if claim is not None else None

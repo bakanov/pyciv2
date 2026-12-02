@@ -6,7 +6,7 @@ from .cities import City
 from .citizen_moods import recalculate_moods
 from .corruption import corruption_levels
 from .game_state import GameState
-from .production_cost import city_building_cost, unit_cost
+from .production_cost import city_building_cost, city_unit_cost
 
 
 @dataclass(frozen=True)
@@ -19,6 +19,12 @@ class HurryQuote:
     gold: int
     population: int
     unhappiness: int
+    population_needed: int | None = None
+
+    def completion_warning(self) -> str:
+        if self.population_needed is None:
+            return ''
+        return f'The project will wait until the city reaches population {self.population_needed}.'
 
 
 def hurry_quote(game: GameState, city: City) -> HurryQuote:
@@ -26,10 +32,10 @@ def hurry_quote(game: GameState, city: City) -> HurryQuote:
         raise ValueError('City no longer exists')
     rules = game.scenario.rules
     player = game.players[city.owner]
-    difficulty = game.scenario.difficulties[game.difficulty]
-    cost = 0
     if city.producing_unit is not None:
-        cost = unit_cost(rules.units[city.producing_unit], player.human, difficulty)
+        unit = rules.units[city.producing_unit]
+        cost = city_unit_cost(game, city, unit)
+        population_cost = unit.population_cost
     elif city.producing_building is not None:
         building = rules.buildings[city.producing_building]
         if building.effects & (BuildingEffect.WONDER | BuildingEffect.SMALL_WONDER):
@@ -38,6 +44,7 @@ def hurry_quote(game: GameState, city: City) -> HurryQuote:
         if size is None:
             raise ValueError('Building costs require world-size rules')
         cost = city_building_cost(game, city, building)
+        population_cost = building.population_cost
     else:
         raise ValueError('There is no remaining production to hurry')
     if city.shields_stored >= cost:
@@ -63,8 +70,9 @@ def hurry_quote(game: GameState, city: City) -> HurryQuote:
             raise ValueError(f'Hurrying requires {gold} gold')
     else:
         raise ValueError('This government cannot hurry production')
+    population_needed = population_cost + 1 if city.size - population <= population_cost else None
     return HurryQuote(city.id, city.owner, city.producing_unit, city.producing_building,
-                      cost, gold, population, unhappiness)
+                      cost, gold, population, unhappiness, population_needed)
 
 
 def hurry_production_state(game: GameState, city: City, quote: HurryQuote) -> City:

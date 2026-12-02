@@ -15,7 +15,9 @@ REGICIDE = 1 << 11
 MASS_REGICIDE = 1 << 12
 REGICIDE_MODES = REGICIDE | MASS_REGICIDE
 VICTORY_POINT_SCORING = 1 << 13
+CAPTURE_THE_UNIT = 1 << 14
 WONDER_VICTORY = 1 << 16
+REVERSE_CAPTURE_THE_FLAG = 1 << 17
 
 TRAITS: tuple[str, ...] = ("Militaristic", "Commercial", "Expansionist", "Scientific",
                          "Religious", "Industrious", "Agricultural", "Seafaring")
@@ -204,6 +206,15 @@ class VictoryPointRules:
     location: int = 25
 
 
+@dataclass(frozen=True)
+class FlagCaptureRules:
+    points: int
+    gold: int
+    capture_any_flag: bool
+    deliver_to_location: bool
+    respawn_flag_units: bool
+
+
 @dataclass
 class ScenarioDefinition:
     source: Path
@@ -262,7 +273,7 @@ class ScenarioDefinition:
 
     @property
     def victory_point_rules(self) -> VictoryPointRules | None:
-        if not self.options.victory_flags & (VICTORY_POINT_SCORING | WONDER_VICTORY):
+        if not self.options.victory_flags & (VICTORY_POINT_SCORING | WONDER_VICTORY | REVERSE_CAPTURE_THE_FLAG):
             return None
         source = self.scenario if 'GAME' in self.scenario.sections else self.defaults
         rows = source.sections.get('GAME', [])
@@ -276,6 +287,25 @@ class ScenarioDefinition:
         return VictoryPointRules(
             limit if limit > 0 else VictoryPointRules().limit,
             *(max(0, record.integer(field + offset)) for field in range(5344, 5364, 4)),
+        )
+
+    @property
+    def flag_capture_rules(self) -> FlagCaptureRules | None:
+        flags = self.options.victory_flags
+        if not flags & (CAPTURE_THE_UNIT | REVERSE_CAPTURE_THE_FLAG):
+            return None
+        source = self.scenario if 'GAME' in self.scenario.sections else self.defaults
+        rows = source.sections.get('GAME', [])
+        if not rows:
+            return None
+        record = Record(rows[0], 'GAME', source.encoding)
+        if record.integer(8):
+            return None
+        offset = record.count(12, 4) * 8
+        return FlagCaptureRules(
+            max(0, record.integer(5364 + offset)), max(0, record.integer(7311 + offset)),
+            bool(record.bytes(7310 + offset, 1)[0]), bool(flags & REVERSE_CAPTURE_THE_FLAG),
+            bool(record.integer(7306 + offset)),
         )
 
     @property
@@ -328,7 +358,7 @@ class ScenarioDefinition:
         self.selected_difficulty = difficulty
 
     @classmethod
-    def load(cls, path: Path, default_path: Path, *, seed: int = 0, encoding: str = "cp1252") -> "ScenarioDefinition":
+    def load(cls, path: Path, default_path: Path, *, seed: int = 0, encoding: str | None = None) -> "ScenarioDefinition":
         scenario = Scenario.load(path, encoding)
         defaults = scenario if path.resolve() == default_path.resolve() else Scenario.load(default_path, encoding)
 

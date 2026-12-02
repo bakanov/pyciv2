@@ -5,15 +5,12 @@ from py4godot.classes.CenterContainer import CenterContainer
 from py4godot.classes.TextureRect import TextureRect
 from py4godot.classes.AcceptDialog import AcceptDialog
 from openciv3.godot_media import load_texture
-from openciv3.runtime import services
 
 
 @gdclass
 class PalaceView(CenterContainer):
     def ShowView(self) -> None:
         try:
-            if services().settings.standalone:
-                raise ValueError('Palace art requires Civilization III media.')
             background = cast(TextureRect, self.get_node('PalaceBG'))
             background.texture = load_texture('screens.palace.background')
             error = self.get_node('PalaceBG/PalaceBuildings').call('initialize')

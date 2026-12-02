@@ -10,7 +10,7 @@ def spawn_starting_bonus(game: GameState, owner: int) -> tuple[Unit, ...]:
     """Called once by the round controller, after incrementing to turn one."""
     player = game.players[owner]
     cities = [city for city in game.cities if city.owner == owner]
-    if game.turn != 1 or player.human or player.barbarian or len(cities) != 1:
+    if game.turn != 1 or game.is_human_controlled(player) or player.barbarian or len(cities) != 1:
         return ()
     city = cities[0]
     rules = game.scenario.rules

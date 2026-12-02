@@ -2,11 +2,13 @@
 from dataclasses import dataclass, replace
 from random import Random
 
+from .movement import repair_path
 from openciv3.game_state import GameState
 from strategy.grid import distance
 from openciv3.pathfinding import UnitPath, find_path
 from openciv3.unit_movement import MoveResult, MoveStatus, apply_move_result, move_unit
 from openciv3.unit_entry import can_defend_on_land
+from openciv3.unit_turns import fortify_unit_state
 from openciv3.units import Unit
 
 
@@ -76,18 +78,19 @@ def advance_defense_plan(game: GameState, unit: Unit, plan: DefensePlan, *, rng:
         unit.defender_destination = None
         return DefenseStep(None, unit=unit)
     if (unit.x, unit.y) == plan.path.destination:
-        unit.fortified = True
-        return DefenseStep(None, unit=unit)
-    if not plan.path.reachable or not plan.path.steps:
+        return DefenseStep(None, unit=fortify_unit_state(unit, game=game))
+    path = repair_path(game, unit, plan.path)
+    if path is None:
         unit.defender_destination = None
         return DefenseStep(None, unit=unit)
-    result = move_unit(game, unit, game.world.tile_at(*plan.path.steps[0]), rng=rng)
-    unit = apply_move_result(unit, plan.path.steps[0], result)
+    point = path.steps[0]
+    result = move_unit(game, unit, game.world.tile_at(*point), rng=rng)
+    unit = apply_move_result(unit, point, result)
     if result.status == MoveStatus.EXHAUSTED:
-        return DefenseStep(plan, result, unit)
+        return DefenseStep(replace(plan, path=path), result, unit)
     if result.status != MoveStatus.MOVED or result.combat is not None or result.raid is not None:
         unit.defender_destination = None
         return DefenseStep(None, result, unit)
-    remaining = replace(plan, path=replace(plan.path, steps=plan.path.steps[1:]))
+    remaining = replace(plan, path=replace(path, steps=path.steps[1:]))
     # Fortification happens on the next action, matching legacy turn-loop timing.
     return DefenseStep(remaining, result, unit)

@@ -3,7 +3,7 @@ import unittest
 
 from openciv3.rules import FoliageAction, WorkerJob, TechnologyEffect
 from openciv3.unit_rules import UnitOrder
-from openciv3.worker_rules import can_work, worker_speed, worker_job_cost
+from openciv3.worker_rules import can_work, replaced_improvements, worker_speed, worker_job_cost
 from openciv3.world import Overlay
 import test_pathfinding
 import test_city_roads
@@ -20,7 +20,8 @@ class WorkerRulesTests(unittest.TestCase):
             terrains=tuple(replace(terrain, worker_job=foliage.get(i, FoliageAction.NONE))
                            for i, terrain in enumerate(rules.terrains)),
             units=(replace(rules.units[0],orders=UnitOrder.BUILD_ROAD|UnitOrder.BUILD_RAILROAD|UnitOrder.BUILD_MINE|
-                UnitOrder.IRRIGATE|UnitOrder.CLEAR_FOREST|UnitOrder.CLEAR_JUNGLE|UnitOrder.BUILD_BARRICADE),))
+                UnitOrder.IRRIGATE|UnitOrder.CLEAR_FOREST|UnitOrder.CLEAR_JUNGLE|UnitOrder.BUILD_BARRICADE|
+                UnitOrder.CLEAR_POLLUTION),))
         return game,unit
 
     def change(self,game,**fields):
@@ -41,10 +42,15 @@ class WorkerRulesTests(unittest.TestCase):
 
     def test_mine_replaces_irrigation_but_requires_positive_bonus(self):
         game,unit = self.fixture('Build Mine')
-        self.change(game,overlays=Overlay.IRRIGATION)
+        tile = self.change(game,overlays=Overlay.IRRIGATION | Overlay.ROAD)
         terrains = tuple(replace(t,mining_bonus=1) for t in game.scenario.rules.terrains)
         game.scenario.rules = replace(game.scenario.rules,terrains=terrains)
         self.assertTrue(can_work(game,unit,0))
+        job = game.scenario.rules.worker_jobs[0]
+        self.assertEqual(replaced_improvements(tile, job), Overlay.IRRIGATION)
+        self.assertEqual(replaced_improvements(tile, replace(job, order='BuildRailroad')), Overlay(0))
+        tile = self.change(game, overlays=Overlay.FORTRESS)
+        self.assertEqual(replaced_improvements(tile, replace(job, order='BuildBarricade')), Overlay(0))
         self.change(game,overlays=Overlay.MINE)
         self.assertFalse(can_work(game,unit,0))
 
@@ -71,8 +77,14 @@ class WorkerRulesTests(unittest.TestCase):
         self.change(game,overlay_terrain=2)
         self.assertFalse(can_work(game,unit,0))
         game.scenario.rules = replace(game.scenario.rules,
-            worker_jobs=(replace(game.scenario.rules.worker_jobs[0],order='Clear Wetlands'),))
+            worker_jobs=(replace(game.scenario.rules.worker_jobs[0],order='Clear Jungle'),))
         self.assertTrue(can_work(game,unit,0))
+
+    def test_legacy_clear_pollution_order(self):
+        game, unit = self.fixture('Clear Pollution')
+        self.assertFalse(can_work(game, unit, 0))
+        self.change(game, overlays=Overlay.POLLUTION)
+        self.assertTrue(can_work(game, unit, 0))
 
     def test_work_rate_captive_trait_government_and_technology(self):
         game,unit = self.fixture()
@@ -87,6 +99,11 @@ class WorkerRulesTests(unittest.TestCase):
         self.assertEqual(worker_speed(game,unit),12)
         unit.nationality = 1
         self.assertEqual(worker_speed(game,unit),6)
+        rules = game.scenario.rules
+        game.scenario.rules = replace(rules, units=(replace(rules.units[0], worker_strength=1.5),))
+        self.assertEqual(worker_speed(game, unit), 9)
+        unit.nationality = unit.owner
+        self.assertEqual(worker_speed(game, unit), 18)
 
     def test_turn_estimate_with_government_and_worker_technology(self) -> None:
         from openciv3.worker_jobs import turns_to_finish

@@ -2,11 +2,59 @@
 from dataclasses import dataclass
 
 from .game_state import GameState
+from .naval_risk import movement_allowance
+from .treasure import is_treasure
 from .unit_turns import max_hit_points
 from .units import Unit
 
 Rect = tuple[float, float, float, float]
 RGB = tuple[int, int, int]
+
+
+def format_movement_points(points: float) -> str:
+    points = max(0.0, points)
+    nearest = round(points)
+    tolerance = 0.005  # The C# display uses this tolerance for rounding.
+    if abs(points - nearest) <= tolerance:
+        return str(nearest)
+
+    whole = int(points)
+    remainder = points - whole
+    # Use the smallest denominator within tolerance, including for custom road rates.
+    for denominator in range(2, 101):
+        numerator = round(remainder * denominator)
+        if abs(remainder - numerator / denominator) <= tolerance:
+            fraction = f'{numerator}/{denominator}'
+            return f'({whole} {fraction})' if whole else f'({fraction})'
+    return f'{points:g}'
+
+
+def selected_unit_status(game: GameState, unit: Unit) -> str:
+    rules = game.scenario.rules
+    kind = rules.units[unit.prototype]
+    name = unit.name
+    if unit.nationality != unit.owner:
+        nationality = game.scenario.civilizations[unit.nationality].name
+        name = f'{name} ({nationality})'
+    if kind.attack > 0 or kind.defense > 0:
+        name = f'{rules.experience_levels[unit.experience].name} {name}'
+
+    moves = format_movement_points(unit.movement_remaining)
+    bomb = f'({kind.bombard_strength})' if kind.bombard_strength > 0 else ''
+    stats = f'{kind.attack}{bomb}.{kind.defense}  ·  Moves {moves}/{movement_allowance(game, unit)}'
+    if kind.attack > 0 or kind.defense > 0:
+        stats += f'\nHP {unit.hit_points}/{max_hit_points(game, unit)}'
+    if any(other.transported_by == unit.id and is_treasure(game, other) for other in game.units):
+        stats += '\nCarrying treasure'
+
+    city = next((city for city in game.cities if city.owner == unit.owner
+                 and (city.x, city.y) == (unit.x, unit.y)), None)
+    if city is not None:
+        location = city.name
+    else:
+        tile = game.world.tile_at(unit.x, unit.y)
+        location = rules.terrains[tile.overlay_terrain].name if tile is not None else ''
+    return f'{name}\n{stats}\n{location}'.rstrip()
 
 
 @dataclass(frozen=True)
@@ -54,7 +102,8 @@ def indicators(game: GameState, unit: Unit, x: float, y: float, zoom: float,
     movement: Rect | None = None
     movement_source: Rect | None = None
     if unit.owner == game.human_player:
-        index = 4 if unit.movement_remaining <= 0 else 0 if unit.movement_remaining >= kind.movement else 2
+        maximum_moves = movement_allowance(game, unit)
+        index = 4 if unit.movement_remaining <= 0 else 0 if unit.movement_remaining >= maximum_moves else 2
         movement = left - 2 * pixel, top - 6 * pixel, 6 * pixel, 6 * pixel
         movement_source = 1 + 7 * index, 1, 6, 6
     stack = tuple((left - pixel, y - 8 * zoom + 3 * pixel * (index + 1), 4 * pixel, pixel)

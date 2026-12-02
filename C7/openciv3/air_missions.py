@@ -56,6 +56,28 @@ def rebase_destination(game: GameState, unit: Unit, tile: Tile) -> AirBase | Non
     return None
 
 
+def rebase_options(game: GameState, unit: Unit) -> list[tuple[Tile, AirBase]]:
+    """Find legal city, airfield, and carrier destinations for an aircraft."""
+    if not can_rebase(game, unit):
+        return []
+    kinds = game.scenario.rules.units
+    kind = kinds[unit.prototype]
+    points = {(city.x, city.y) for city in game.cities if city.owner == unit.owner}
+    points.update((other.x, other.y) for other in game.units
+                  if other.owner == unit.owner and kinds[other.prototype].capacity > 0
+                  and can_carry(kinds[other.prototype], kind))
+    for point in game.visibility[unit.owner].visible:
+        tile = game.world.tile_at(*point)
+        if tile is not None and tile.overlays & Overlay.AIRFIELD:
+            points.add(point)
+    options: list[tuple[Tile, AirBase]] = []
+    for point in sorted(points, key=lambda point: (point[1], point[0])):
+        tile = game.world.tile_at(*point)
+        if tile is not None and (base := rebase_destination(game, unit, tile)) is not None:
+            options.append((tile, base))
+    return options
+
+
 def rebase_aircraft(game: GameState, unit: Unit, tile: Tile) -> AirBase:
     base = rebase_destination(game, unit, tile)
     if base is None:

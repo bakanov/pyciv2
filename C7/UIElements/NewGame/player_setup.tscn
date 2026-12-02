@@ -1,4 +1,4 @@
-[gd_scene load_steps=13 format=3 uid="uid://4e71j27bd536"]
+[gd_scene load_steps=16 format=3 uid="uid://4e71j27bd536"]
 
 [ext_resource type="Script" path="res://UIElements/NewGame/ScenarioSetup.py" id="1"]
 [ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="2"]
@@ -9,6 +9,9 @@
 
 [ext_resource type="Script" path="res://UIElements/NewGame/PlayerDraft.py" id="draft"]
 [ext_resource type="Script" path="res://UIElements/Civ3Checkbox.py" id="rule"]
+[ext_resource type="Script" path="res://UIElements/NewGame/choice_factory.gd" id="choice_factory"]
+[ext_resource type="PackedScene" path="res://UIElements/NewGame/scenario_choice.tscn" id="choice"]
+[ext_resource type="PackedScene" path="res://UIElements/NewGame/opponent_choice.tscn" id="opponent_choice"]
 
 [sub_resource type="InputEventKey" id="InputEventKey_8ublj"]
 device = -1
@@ -102,6 +105,10 @@ offset_bottom = 434.0
 script = ExtResource("opponents")
 layout_mode = 2
 theme_override_constants/v_separation = 0
+
+[node name="ChoiceFactory" type="Node" parent="Background/OpponentListScroller/OpponentListContainer"]
+script = ExtResource("choice_factory")
+choice = ExtResource("opponent_choice")
 
 [node name="CenterContainer" type="CenterContainer" parent="Background"]
 layout_mode = 0
@@ -202,6 +209,10 @@ script = ExtResource("rule")
 Text = "Allow Conquest Victory"
 [node name="Draft" type="Node" parent="."]
 script = ExtResource("draft")
+
+[node name="ChoiceFactory" type="Node" parent="."]
+script = ExtResource("choice_factory")
+choice = ExtResource("choice")
 
 [node name="LeaderPortrait" type="TextureRect" parent="Background"]
 offset_left = 414

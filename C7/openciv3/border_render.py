@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from .cities import City
 from .map_view import MapCamera
 from .players import Player
-from .terrain_features import HILLY, hill_connection, tile_id
+from .terrain_features import HILLY
 from .world import WorldMap
 
 
@@ -52,7 +52,7 @@ class BorderDraw:
 
 
 def border_draws(world: WorldMap, camera: MapCamera, cities: Sequence[City],
-                 ownership: Mapping[tuple[int, int], int], seed: int,
+                 ownership: Mapping[tuple[int, int], int],
                  known: set[tuple[int, int]], *, flat: bool = False) -> list[BorderDraw]:
     owners = {city.id: city.owner for city in cities}
     def owner(x: int, y: int) -> int | None:
@@ -70,8 +70,7 @@ def border_draws(world: WorldMap, camera: MapCamera, cities: Sequence[City],
                 continue
             neighbor = world.tile_at(x + dx, y + dy)
             hilly = (not flat and tile.overlay_terrain in HILLY and neighbor is not None
-                     and neighbor.overlay_terrain in HILLY
-                     and hill_connection(tile_id(world, tile), tile_id(world, neighbor), seed))
+                     and neighbor.overlay_terrain in HILLY)
             sx, sy = camera.screen_position(x, y)
             result.append(BorderDraw(civilization, direction, hilly, sx - 64 * camera.zoom,
                                      sy - (36 + 72 * 0.055) * camera.zoom))

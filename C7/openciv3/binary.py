@@ -1,5 +1,11 @@
-"""Bounds-checked field access for binary Civ III records."""
+"""Binary representations and bounds-checked field access for Civ III records."""
 from dataclasses import dataclass
+from struct import pack, unpack
+
+
+def single_precision(value: float) -> float:
+    """Round a value as the C# engine does when storing a float."""
+    return float(unpack('<f', pack('<f', value))[0])
 
 
 @dataclass

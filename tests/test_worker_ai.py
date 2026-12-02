@@ -161,6 +161,40 @@ class WorkerAITests(unittest.TestCase):
         self.assertFalse(unit.automating)
         self.assertEqual((unit.worker_job, unit.worker_progress), (job, progress))
 
+    def test_human_automation_builds_road_en_route_and_keeps_destination(self):
+        game, unit = self.fixture()
+        city = game.cities[0]
+        destination = (16, 10)
+        for resident in city.residents:
+            resident.tile_worked = None
+        city.residents[0].tile_worked = destination
+        game.ownership = {destination: city.id}
+        rules = game.scenario.rules
+        kind = rules.units[unit.prototype]
+        game.scenario.rules = replace(rules, units=(replace(kind, orders=kind.orders | UnitOrder.AUTOMATE),))
+        game.players[unit.owner].skip_first_turn = False
+        game.players[unit.owner].has_played_current_turn = False
+        controller = TurnController(game, Random(0))
+        controller.advance()
+        controls = HumanUnits(controller, selected=unit.id)
+
+        self.assertEqual(controls.toggle_worker_automation(), 'Worker automated')
+        self.assertEqual((unit.x, unit.y, unit.worker_job), (12, 10, 0))
+        self.assertEqual(controller.ai.plans[unit.id].path.destination, destination)
+        for _ in range(3):
+            advance_worker(game, unit)
+        self.assertTrue(game.world.tile_at(12, 10).overlays & Overlay.ROAD)
+
+        closer = (14, 10)
+        city.residents[0].tile_worked = closer
+        game.ownership[closer] = city.id
+        unit.movement_remaining = 1
+        self.assertEqual(plan_worker(game, unit).path.destination, closer)
+        controls.continue_automated_work(unit)
+
+        self.assertEqual((unit.x, unit.y), closer)
+        self.assertEqual(controller.ai.plans[unit.id].path.destination, destination)
+
     def test_worker_roads_en_route_then_moves(self):
         game,unit = self.fixture()
         game.ownership.clear()

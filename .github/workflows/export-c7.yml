@@ -30,7 +30,6 @@ on:
 env:
   GODOT_VERSION: 4.7.2
   EXPORT_NAME: OpenCiv3
-  PROJECT_DIR: C7
 
 jobs:
   Export-C7-Linux:
@@ -44,7 +43,6 @@ jobs:
     - uses: actions/checkout@v4
       with:
         lfs: true
-        submodules: true
     - name: Install standard Godot and the Linux export template
       shell: bash
       run: |
@@ -73,7 +71,6 @@ jobs:
         if [[ "$INCLUDE_DATETIME" == true ]]; then folder+="$(date -u +-%Y-%m-%dT%H-%M)"; fi
         echo "FOLDER_NAME=$folder" >> "$GITHUB_ENV"
         python3 scripts/setup_py4godot.py
-        python3 .github/scripts/generate_asset_credits.py "$PROJECT_DIR"
         scripts/run-godot.sh --headless --import
         mkdir -p "build/$folder"
         scripts/run-godot.sh --headless "--export-$EXPORT_CONFIG" "Linux/X11" "$PWD/build/$folder/$EXPORT_NAME.x86_64"

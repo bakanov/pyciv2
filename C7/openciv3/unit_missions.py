@@ -15,6 +15,7 @@ class SettlerMission:
     destination: Point | None
     escort: int | None = None
     excluded: set[Point] = field(default_factory=set)
+    remaining_steps: tuple[Point, ...] = ()
 
 
 def reserved_settlements(game: 'GameState', owner: int, *, excluding_unit: int | None = None) -> frozenset[Point]:
@@ -26,21 +27,26 @@ def reserved_settlements(game: 'GameState', owner: int, *, excluding_unit: int |
 
 def plan_settler(game: 'GameState', unit: 'Unit') -> SettlerMission:
     from civ3_ai.settler_locations import settlement_scores
+    from .city_founding import can_found_city
+    from .pathfinding import find_paths
     from .unit_rules import UnitOrder
     if not game.scenario.rules.units[unit.prototype].orders & UnitOrder.BUILD_CITY:
         raise ValueError('Unit cannot found cities')
     old = unit.settler_mission
     excluded = set() if old is None else set(old.excluded)
-    destination: Point | None = None
-    if (unit.x, unit.y) not in excluded and not any(city.owner == unit.owner for city in game.cities) and not any(
-            (city.x, city.y) == (unit.x, unit.y) for city in game.cities):
-        destination = (unit.x, unit.y)
+    origin = (unit.x, unit.y)
+    steps: tuple[Point, ...] = ()
+    if origin not in excluded and not any(city.owner == unit.owner for city in game.cities) and can_found_city(game, unit):
+        destination: Point | None = origin
     else:
-        scores = settlement_scores(game, game.players[unit.owner], (unit.x, unit.y),
+        scores = settlement_scores(game, game.players[unit.owner], origin,
             reserved=reserved_settlements(game, unit.owner, excluding_unit=unit.id), excluded=frozenset(excluded))
-        destination = max(scores, key=lambda point: scores[point]) if scores else None
+        ordered = sorted(scores, key=scores.__getitem__, reverse=True)
+        candidates = [tile for point in ordered if (tile := game.world.tile_at(*point)) is not None]
+        path = next((path for path in find_paths(game, unit, candidates) if path.reachable), None)
+        destination, steps = (path.destination, path.steps) if path is not None else (None, ())
     mission = SettlerMission('join_city' if destination is None else 'build_city', destination,
-                            None if old is None else old.escort, excluded)
+                            None if old is None else old.escort, excluded, steps)
     unit.settler_mission = mission
     return mission
 

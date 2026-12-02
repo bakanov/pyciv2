@@ -1,7 +1,9 @@
+from dataclasses import replace
 from random import Random
 import unittest
 from unittest.mock import patch
 
+from openciv3.city_production import create_city_unit
 from openciv3.turn_controller import TurnController, HumanTurn, CivilizationMoved, BarbariansMoved, RoundAdvanced
 from civ3_ai.civilization_ai import AITradePause
 from openciv3.diplomacy_actions import WarDeclaration
@@ -102,10 +104,40 @@ class TurnControllerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'No human trade'):
             controller.respond_to_trade(accept=True)
 
+    def test_observer_resolves_trade_with_the_controlling_civilization(self):
+        for rate, traded in ((12, False), (140, True)):
+            with self.subTest(ai_trade_rate=rate):
+                game, human, rival, ai = test_ai_trading.AITradingTests().fixture()
+                game.scenario.difficulties = (replace(game.scenario.difficulties[0], ai_trade_rate=rate),)
+                for player in game.players:
+                    player.skip_first_turn = False
+                rng = test_ai_trading.TradeRoll(99)
+                controller = TurnController(game, rng, ai)
+                self.assertIsInstance(controller.advance(), HumanTurn)
+                game.observer_mode = True
+                controller.autoplay_human_turn(turn=game.turn)
+                self.assertTrue(human.has_played_current_turn)
+                self.assertEqual(human.known_technologies, {0})
+                rng.roll = 0
+                event = controller.advance()
+                self.assertIsInstance(event, CivilizationMoved)
+                self.assertEqual(event.owner, rival.civilization)
+                self.assertTrue(rival.has_played_current_turn)
+                self.assertIsNone(ai.pending_trade)
+                self.assertEqual(3 in human.known_technologies, traded)
+                self.assertEqual(0 in rival.known_technologies, traded)
+                self.assertTrue(human.human)
+
     def test_initial_human_skip_reaches_next_round_without_looping(self):
         game,controller=self.fixture()
         for player in game.players: player.skip_first_turn=True
+        # Older turn-zero saves can still have full movement on a skipped unit.
+        unit = create_city_unit(game, game.cities[0], 0)
+        unit.hit_points = 1
         self.assertIsInstance(controller.advance(),RoundAdvanced)
+        self.assertEqual(unit.hit_points, 1)
+        self.assertEqual(unit.movement_remaining, game.scenario.rules.units[unit.prototype].movement)
+        self.assertEqual(unit.defensive_bombards_remaining, 1)
         event=controller.advance()
         self.assertIsInstance(event,HumanTurn)
         self.assertEqual(event.turn,1)

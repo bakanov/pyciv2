@@ -17,7 +17,7 @@ Point the game to its top-level installation directory in one of these ways:
    export CIV3_HOME="/path/to/Civilization III"
    ```
 
-2. Select the directory in **Preferences** in the graphical game.
+2. Select **Locate Civilization III files** on the startup screen.
 3. Copy `C7/C7.ini.example` to `C7/C7.ini` and set `civ3InstallDir` under
    `[locations]`. `C7.ini` is local and ignored by Git.
 
@@ -28,22 +28,9 @@ different layout. The game also checks standard Linux Steam installation paths.
 `CIV3_HOME` is used by asset-dependent tests as well. Tests that need media skip
 when it is not configured, while the synthetic suite remains self-contained.
 
-## Standalone/open assets
-
-`C7/Assets` is a separate open-assets submodule, not a place for commercial
-files. Initialize submodules when cloning:
-
-```sh
-git clone --recurse-submodules <repository-url>
-cd OpenCiv3
-# Or, in an existing checkout:
-git submodule update --init --recursive
-```
-
-Standalone mode uses packaged/open replacement assets and placeholder graphics.
-Enable it in Preferences or set `useStandaloneMode = true` in `C7/C7.ini`. It does
-not require a commercial installation, but content coverage differs from classic
-media mode.
+The Python graphical game reads the original media from this installation,
+including scenario search paths. Existing settings with `useStandaloneMode`
+use the configured Civilization III directory.
 
 ## Downloaded tooling
 

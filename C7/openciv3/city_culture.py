@@ -2,7 +2,7 @@
 from dataclasses import replace
 
 from .borders import calculate_ownership, expansion_level
-from .building_effects import culture_rates
+from .building_effects import building_culture_rate, culture_rates, effective_buildings
 from .cities import City
 from .citizen_allocation import allocate_citizens
 from .game_state import GameState
@@ -65,12 +65,14 @@ def advance_city_culture_state(game: GameState, city: City) -> tuple[City, bool]
     Trade networks are fresh snapshots, so subsequent queries see new ownership.
     """
     before = expansion_level(city)
-    rates = culture_rates(game.cities, game.players, game.world, game.scenario.rules, game.year)
+    rules = game.scenario.rules
+    buildings = effective_buildings(city, game.cities, game.players, game.world, rules)
+    rate = building_culture_rate(buildings, rules, game.year)
     for item in city.buildings:
         # Building history uses base culture, while the city's culture includes
         # age multipliers. Virtual wonder grants have no persistent history.
-        item.total_culture += game.scenario.rules.buildings[item.building].culture
-    city.culture[city.owner] = city.culture.get(city.owner, 0) + rates[city.id]
+        item.total_culture += rules.buildings[item.building].culture
+    city.culture[city.owner] = city.culture.get(city.owner, 0) + rate
     expanded = before != expansion_level(city)
     return city, expanded
 

@@ -44,6 +44,9 @@ class FogRenderTests(unittest.TestCase):
         draws = fog_draws(world, camera, known, set())
         self.assertTrue(draws)
         self.assertEqual({(draw.column, draw.row) for draw in draws}, {(4, 4)})
+        explored = known - {(0, 0)}
+        self.assertTrue(fog_draws(world, camera, known, explored))
+        self.assertEqual(fog_draws(world, camera, known, explored, target=(world.width, world.height)), [])
 
     def test_map_edges_remain_unexplored(self):
         world = test_borders.world_map()

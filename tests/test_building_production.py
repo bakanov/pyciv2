@@ -71,6 +71,8 @@ class BuildingProductionTests(unittest.TestCase):
         game.scenario.rules = replace(rules, buildings=(replace(rules.buildings[0], population_cost=city.size),))
         cost = city_production(game, city, 0).cost
         city.shields_stored = cost
+        estimate = city_production(game, city, 0)
+        self.assertEqual((estimate.turns, estimate.population_needed), (None, city.size + 1))
         self.assertIsNone(advance_building_production(game, city, 0))
         self.assertEqual(city.shields_stored, cost)
         city.residents.append(replace(city.residents[0], tile_worked=None))

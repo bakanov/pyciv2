@@ -3,6 +3,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from .text_encoding import read_civ3_text
+
 
 @dataclass(frozen=True)
 class PalaceBuilding:
@@ -93,8 +95,8 @@ def parse_palace(text: str) -> tuple[PalaceCulture, ...]:
     return tuple(cultures)
 
 
-def load_palace(path: Path, encoding: str = 'cp1252') -> tuple[PalaceCulture, ...]:
-    return parse_palace(path.read_text(encoding=encoding))
+def load_palace(path: Path, encoding: str | None = None) -> tuple[PalaceCulture, ...]:
+    return parse_palace(read_civ3_text(path, encoding, errors='strict'))
 
 
 @dataclass

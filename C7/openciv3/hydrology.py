@@ -29,6 +29,13 @@ def land_strip(world: WorldMap, first: Tile, second: Tile) -> bool:
 
 def river_edges(world: WorldMap, tile: Tile) -> int:
     edges = tile.river_connections & 0xAA
+    if world.biq_river_crossings:
+        # BIQ stores cardinal crossings in the bonuses field, separate from the diagonal edges.
+        north = (tile.bonuses >> 8) & 1
+        east = (tile.bonuses >> 10) & 1
+        south = (tile.bonuses >> 11) & 1
+        west = (tile.bonuses >> 9) & 1
+        return edges | north | (east << 2) | (south << 4) | (west << 6)
     # Cardinal corner crossings require a river edge on both sides of the path.
     checks = ((0, -2, 0, 7, 5, 1, 3), (2, 0, 2, 1, 7, 3, 5),
               (0, 2, 4, 5, 7, 3, 1), (-2, 0, 6, 7, 1, 5, 3))
@@ -40,39 +47,43 @@ def river_edges(world: WorldMap, tile: Tile) -> int:
     return edges
 
 
+def classify_freshwater(world: WorldMap) -> frozenset[Point]:
+    remaining = {(tile.x, tile.y) for tile in world.tiles if is_water(tile)}
+    fresh: set[Point] = set()
+    while remaining:
+        origin = remaining.pop()
+        body = {origin}
+        pending = [origin]
+        while pending:
+            point = pending.pop()
+            tile = world.tile_at(*point)
+            assert tile is not None
+            for neighbor in world.neighbors(tile):
+                other = (neighbor.x, neighbor.y)
+                if other in remaining and not land_strip(world, tile, neighbor):
+                    remaining.remove(other)
+                    body.add(other)
+                    pending.append(other)
+        if len(body) <= 20:
+            fresh.update(body)
+    for tile in world.tiles:
+        if not is_water(tile) or tile.freshwater is None:
+            continue
+        point = (tile.x, tile.y)
+        if tile.freshwater:
+            fresh.add(point)
+        else:
+            fresh.discard(point)
+    return frozenset(fresh)
+
+
 @dataclass(frozen=True)
 class Hydrology:
     freshwater: frozenset[Point]
 
     @classmethod
     def from_world(cls, world: WorldMap) -> "Hydrology":
-        remaining = {(tile.x, tile.y) for tile in world.tiles if is_water(tile)}
-        fresh: set[Point] = set()
-        while remaining:
-            origin = remaining.pop()
-            body = {origin}
-            pending = [origin]
-            while pending:
-                point = pending.pop()
-                tile = world.tile_at(*point)
-                assert tile is not None
-                for neighbor in world.neighbors(tile):
-                    other = (neighbor.x, neighbor.y)
-                    if other in remaining and not land_strip(world, tile, neighbor):
-                        remaining.remove(other)
-                        body.add(other)
-                        pending.append(other)
-            if len(body) <= 20:
-                fresh.update(body)
-        for tile in world.tiles:
-            if not is_water(tile) or tile.freshwater is None:
-                continue
-            point = (tile.x, tile.y)
-            if tile.freshwater:
-                fresh.add(point)
-            else:
-                fresh.discard(point)
-        return cls(frozenset(fresh))
+        return cls(world.freshwater_tiles)
 
     def fresh_access(self, world: WorldMap, tile: Tile) -> bool:
         return bool(river_edges(world, tile)) or any((n.x, n.y) in self.freshwater for n in world.neighbors(tile))

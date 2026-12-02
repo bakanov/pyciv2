@@ -49,6 +49,10 @@ class TradeDeal:
     right_of_passage: bool = False
     embargo_target: int | None = None
 
+    def reversed(self) -> "TradeDeal":
+        return replace(self, proposer=self.recipient, recipient=self.proposer,
+                       gives=self.receives, receives=self.gives)
+
 
 def tradable_technologies(game: GameState, giver: int, recipient: int) -> set[int]:
     difference = game.players[giver].known_technologies - game.players[recipient].known_technologies
@@ -81,13 +85,14 @@ def embargo_targets(game: GameState, left: int, right: int) -> set[int]:
     if not any(game.scenario.rules.technologies[index].effects & TechnologyEffect.TRADE_EMBARGOES
                for index in known):
         return set()
+    locked_peace = game.diplomacy.locked_peace(left, right)
     existing: set[int] = set()
     for pair in ((left, right), (right, left)):
         relationship = game.diplomacy.relationships.get(pair)
         if relationship is not None:
             existing.update(deal.against for deal in relationship.deals
                             if deal.kind == DealKind.TRADE_EMBARGO and deal.against is not None
-                            and deal.start <= game.turn < deal.end)
+                            and deal.is_active(game.turn, locked_peace=locked_peace))
     return {target for target in first.contacts & second.contacts
             if 0 < target < len(game.players) and target not in (left, right)
             and game.players[target].included and not game.players[target].defeated} - existing
@@ -268,7 +273,7 @@ def propose_technology_trade(game: GameState, owner: int, other: int) -> TradeDe
     redundant = min(give_gold, want_gold)
     gives = TradeOffer(give_gold - redundant, tuple(ours))
     receives = TradeOffer(want_gold - redundant, tuple(wanted))
-    trade_rate = 100 if them.human else game.scenario.difficulties[game.difficulty].ai_trade_rate
+    trade_rate = 100 if game.is_human_controlled(them) else game.scenario.difficulties[game.difficulty].ai_trade_rate
     if 100 * give_value(gives.gold, ours) > trade_rate * want_value(receives.gold, wanted):
         return None
     if not ours and not wanted:
@@ -287,9 +292,6 @@ def propose_resource_trade(game: GameState, owner: int, other: int) -> TradeDeal
     if (owner, other) not in game.diplomacy.relationships or game.diplomacy.at_war(owner, other):
         return None
     if any(not game.players[party].included or game.players[party].defeated for party in (owner, other)):
-        return None
-    capital_owners = {city.owner for city in game.cities if city.capital}
-    if not {owner, other} <= capital_owners:
         return None
     network = TradeNetwork(game, owner=owner, trade_with=other)
     for buyer, seller in ((owner, other), (other, owner)):

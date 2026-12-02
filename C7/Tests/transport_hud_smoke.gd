@@ -19,19 +19,33 @@ func run_test() -> void:
         if current_scene != null and current_scene.call("awaiting_human"):
             break
     assert(current_scene.call("selected_unit") == probe.call("selected_id"))
-    var button := current_scene.get_node("HUD/Units/TransportOrder") as Button
+    var load_button := current_scene.get_node("HUD/Units/Load") as TextureButton
+    var unload_button := current_scene.get_node("HUD/Units/Unload") as TextureButton
     var cargo := current_scene.get_node("HUD/Units/Cargo") as OptionButton
-    assert(button.visible and button.text == "Load")
-    assert(cargo.visible and cargo.item_count == 2)
+    var transport := current_scene.get_node("HUD/Transport") as TextureRect
+    var roster := transport.get_node("Roster/Grid") as GridContainer
+    assert(load_button.visible and load_button.texture_normal != null and not unload_button.visible)
+    assert(cargo.visible and cargo.item_count == 2 and not transport.visible)
     cargo.select(1)
     var chosen := cargo.get_item_id(1)
-    button.emit_signal("pressed")
-    assert(button.visible and button.text == "Unload")
-    assert(cargo.visible and cargo.item_count == 2)
-    assert(cargo.get_item_id(0) == chosen)
-    cargo.emit_signal("item_selected", 0)
-    assert(current_scene.call("selected_unit") == cargo.get_item_id(0))
-    button.emit_signal("pressed")
-    assert(not button.visible and cargo.item_count == 1)
+    load_button.emit_signal("pressed")
+    assert(unload_button.visible and unload_button.texture_normal != null and not load_button.visible)
+    assert(not cargo.visible and transport.visible and transport.texture != null and roster.get_child_count() == 2)
+    var carrier := roster.get_child(0) as Button
+    var passenger := roster.get_child(1) as Button
+    assert(carrier.name == "Unit%d" % chosen)
+    assert(carrier.get_node("Picture").texture != null and passenger.get_node("Picture").texture != null)
+    assert(carrier.get_node("Clothing").texture != null and passenger.get_node("Clothing").texture != null)
+    assert(passenger.get_theme_stylebox("normal").bg_color.a > 0)
+    var map := current_scene.get_node("Map")
+    var centered: Rect2 = map.call("minimap_view")
+    map.call("pan", 160.0, 40.0)
+    assert(map.call("minimap_view") != centered)
+    carrier.pressed.emit()
+    carrier = roster.get_child(0) as Button
+    assert(current_scene.call("selected_unit") == chosen and carrier.get_theme_stylebox("normal").bg_color.a > 0)
+    assert(map.call("minimap_view") == centered)
+    unload_button.emit_signal("pressed")
+    assert(not load_button.visible and not unload_button.visible and roster.get_child_count() == 1)
     print("TRANSPORT HUD PASS")
     quit()

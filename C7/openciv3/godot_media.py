@@ -4,17 +4,36 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from py4godot.classes.core import Rect2i
+from py4godot.classes.core import Rect2i, Vector2i
 from py4godot.classes.Image import Format, Image
 from py4godot.classes.ImageTexture import ImageTexture
 from py4godot.classes.Marshalls import Marshalls
 from py4godot.classes.Texture2D import Texture2D
+from py4godot.classes.TextureButton import TextureButton
 
+from .atlas import crop_region
+from .flic import Flic
 from .media import MediaCatalog, TextureSpec
 from .pcx import Pcx
-from .pedia import PediaIcons, default_race
 from .runtime import services
 from .unit_media import UnitMedia, frame_layers
+
+WORKER_BUTTONS = {
+    'BuildRoad': 'unit_build_road',
+    'BuildRailroad': 'unit_build_railroad',
+    'BuildMine': 'unit_build_mine',
+    'Irrigate': 'unit_irrigate',
+    'ClearForest': 'unit_clear_forest',
+    'ClearWetlands': 'unit_clear_wetlands',
+    'BuildFortress': 'unit_build_fortress',
+    'BuildBarricade': 'unit_build_barricade',
+    'PlantForest': 'unit_plant_forest',
+    'ClearDamage': 'unit_clear_damage',
+    'BuildAirfield': 'unit_build_airfield',
+    'BuildRadarTower': 'unit_build_radar_tower',
+    'BuildOutpost': 'unit_build_outpost',
+}
+
 
 _textures: dict[str, Texture2D] = {}
 _descriptor_textures: dict[tuple[TextureSpec, Path, Path | None], Texture2D] = {}
@@ -22,6 +41,8 @@ _pcx: dict[Path, Pcx] = {}
 _player_colors: dict[int, tuple[int, int, int]] = {}
 _unit_media: UnitMedia | None = None
 _unit_frames: dict[tuple[Path, str, int], "UnitFrame"] = {}
+_trajectory_frames: dict[tuple[str, int], "UnitFrame"] = {}
+_map_animation_frames: dict[str, tuple[Texture2D, ...]] = {}
 
 
 @dataclass(frozen=True)
@@ -47,9 +68,11 @@ def image_from_pixels(width: int, height: int, pixel_format: int, pixels: bytes,
 def unit_media() -> UnitMedia:
     global _unit_media
     runtime = services()
-    if _unit_media is None or _unit_media.encoding != runtime.text_encoding:
+    encoding = runtime.settings.scenario_encoding
+    if _unit_media is None or _unit_media.encoding != encoding:
         _unit_frames.clear()
-        _unit_media = UnitMedia(runtime.media, encoding=runtime.text_encoding)
+        _trajectory_frames.clear()
+        _unit_media = UnitMedia(runtime.media, encoding=encoding)
     return _unit_media
 
 
@@ -58,22 +81,47 @@ def load_unit_frame(name: str, action: str = 'DEFAULT', direction: str = 'SE',
     media = unit_media()
     key = (media.animation_path(name, action), direction, frame)
     if key not in _unit_frames:
-        flic = media.animation(name, action)
-        base, clothing = frame_layers(flic, direction, frame, white_palette=media.white_palette)
-        textures: list[Texture2D] = []
-        for rgba in (base, clothing):
-            image = image_from_pixels(flic.width, flic.height, Format.FORMAT_RGBA8, rgba)
-            textures.append(ImageTexture.create_from_image(image))
-        _unit_frames[key] = UnitFrame(textures[0], textures[1], flic.width, flic.height,
-                                     flic.offset_left - (flic.original_width or flic.width) / 2,
-                                     flic.offset_top - (flic.original_height or flic.height) / 2)
+        _unit_frames[key] = _flic_frame(media.animation(name, action), direction, frame, media.white_palette)
     return _unit_frames[key]
+
+
+def load_trajectory_frame(name: str, frame: int) -> UnitFrame:
+    media = unit_media()
+    key = name, frame
+    if key not in _trajectory_frames:
+        clip, _ = media.trajectory(name)
+        _trajectory_frames[key] = _flic_frame(clip, 'SW', frame, media.white_palette)
+    return _trajectory_frames[key]
+
+
+def load_map_animation_frames(name: str) -> tuple[Texture2D, ...]:
+    if name not in _map_animation_frames:
+        catalog = services().media
+        path = catalog.resolve(catalog.texture(f'animations.{name}').path)
+        clip = Flic.decode(path.read_bytes())
+        _map_animation_frames[name] = tuple(
+            ImageTexture.create_from_image(image_from_pixels(
+                clip.width, clip.height, Format.FORMAT_RGBA8, frame_layers(clip, 'SW', index)[0]))
+            for index in range(len(clip.animations[0])))
+    return _map_animation_frames[name]
+
+
+def _flic_frame(flic: Flic, direction: str, index: int, palette: bytes | None) -> UnitFrame:
+    textures: list[Texture2D] = []
+    for rgba in frame_layers(flic, direction, index, white_palette=palette):
+        image = image_from_pixels(flic.width, flic.height, Format.FORMAT_RGBA8, rgba)
+        textures.append(ImageTexture.create_from_image(image))
+    return UnitFrame(textures[0], textures[1], flic.width, flic.height,
+                     flic.offset_left - (flic.original_width or flic.width) / 2,
+                     flic.offset_top - (flic.original_height or flic.height) / 2)
 
 
 def clear_textures() -> None:
     global _unit_media
     _unit_frames.clear()
+    _trajectory_frames.clear()
     _unit_media = None
+    _map_animation_frames.clear()
     _textures.clear()
     _descriptor_textures.clear()
     _pcx.clear()
@@ -111,6 +159,38 @@ def load_optional_texture(key: str) -> Texture2D | None:
         return None
 
 
+def set_button_textures(button: TextureButton, key: str) -> bool:
+    # Calling the native setters avoids py4godot retaining textures on scripted controls.
+    normal = load_optional_texture(key + '.normal')
+    if normal is not None:
+        button.call('set_texture_normal', normal)
+    hover = load_optional_texture(key + '.hover')
+    if hover is not None:
+        button.call('set_texture_hover', hover)
+    pressed = load_optional_texture(key + '.pressed')
+    if pressed is not None:
+        button.call('set_texture_pressed', pressed)
+    return normal is not None
+
+
+def load_popup_background() -> Texture2D:
+    key = 'popup_background'
+    if key not in _textures:
+        # Reassemble the original nine patches without their one-pixel gutters.
+        catalog = services().media
+        width, height = 61, 44
+        image = Image.create_empty(width * 3, height * 3, False, Format.FORMAT_RGBA8)
+        region = Rect2i.new4(0, 0, width, height)
+        for y, row in enumerate(('top', 'middle', 'bottom')):
+            for x, column in enumerate(('left', 'center', 'right')):
+                spec = catalog.texture(f'{key}.{row}_{column}')
+                path, alpha_path = _resolve_image(spec, catalog)
+                patch = _load_image(spec, path, alpha_path)
+                image.blit_rect(patch, region, Vector2i.new3(x * width, y * height))
+        _textures[key] = ImageTexture.create_from_image(image)
+    return _textures[key]
+
+
 def _pcx_pixels(spec: TextureSpec, path: Path, alpha_path: Path | None) -> tuple[int, int, bytes]:
     alpha = read_pcx(alpha_path) if alpha_path is not None else None
     return read_pcx(path).rgba(spec.crop, shadows=spec.shadows, transparent=spec.transparent,
@@ -131,6 +211,14 @@ def _load_image(spec: TextureSpec, path: Path, alpha_path: Path | None) -> Image
 
 def _resolve_image(spec: TextureSpec, catalog: MediaCatalog) -> tuple[Path, Path | None]:
     path = catalog.resolve(spec.path)
+    if spec.crop is not None and not spec.alpha_path and path.suffix.casefold() == '.pcx':
+        x, y, width, height = spec.crop
+        right, bottom = x + width, y + height
+        pcx = read_pcx(path)
+        if right > pcx.width or bottom > pcx.height:
+            # Some original installation layers omit sprites from a shared sheet.
+            path = next((candidate for candidate in catalog.resolve_all(spec.path)[1:]
+                         if (sheet := read_pcx(candidate)).width >= right and sheet.height >= bottom), path)
     alpha_path = catalog.resolve(spec.alpha_path) if spec.alpha_path and path.suffix.casefold() == '.pcx' else None
     return path, alpha_path
 
@@ -146,8 +234,7 @@ def load_descriptor(spec: TextureSpec, catalog: MediaCatalog) -> Texture2D:
 
 
 def load_border_texture(direction: str, hilly: bool, color_index: int) -> Texture2D:
-    """Recolor a cropped border template, honoring classic and standalone catalogs."""
-    from .atlas import crop_region
+    """Recolor the original border template for a civilization."""
     from .border_render import recolor_border
     key = f'_border.{direction}.{int(hilly)}.{color_index}'
     if key in _textures:
@@ -176,7 +263,6 @@ def load_border_texture(direction: str, hilly: bool, color_index: int) -> Textur
 
 
 def load_city_texture(size_rank: int, era: int, walls: bool) -> Texture2D:
-    from .atlas import crop_region
     key = f'_city.{size_rank}.{era}.{int(walls)}'
     if key in _textures:
         return _textures[key]
@@ -193,21 +279,22 @@ def load_city_texture(size_rank: int, era: int, walls: bool) -> Texture2D:
     return texture
 
 
-def load_leader_portrait(civilopedia: str, era: int, race_index: int = 0) -> Texture2D | None:
-    race = civilopedia or 'RACE_' + default_race(race_index)
-    relative = unit_media().pedia.leader_portraits.get(race)
-    if relative is None:
-        catalog = services().project / 'Assets/Text/LeaderPediaIcons.txt'
-        relative = PediaIcons.load(catalog, services().text_encoding).leader_portraits.get(race)
-    if relative is None:
+def load_leader_portrait(civilization: int) -> Texture2D | None:
+    runtime = services()
+    game = runtime.pending_game
+    assert game is not None
+    civ = game.scenario.civilizations[civilization]
+    path = (game.scenario.portrait_paths.get(civ.name)
+            or unit_media().pedia.leader_portraits.get(civ.civilopedia_entry.upper()))
+    if path is None:
         return None
-    relative = relative.replace('\\', '/')
-    filename = relative.rsplit('/', 1)[-1].replace('.pcx', '.png')
-    image = Image.load_from_file('res://Assets/Art/leaderheads/' + filename)
-    if image is None:
+    era = game.players[civilization].era
+    spec = TextureSpec(path, crop_region('leader', 0, era), shadows=False,
+                       transparent=frozenset((255,)))
+    try:
+        return load_descriptor(spec, runtime.media)
+    except FileNotFoundError:
         return None
-    region = image.get_region(Rect2i.new4(era * 115, 115, 115, 115))
-    return ImageTexture.create_from_image(region)
 
 
 def load_player_rgb(color_index: int) -> tuple[int, int, int]:

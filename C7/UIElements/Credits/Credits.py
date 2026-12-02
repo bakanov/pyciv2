@@ -53,7 +53,6 @@ class Credits(Node2D):
         label = cast(RichTextLabel, self.get_node("CreditsScrollContainer/CreditsContainer/CreditsLabel"))
         text = "\n".join([
             read_text(["res://Text/credits.txt"], "Could not load credits file"),
-            credits_bbcode(read_text(["res://Text/asset_credits.md"], "Could not load asset credits file")),
             credits_bbcode(read_text(["res://NOTICE.md", "res://../NOTICE.md", "res://Text/NOTICE.md"],
                                      "Could not load licences text file")),
             "[center]" + "\n" * 31 + "[b]YUMBO?[/b]" + "\n" * 17 + "[/center]",

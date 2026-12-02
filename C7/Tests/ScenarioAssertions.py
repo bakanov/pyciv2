@@ -1,12 +1,42 @@
 import gc
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from py4godot.classes import gdclass
 from py4godot.classes.Node import Node
+from openciv3.godot_media import clear_textures
+from openciv3.media import MediaCatalog
 from openciv3.runtime import services
+from openciv3.settings import Settings
 
 
 @gdclass
 class ScenarioAssertions(Node):
+    _settings_directory: TemporaryDirectory[str] | None = None
+
+    def configure_classic_media(self) -> bool:
+        runtime = services()
+        configured = os.environ.get('CIV3_HOME')
+        root = Path(configured).resolve() if configured else runtime.settings.civ3_root
+        if root is None or not runtime.media.classic_available(root):
+            return False
+        self._settings_directory = TemporaryDirectory(prefix='openciv3-classic-scenario-')
+        settings = Settings(Path(self._settings_directory.name) / 'C7.ini')
+        settings.set('locations', 'civ3InstallDir', str(root))
+        if (encoding := runtime.settings.scenario_encoding) is not None:
+            settings.set('locations', 'scenarioEncoding', encoding)
+        settings.set('locations', 'SaveFolder', self._settings_directory.name)
+        settings.save()
+        runtime.settings = settings
+        runtime.media = MediaCatalog(runtime.project, settings)
+        clear_textures()
+        return True
+
+    def _exit_tree(self) -> None:
+        if self._settings_directory is not None:
+            self._settings_directory.cleanup()
+
     def collect(self) -> None:
         gc.collect()
 

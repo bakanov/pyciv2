@@ -82,6 +82,8 @@ def can_build(game: GameState, city: City, index: int, *, network: TradeNetwork 
     if not 0 <= index < len(rules.buildings):
         raise ValueError('Invalid building index')
     building = rules.buildings[index]
+    if building.is_wealth_placeholder:
+        return False
     player = game.players[city.owner]
     known = player.known_technologies
     if building.required_advance >= 0 and building.required_advance not in known:

@@ -2,16 +2,12 @@ from typing import Callable, cast
 
 from py4godot.classes import gdclass
 from py4godot.classes.core import Vector2
-from py4godot.classes.ResourceLoader import ResourceLoader
 from py4godot.classes.AcceptDialog import AcceptDialog
 from py4godot.classes.BaseButton import BaseButton
 from py4godot.classes.CenterContainer import CenterContainer
 from py4godot.classes.GridContainer import GridContainer
 from py4godot.classes.Label import Label
 from py4godot.classes.Node import Node
-from py4godot.classes.PackedScene import PackedScene
-from py4godot.classes.Texture2D import Texture2D
-from py4godot.classes.TextureRect import TextureRect
 
 
 @gdclass
@@ -22,7 +18,7 @@ class ScenarioSetup(CenterContainer):
     _descriptions: dict[str, str]
     _custom_game: bool
     _opponents: GridContainer
-    _choices: PackedScene
+    _choices: Node
     _civilization_buttons: dict[str, BaseButton]
     _difficulty_buttons: dict[str, BaseButton]
     _connections: list[tuple[BaseButton, Callable[[], None]]]
@@ -41,7 +37,7 @@ class ScenarioSetup(CenterContainer):
             self.show_error("The scenario needs a playable civilization and a difficulty level.")
             return
 
-        self._choices = cast(PackedScene, ResourceLoader.instance().load("res://UIElements/NewGame/scenario_choice.tscn"))
+        self._choices = self.get_node("ChoiceFactory")
         self._descriptions = {}
         self._civilization_buttons = {}
         self._difficulty_buttons = {}
@@ -92,7 +88,7 @@ class ScenarioSetup(CenterContainer):
 
     def add_choice(self, parent: Node, name: str, method: str,
                    selected: bool, text_position: int) -> BaseButton:
-        button = cast(BaseButton, self._choices.instantiate())
+        button = cast(BaseButton, self._choices.call("instantiate_choice"))
         button.set("Text", name)
         button.set("textPosition", text_position)
         if self._custom_game and text_position == 2:
@@ -123,8 +119,8 @@ class ScenarioSetup(CenterContainer):
         self.mark_selected(self._civilization_buttons, name)
         if self._custom_game:
             self._opponents.call("player_changed", name)
-        portrait = cast(TextureRect, self.get_node("Background/LeaderPortrait"))
-        portrait.texture = cast(Texture2D, self._draft.call("LeaderPortrait", name))
+        portrait = self.get_node("Background/LeaderPortrait")
+        portrait.call("set_texture", self._draft.call("LeaderPortrait", name))
         cast(Label, self.get_node("Background/CivLabel")).text = self._descriptions[name]
 
     def select_difficulty(self, name: str) -> None:

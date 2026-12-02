@@ -53,11 +53,10 @@ def main(argv: list[str] | None = None) -> int:
         if arguments.script is not None:
             commands.extend(line.strip() for line in arguments.script.read_text().splitlines()
                             if line.strip() and not line.lstrip().startswith("#"))
-        run_session(session, sys.stdin, sys.stdout, initial=commands, interactive=not arguments.batch)
+        return 0 if run_session(session, sys.stdin, sys.stdout, initial=commands, interactive=not arguments.batch) else 1
     except (OSError, ValueError) as error:
         print(f"Could not start console game: {error}", file=sys.stderr)
         return 1
-    return 0
 
 
 if __name__ == "__main__":

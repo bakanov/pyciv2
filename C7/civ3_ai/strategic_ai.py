@@ -88,7 +88,7 @@ def rank_priorities(weights: tuple[tuple[StrategicPriority, float], ...], rng: R
 
 def reevaluate_priorities_state(game: GameState, player: Player, *, rng: Random,
                                 automated_human: bool = False) -> tuple[Player, StrategyUpdate | None]:
-    if (player.human and not automated_human) or player.barbarian or player.defeated or not player.included:
+    if (game.is_human_controlled(player) and not automated_human) or player.barbarian or player.defeated or not player.included:
         raise ValueError('Strategic priorities require an active AI civilization')
     if player.turns_until_priority_reevaluation > 0:
         player.turns_until_priority_reevaluation -= 1

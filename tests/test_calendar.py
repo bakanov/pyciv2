@@ -4,9 +4,12 @@ from random import Random
 import unittest
 
 from openciv3.calendar import Calendar, TimeUnit
+from openciv3.building_effects import culture_rates
 from openciv3.json_rules import decode_standalone_scenario, object_field
+from openciv3.legacy_json_save import decode_legacy_cities
 from openciv3.standalone import load_ruleset
 from openciv3.turn_phases import advance_economic_round
+import test_cities
 import test_turn_phases
 
 
@@ -73,6 +76,34 @@ class CalendarTests(unittest.TestCase):
         self.assertEqual(scenario.options.calendar, Calendar())
         self.assertEqual(scenario.options.turn_limit, 540)
         self.assertEqual(scenario.options.calendar.display(1), '3950 BC')
+
+    def test_legacy_monthly_save_preserves_building_age_and_culture(self):
+        game, original_city = test_turn_phases.TurnPhaseTests().fixture()
+        scenario = game.scenario
+        source = test_cities.CityInitializationTests().definition().rules.buildings[0]
+        temple = replace(source, name='Temple', culture=2)
+        library = replace(source, name='Library', culture=3)
+        scenario.rules = replace(scenario.rules, buildings=(temple, library))
+        yearly = scenario.options
+        scenario.options = replace(yearly, time_unit=TimeUnit.MONTHS, start_year=1941, start_month=12)
+        save = {
+            'players': [{'id': 'player-1', 'civilization': scenario.civilizations[original_city.owner].name}],
+            'buildings': [{'name': temple.name}, {'name': library.name}],
+            'unitPrototypes': [],
+            'citizenTypes': [],
+            'cities': [{
+                'id': 'city-1', 'owner': 'player-1', 'name': original_city.name, 'size': 1,
+                'location': {'x': original_city.x, 'y': original_city.y},
+                'buildings': [{'building': temple.name}, {'building': library.name, 'year': 13}],
+            }],
+        }
+        city, = decode_legacy_cities(save, scenario)
+        self.assertEqual([building.year for building in city.buildings], [1941, 1942])
+        self.assertEqual(culture_rates([city], game.players, game.world, scenario.rules, 1942), {city.id: 5})
+
+        scenario.options = yearly
+        city, = decode_legacy_cities(save, scenario)
+        self.assertEqual([building.year for building in city.buildings], [0, 13])
 
     def test_economic_round_uses_scenario_calendar(self):
         helper = test_turn_phases.TurnPhaseTests()

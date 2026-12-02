@@ -35,12 +35,24 @@ class NewGameSmoke(Node):
         assert root is not None
         runtime.settings.set('locations', 'civ3InstallDir', '/nonexistent/openciv3-rules' if broken else str(root))
         runtime.settings.set('LastGame', 'WorldSize', 'Default')
-        # This test asset set contains Russian BIQ text; keep the user's file untouched.
-        runtime.settings.set('locations', 'scenarioEncoding', 'cp1251')
+        # Exercise detection on the original rules with no forced code page.
+        runtime.settings.set('locations', 'scenarioEncoding', '')
         runtime.settings.set('LastGame', 'Landform', 'Pangaea')
         runtime.settings.set('LastGame', 'OceanCoverage', 'Percent_60')
         runtime.settings.set('LastGame', 'Opponents', 'Random|NONE|NONE|NONE|NONE|NONE|NONE')
         runtime.settings.set('Rules', 'AllowConquestVictory', False)
+
+    def check_dawn_message(self, message: str) -> bool:
+        game = services().pending_game
+        assert game is not None
+        player = game.players[game.human_player]
+        civilization = game.scenario.civilizations[player.civilization]
+        assert civilization.name in message
+        assert civilization.leader in message
+        assert game.scenario.options.calendar.display(game.turn) in message
+        assert all(trait in message for trait in civilization.traits)
+        assert all(game.scenario.rules.technologies[index].name in message for index in player.known_technologies)
+        return True
 
     def check_custom_setup(self) -> bool:
         runtime = services()

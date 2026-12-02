@@ -83,7 +83,8 @@ class Civ3MenuButton(BaseButton):
             texture = self._textures[state]
             self._icon.visible = texture is not None
             if texture is not None:
-                self._icon.texture = texture
+                # The py4godot property setter keeps an extra reference on the Python wrapper.
+                self._icon.call('set_texture', texture)
             self._visual_state = state
         self._label.text = self.Text
         self._label.add_theme_color_override("font_color", self.get_theme_color(color, "Button"))

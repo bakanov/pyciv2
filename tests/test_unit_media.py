@@ -33,8 +33,17 @@ class UnitMediaTests(unittest.TestCase):
             media = UnitMedia(catalog)
             unit = root / 'Art/Units/Mod Settler'
             unit.mkdir(parents=True)
-            (unit / 'Mod Settler.ini').write_text('[Animations]\nDEFAULT=Idle.flc\nATTACK1=Missing.flc\n')
+            (unit / 'Mod Settler.ini').write_text(
+                '11:27 AM 5/10/2002[Speed]\nNormal Speed=225\n'
+                '[Animations]\nDEFAULT=Idle.flc\nATTACK1=Missing.flc\n'
+                '[Sound Effects]\nFORTIFY\n')
             (unit / 'Idle.flc').touch()
+            override = mod.parent / 'Art/Units/Mod Settler'
+            override.mkdir(parents=True)
+            (override / 'Mod Settler.ini').write_text(
+                '[Animations]\nDEFAULT=..\\Shared\\Missing.flc\nRUN=Walking.flc\n')
+            (override / 'Walking.flc').touch()
+            self.assertEqual(media.animation_path('Mod Settler', 'RUN'), override / 'Walking.flc')
             self.assertEqual(media.animation_path('Mod Settler', 'ATTACK1'), unit / 'Idle.flc')
             self.assertEqual(art_name(media.pedia, 'PRTO_Settler'), 'Mod Settler')
             self.assertEqual(art_name(media.pedia, 'Clubman'), 'Clubman')
@@ -43,7 +52,7 @@ class UnitMediaTests(unittest.TestCase):
             self.assertEqual(catalog.resolve('Text/PediaIcons.txt'), mod/'PediaIcons.txt')
             self.assertEqual(catalog.resolve_all('Text/PediaIcons.txt'), (mod/'PediaIcons.txt', base/'PediaIcons.txt'))
 
-    def test_localized_art_and_animation_names_use_the_scenario_encoding(self):
+    def test_localized_art_and_animation_names_use_the_detected_encoding(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             settings = Settings(root / 'settings.ini')
@@ -56,7 +65,7 @@ class UnitMediaTests(unittest.TestCase):
             (unit / 'Поселенец.ini').write_text('[Animations]\nDEFAULT=Покой.flc\n', encoding='cp1251')
             (unit / 'Покой.flc').touch()
             catalog = MediaCatalog(Path(__file__).resolve().parents[1] / 'C7', settings)
-            media = UnitMedia(catalog, encoding='cp1251')
+            media = UnitMedia(catalog)
 
             name = art_name(media.pedia, 'PRTO_Settler')
             self.assertEqual(name, 'Поселенец')
@@ -69,6 +78,24 @@ class UnitMediaTests(unittest.TestCase):
         self.assertEqual(art_name(pedia,'PRTO_Worker',era='ERAS_Modern',captive_worker=True), 'Slave')
         with self.assertRaises(ValueError):
             art_name(pedia,'PRTO_Missing')
+
+    @unittest.skipUnless(os.environ.get('OPENCIV3_TEST_MEDIA'), 'Civ III media not configured')
+    def test_shared_sound_sequences_use_samples_from_the_referenced_unit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Settings(Path(directory) / 'settings.ini')
+            settings.set('locations', 'civ3InstallDir', os.environ['OPENCIV3_TEST_MEDIA'])
+            catalog = MediaCatalog(Path(__file__).resolve().parents[1] / 'C7', settings)
+            media = UnitMedia(catalog)
+
+            cases = (
+                ('P-51 Mustang', 'ATTACK1', 'fighter', {'fighteratck.wav'}),
+                ('Worker Industrial Ages', 'RUN', 'worker modern times', {'workrunfoot1.wav', 'workrunfoot2.wav'}),
+            )
+            for unit, action, sound_directory, expected in cases:
+                with self.subTest(unit=unit, action=action):
+                    samples = [catalog.resolve(cue.path) for cue in media.sound_cues(unit, action)]
+                    self.assertEqual({sample.parent.name.casefold() for sample in samples}, {sound_directory})
+                    self.assertEqual({sample.name.casefold() for sample in samples}, expected)
 
     def test_unit_thumbnail_prefers_era_override_and_retains_biq_default(self):
         pedia = PediaIcons.parse('#UNITICON_PRTO_Worker_ERAS_Modern_Times\n99\n')
@@ -86,6 +113,10 @@ class UnitMediaTests(unittest.TestCase):
         self.assertEqual(base[12:16],bytes((100,120,140,255)))
         self.assertEqual(base[28:],bytes((255,255,255,0,255,255,255,255,0,0,0,240,0,0,0,16,0,0,0,0)))
         self.assertEqual(frame_layers(flic)[1][:4],b'\xff'*4)
+        single_facing = replace(flic, animations=flic.animations[:1])
+        self.assertEqual(frame_layers(single_facing, 'N'), frame_layers(single_facing, 'SW'))
+        two_facings = replace(flic, animations=flic.animations[:2])
+        self.assertEqual(frame_layers(two_facings, 'NW'), frame_layers(two_facings, 'SW'))
         with self.assertRaises(ValueError):
             frame_layers(flic,frame=-1)
         with self.assertRaises(ValueError):
@@ -104,6 +135,16 @@ class UnitMediaTests(unittest.TestCase):
             default = media.animation(name)
             self.assertIs(default,media.animation(name,'WALK'))
             self.assertEqual(len(media.animation(name,'RUN').animations[0]),14)
+            swing = media.sound_cues('Warrior', 'ATTACK1')
+            self.assertTrue(any(cue.delay > 0 for cue in swing))
+            self.assertTrue(all(catalog.resolve(cue.path).suffix.casefold() == '.wav' for cue in swing))
+            death, = media.sound_cues('Warrior', 'DEATH')
+            self.assertEqual(death.delay, 0)
+            self.assertEqual(catalog.resolve(death.path).name.casefold(), 'warriordeath.wav')
+            for effect in ('hit', 'hit2', 'hit3', 'hit5', 'miss', 'water miss'):
+                clip, sound = media.trajectory(effect)
+                self.assertGreater(len(clip.animations[0]), 1)
+                self.assertTrue(catalog.resolve(sound).is_file())
             self.assertIsNotNone(media.white_palette)
             base,tint = frame_layers(default,white_palette=media.white_palette)
             self.assertEqual(len(base),default.width*default.height*4)

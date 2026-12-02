@@ -31,6 +31,8 @@ class UnitRenderTests(unittest.TestCase):
         game.units.append(other)
         self.assertEqual(unit_draws(game,camera,pedia)[0].unit,100)
         self.assertEqual(unit_draws(game,camera,pedia,selected=unit.id)[0].unit,unit.id)
+        self.assertEqual(unit_draws(game, camera, pedia, running_units={unit.id})[0].unit, unit.id)
+        self.assertEqual(unit_draws(game, camera, pedia, selected=other.id, running_units={unit.id})[0].unit, other.id)
         other.hit_points = unit.hit_points
         self.assertEqual(unit_draws(game,camera,pedia)[0].unit,unit.id)
         self.assertEqual(unit_draws(game,camera,pedia)[0].stack_size,2)

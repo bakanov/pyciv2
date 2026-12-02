@@ -3,6 +3,7 @@ from dataclasses import replace
 import unittest
 
 from civ3_ai.civilization_ai import CivilizationAI, AITradePause
+from openciv3.trading import TradeOffer
 import test_trading
 
 
@@ -55,6 +56,33 @@ class AITradingTests(unittest.TestCase):
         self.assertEqual(human.known_technologies,{0})
         self.assertEqual(player.known_technologies,{3})
         self.assertTrue(player.has_played_current_turn)
+
+    def test_counteroffer_only_commits_accepted_terms_and_resumes_once(self):
+        game, human, player, ai = self.fixture()
+        rng = TradeRoll()
+        paused = ai.play_turn(game, player.civilization, rng=rng)
+        self.assertIsInstance(paused, AITradePause)
+        counteroffer = replace(paused.offer.reversed(), gives=TradeOffer(gold=5), receives=TradeOffer(gold=6))
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            ai.agree_to_trade(game, counteroffer=counteroffer.reversed())
+        with self.assertRaisesRegex(ValueError, 'value your offer at 5 gold and want 6 gold'):
+            ai.agree_to_trade(game, counteroffer=counteroffer)
+        self.assertIs(ai.pending_trade, paused)
+        self.assertFalse(player.has_played_current_turn)
+        self.assertEqual((human.gold, player.gold), (10000, 10000))
+        counteroffer = replace(counteroffer, receives=TradeOffer(gold=2))
+        game = ai.agree_to_trade(game, counteroffer=counteroffer)
+        self.assertIs(ai.pending_trade, paused)
+        self.assertFalse(player.has_played_current_turn)
+        with self.assertRaisesRegex(ValueError, 'already been accepted'):
+            ai.agree_to_trade(game, counteroffer=counteroffer)
+        self.assertEqual((human.gold, player.gold), (9997, 10003))
+        self.assertIsInstance(ai.respond_to_trade(game, accept=False), tuple)
+        self.assertTrue(player.has_played_current_turn)
+        self.assertIsNone(ai.pending_trade)
+        self.assertEqual((human.gold, player.gold), (9997, 10003))
+        self.assertEqual((human.known_technologies, player.known_technologies), ({0}, {3}))
+        self.assertEqual(rng.calls, 1)
 
     def test_stale_offer_remains_rejectable_after_failed_acceptance(self):
         game,human,player,ai=self.fixture()

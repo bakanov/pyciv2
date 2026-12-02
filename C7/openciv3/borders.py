@@ -81,31 +81,33 @@ def calculate_ownership(world: WorldMap, cities: list[City], ocean_terrain: int,
             previous = owners.get(point)
             owners[point] = city.id if previous is None else resolve_claim(
                 world, active[previous], city, tile, culture_per_turn).id
-    # Preserve the engine's NW/SE precedence over NE/SW. Use a snapshot of
-    # candidates: filling a gap does not recursively flood unclaimed terrain.
-    candidates: dict[tuple[int, int], Tile] = {}
-    for x, y in owners:
-        claimed_tile = world.tile_at(x, y)
-        assert claimed_tile is not None
-        for neighbor in world.neighbors(claimed_tile):
-            point = (neighbor.x, neighbor.y)
-            if point not in owners:
-                candidates[point] = neighbor
-    for point, tile in candidates.items():
-        for dx in (-1, 1):
-            a = world.tile_at(tile.x + dx, tile.y - 1)
-            b = world.tile_at(tile.x - dx, tile.y + 1)
-            if a is None or b is None:
-                continue
-            a_owner, b_owner = owners.get((a.x, a.y)), owners.get((b.x, b.y))
-            if a_owner is None or b_owner is None:
-                continue
-            first, second = active[a_owner], active[b_owner]
-            if first.owner != second.owner:
-                continue
-            winner = resolve_claim(world, first, second, tile, culture_per_turn)
-            if tile.base_terrain == ocean_terrain and rank_distance(world, tile, city_tile(world, winner)) > 2:
-                continue
-            owners[point] = winner.id
-            break
+    # A gap claim can close another gap. Resolve each pass from the same
+    # ownership snapshot and revisit only edge neighbors of new claims.
+    frontier = set(owners)
+    while frontier:
+        candidates = {(neighbor.x, neighbor.y): neighbor for x, y in frontier
+                      for dx in (-1, 1) for dy in (-1, 1)
+                      if (neighbor := world.tile_at(x + dx, y + dy)) is not None
+                      and (neighbor.x, neighbor.y) not in owners}
+        additions: dict[tuple[int, int], int] = {}
+        for point, tile in candidates.items():
+            # The northwest/southeast pair takes precedence.
+            for dx in (-1, 1):
+                a = world.tile_at(tile.x + dx, tile.y - 1)
+                b = world.tile_at(tile.x - dx, tile.y + 1)
+                if a is None or b is None:
+                    continue
+                a_owner, b_owner = owners.get((a.x, a.y)), owners.get((b.x, b.y))
+                if a_owner is None or b_owner is None:
+                    continue
+                first, second = active[a_owner], active[b_owner]
+                if first.owner != second.owner:
+                    continue
+                winner = resolve_claim(world, first, second, tile, culture_per_turn)
+                if tile.base_terrain == ocean_terrain and rank_distance(world, tile, city_tile(world, winner)) > 2:
+                    continue
+                additions[point] = winner.id
+                break
+        owners.update(additions)
+        frontier = set(additions)
     return owners

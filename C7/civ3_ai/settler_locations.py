@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 
 from openciv3.game_state import GameState
-from strategy.grid import distance, rank_distance, within_rank
+from strategy.grid import distance, tiles_with_rank
 from openciv3.hydrology import is_water, river_edges
 from openciv3.players import Player
 from openciv3.rules import ResourceKind
@@ -53,11 +53,14 @@ def settlement_scores(game: GameState, player: Player, start: Point, *,
             blocked.add((tile.x, tile.y))
             blocked.update((other.x, other.y) for other in world.neighbors(tile) if not land_only or not is_water(other))
     memo: dict[Point, float] = {}
+    civilization = game.scenario.civilizations[player.civilization]
+    known = game.visibility[player.civilization].known
+    rank_weights = [(workable_rank - rank + 1) / workable_rank for rank in range(workable_rank + 1)]
 
     def yield_score(tile: Tile) -> float:
         point = (tile.x, tile.y)
         if point not in memo:
-            value = tile_yield(tile, player, game.scenario.civilizations[player.civilization], rules,
+            value = tile_yield(tile, player, civilization, rules,
                                river=bool(river_edges(world, tile)))
             score = value.food * weights.food + value.shields * weights.shields + value.commerce * weights.commerce
             if tile.resource >= 0:
@@ -73,14 +76,13 @@ def settlement_scores(game: GameState, player: Player, start: Point, *,
     scores: dict[Point, float] = {}
     for tile in world.tiles:
         point = (tile.x, tile.y)
-        if (point not in game.visibility[player.civilization].known or point in blocked or tile.continent != origin.continent
+        if (point not in known or point in blocked or tile.continent != origin.continent
                 or not rules.terrains[tile.overlay_terrain].allow_cities or tile.overlays & Overlay.BARBARIAN_CAMP):
             continue
         score = yield_score(tile)
-        for other in within_rank(world, tile, workable_rank):
-            rank = rank_distance(world, tile, other)
+        for other, rank in tiles_with_rank(world, tile, workable_rank):
             if rank > 0:
-                score += yield_score(other) * max(0, (workable_rank - rank + 1) / workable_rank)
+                score += yield_score(other) * rank_weights[rank]
         if tile.base_terrain == 5:
             score += weights.hills
         if any(is_water(other) for other in world.neighbors(tile)):

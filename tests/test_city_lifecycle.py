@@ -55,14 +55,38 @@ class CityLifecycleTests(unittest.TestCase):
         self.assertEqual(city.size,0)
         self.assertNotIn(0,game.ownership.values())
         self.assertEqual(game.allocate_city_id(),2)
-        self.assertTrue(second.capital)
+        self.assertTrue(next(city for city in game.cities if city.id == second.id).capital)
         game.validate()
         with self.assertRaises(ValueError):
             destroy_city(game,city)
 
+    def test_completing_a_palace_moves_capital_and_spaceship_parts(self):
+        game, capital = self.fixture()
+        self.second(game, capital)
+        capital, destination = game.cities
+        capital.capital = True
+        _, _, template = test_production_eligibility.BuildingEligibilityTests().fixture()
+        palace = replace(template, effects=E.CENTER_OF_EMPIRE, cost=10)
+        part = replace(template, spaceship_part=0)
+        game.scenario.rules = replace(game.scenario.rules, buildings=(palace, part))
+        existing_part = CityBuilding(1, capital.owner)
+        capital.buildings = [CityBuilding(0, capital.owner), existing_part]
+        destination.shields_stored = 1000
+        destination.select_building(0)
+
+        completed = advance_building_production(game, destination, 0)
+
+        self.assertIsNotNone(completed)
+        self.assertFalse(capital.capital)
+        self.assertTrue(destination.capital)
+        self.assertEqual(capital.buildings, [])
+        self.assertCountEqual(destination.buildings, [completed, existing_part])
+        game.validate()
+
     def test_completed_parts_move_to_the_capital_and_conquest_clears_legacy_progress(self):
         game, city = self.fixture()
-        producer = self.second(game, city)
+        self.second(game, city)
+        city, producer = game.cities
         city.capital = True
         _, _, template = test_production_eligibility.BuildingEligibilityTests().fixture()
         enabler = replace(template, effects=E.BUILD_SPACESHIP_PARTS)
@@ -155,7 +179,8 @@ class CityLifecycleTests(unittest.TestCase):
 
     def test_capital_score_nationality_garrison_and_palace(self):
         game,city = self.fixture()
-        second = self.second(game,city)
+        self.second(game,city)
+        city, second = game.cities
         city.capital = False
         second.residents[0].nationality = 1
         self.assertGreater(capital_score(game,city),capital_score(game,second))

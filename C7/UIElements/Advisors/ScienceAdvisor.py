@@ -34,7 +34,7 @@ class ScienceAdvisor(CenterContainer):
 
     def _ready(self) -> None:
         runtime = services()
-        encoding = runtime.text_encoding
+        encoding = runtime.settings.scenario_encoding
         self._connections = []
         self._cards = []
         self._pedia = PediaIcons.load_layers(runtime.media.resolve_all('Text/PediaIcons.txt', required=False), encoding)
@@ -63,9 +63,9 @@ class ScienceAdvisor(CenterContainer):
             self._era = player.era
         self._era = max(0, min(3, self._era))
         background = cast(TextureRect, self.get_node('Background'))
-        background.texture = load_texture('advisors.science.background.' + ERA_KEYS[self._era])
-        cast(TextureRect, self.get_node('Background/Portrait')).texture = load_descriptor(
-            services().media.atlas_texture('advisor_heads', era=player.era, kind='Happy', path_key='science_path'), services().media)
+        background.call('set_texture', load_texture('advisors.science.background.' + ERA_KEYS[self._era]))
+        portrait = services().media.atlas_texture('advisor_heads', era=player.era, kind='Happy', path_key='science_path')
+        self.get_node('Background/Portrait').call('set_texture', load_descriptor(portrait, services().media))
         cast(Control, self.get_node('Background/Previous')).visible = self._era > 0
         cast(Control, self.get_node('Background/Next')).visible = self._era < 3
         self._clear_cards()
@@ -97,7 +97,9 @@ class ScienceAdvisor(CenterContainer):
                 container.add_child(button)
             scroll.scroll_vertical = 0
         cast(Button, self.get_node('Background/Layout')).text = 'Show tech tree' if grid else 'Show tech grid'
-        cast(Label, self.get_node('Background/Advice')).text = 'Choose research; Shift-click to queue. Right-click a card for its Civilopedia entry.'
+        advice = ('Right-click a card for its Civilopedia entry.' if services().observer_mode else
+                  'Choose research; Shift-click to queue. Right-click a card for its Civilopedia entry.')
+        cast(Label, self.get_node('Background/Advice')).text = advice
         self.show()
 
     def _choose_callback(self, technology: int) -> Callable[[], None]:
@@ -119,13 +121,7 @@ class ScienceAdvisor(CenterContainer):
         return callback
 
     def RequestClose(self) -> None:
-        game = services().pending_game
-        if game is not None:
-            player = game.players[game.human_player]
-            if player.researching is None and any(index not in player.known_technologies and tech.era <= player.era
-                                                 for index, tech in enumerate(game.scenario.rules.technologies)):
-                cast(Label, self.get_node('Background/Advice')).text = 'Choose a technology to research first.'
-                return
+        self.get_tree().current_scene.call('close_research_picture')
         self.hide()
 
     def previous_era(self) -> None:

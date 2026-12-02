@@ -5,18 +5,20 @@ resulting units, buildings, and recurring outputs using worker needs, expansion
 pressure, defenses, and current effects. Expansion status comes from settler
 planning rather than assumptions; the returned choice is applied by city rules.
 """
-from openciv3.building_effects import culture_rates
+from openciv3.building_effects import building_culture_rate, effective_buildings
 from openciv3.building_rules import BuildingEffect as E
 from openciv3.cities import City, CitizenMood
-from openciv3.city_economy import city_food, city_production, production_turns
+from openciv3.city_economy import CityProduction, city_food, city_production, production_turns
+from openciv3.city_growth import forecast_growth
+from .combat_ai import is_naval_combat_prototype, plan_combat
 from .explorer_ai import plan_exploration
 from openciv3.game_state import GameState
-from strategy.grid import within_rank
-from openciv3.hydrology import Hydrology
+from strategy.grid import distance, within_rank
+from openciv3.hydrology import Hydrology, is_water
+from openciv3.naval_risk import movement_allowance
 from openciv3.players import Player
-from openciv3.production_cost import city_building_cost
+from openciv3.production_cost import city_building_cost, city_unit_cost
 from openciv3.trade_network import TradeNetwork
-from openciv3.production_cost import unit_cost
 from openciv3.player_economy import unit_support
 from openciv3.unit_entry import can_defend_on_land
 from openciv3.unit_rules import UnitOrder, UnitDomain
@@ -27,12 +29,14 @@ from random import Random
 from typing import Literal
 from openciv3.production_eligibility import can_train, can_build
 from .settler_locations import settlement_scores, count_open_sites
+from .treasure_ai import is_treasure_transport, replacement_treasure_transport
 from openciv3.inflows import Inflow, WealthRule
 from openciv3.unit_missions import reserved_settlements as mission_reservations
 from openciv3.worker_rules import is_worker_prototype
 
 
 UNAVAILABLE_SCORE: float = -1e300
+NAVAL_REINFORCEMENT_RANGE = 6
 
 
 @dataclass(frozen=True)
@@ -58,7 +62,8 @@ class ProductionChoice:
 def choose_production(game: GameState, city: City, corruption: float, *, rng: Random,
                       worker_types: frozenset[int],
                       reserved_settlements: frozenset[tuple[int, int]] | None = None,
-                      unescorted_settler: bool = False) -> ProductionChoice:
+                      unescorted_settler: bool = False, hydro: Hydrology | None = None,
+                      founding_settler: int | None = None) -> ProductionChoice:
     """Rank legal targets with legacy 90–109% random score variation.
 
     The caller supplies this player's actual mission state and persistent RNG.
@@ -73,36 +78,143 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
             and unit.settler_mission is not None and unit.settler_mission.escort is None for unit in game.units)
     unescorted = True if unescorted_settler else False
     network = TradeNetwork(game, owner=city.owner)
-    hydro = Hydrology.from_world(game.world)
+    if hydro is None:
+        hydro = Hydrology.from_world(game.world)
     units = [index for index in range(len(rules.units)) if can_train(game, city, index, network=network)]
     buildings = [index for index in range(len(rules.buildings)) if can_build(game, city, index, network=network, hydro=hydro)]
-    sites = settlement_scores(game, player, (city.x, city.y), reserved=reserved_settlements)
-    open_sites = count_open_sites(game, sites)
     cities = sum(other.owner == city.owner for other in game.cities)
+    open_sites = 0
+    # Small empires already count as expanding. Only a settler can use the site count then.
+    if cities >= 5 or any(rules.units[index].orders & UnitOrder.BUILD_CITY for index in units):
+        sites = settlement_scores(game, player, (city.x, city.y), reserved=reserved_settlements)
+        open_sites = count_open_sites(game, sites)
     expanding = cities < 5 or open_sites > cities * 2
+    production = city_production(game, city, corruption, hydro) if units or buildings else None
     best_attack = max((rules.units[index].attack for index in units), default=0)
     best_defense = max((rules.units[index].defense for index in units), default=0)
     choices: list[ProductionChoice] = []
     for index in units:
         score = score_unit(game, city, index, corruption, best_attack=best_attack, best_defense=best_defense,
             open_city_spots=open_sites, expanding=expanding, unescorted_settler=unescorted,
-            worker_types=worker_types, network=network, hydro=hydro)
-        choices.append(ProductionChoice('unit', index, score * rng.randrange(90, 110) / 100))
+            worker_types=worker_types, network=network, hydro=hydro, founding_settler=founding_settler,
+            production=production)
+        jitter = rng.randrange(90, 110)
+        if score != UNAVAILABLE_SCORE:
+            choices.append(ProductionChoice('unit', index, score * jitter / 100))
     for index in buildings:
-        score = score_building(game, city, index, corruption, expanding=expanding, network=network, hydro=hydro)
-        choices.append(ProductionChoice('building', index, score * rng.randrange(90, 110) / 100))
+        score = score_building(game, city, index, corruption, expanding=expanding, network=network, hydro=hydro,
+                               production=production)
+        jitter = rng.randrange(90, 110)
+        if score != UNAVAILABLE_SCORE:
+            choices.append(ProductionChoice('building', index, score * jitter / 100))
     wealth_rule = rules.global_rules[0].wealth
     if wealth_rule is not WealthRule.UNAVAILABLE:
         wealth = 100 - player.gold if wealth_rule is WealthRule.COMMERCE and weak_economy(player) else -1000
         choices.append(ProductionChoice('wealth', None, wealth * rng.randrange(90, 110) / 100))
+    transport = choose_treasure_transport(game, city, corruption, hydro=hydro, eligible=units, production=production)
+    if transport is not None:
+        return transport
+    warship = choose_naval_reinforcement(game, city, corruption, hydro=hydro, eligible=units, production=production)
+    if warship is not None:
+        return warship
     return max(choices, key=lambda choice: choice.score, default=ProductionChoice('idle', None, 0))
+
+
+def choose_treasure_transport(game: GameState, city: City, corruption: float, *, hydro: Hydrology,
+                              eligible: list[int] | None = None,
+                              production: CityProduction | None = None) -> ProductionChoice | None:
+    """Prioritize a missing transport using the ordinary production costs and prerequisites."""
+    if (game.is_human_controlled(game.players[city.owner]) or game.game_over
+            or game.scenario.flag_capture_rules is None):
+        return None
+    center = game.world.tile_at(city.x, city.y)
+    if center is None or not hydro.coastal(game.world, center):
+        return None
+    units = game.scenario.rules.units
+    if eligible is None:
+        network = TradeNetwork(game, owner=city.owner)
+        eligible = [index for index, kind in enumerate(units)
+                    if is_treasure_transport(kind) and can_train(game, city, index, network=network)]
+    if production is None:
+        production = city_production(game, city, corruption, hydro)
+    construction: dict[int, int] = {}
+    for index in eligible:
+        kind = units[index]
+        if is_treasure_transport(kind) and kind.population_cost < city.size:
+            turns = production_turns(city_unit_cost(game, city, kind), city.shields_stored, production.useful)
+            if turns is not None:
+                construction[index] = turns
+    transport = replacement_treasure_transport(game, city, construction)
+    return None if transport is None else ProductionChoice('unit', transport, -construction[transport])
+
+
+def choose_naval_reinforcement(game: GameState, city: City, corruption: float, *, hydro: Hydrology,
+                               eligible: list[int] | None = None,
+                               production: CityProduction | None = None) -> ProductionChoice | None:
+    """Build a warship in a guarded port if nearby opponents outnumber its fleet."""
+    player = game.players[city.owner]
+    center = game.world.tile_at(city.x, city.y)
+    if (game.is_human_controlled(player) or game.game_over or center is None
+            or not hydro.coastal(game.world, center)):
+        return None
+    if not any(other.owner == city.owner and (other.x, other.y) == (city.x, city.y)
+               and can_defend_on_land(game, other) for other in game.units):
+        return None
+
+    def nearby(tile_x: int, tile_y: int) -> bool:
+        tile = game.world.tile_at(tile_x, tile_y)
+        return tile is not None and distance(game.world, center, tile) <= NAVAL_REINFORCEMENT_RANGE
+
+    rules = game.scenario.rules
+    visible = game.visibility[city.owner].visible
+    enemies = [(other.x, other.y) for other in game.units
+               if other.owner != 0 and other.transported_by is None and other.hit_points > 0
+               and rules.units[other.prototype].domain == UnitDomain.SEA
+               and game.diplomacy.at_war(city.owner, other.owner)
+               and (other.x, other.y) in visible and nearby(other.x, other.y)
+               and (tile := game.world.tile_at(other.x, other.y)) is not None and is_water(tile)]
+    if not enemies:
+        return None
+    carrying = {other.transported_by for other in game.units if other.transported_by is not None}
+    available_ships = sum(other.owner == city.owner and other.id not in carrying and other.hit_points > 0
+                          and other.transported_by is None and is_naval_combat_prototype(rules.units[other.prototype])
+                          and nearby(other.x, other.y) for other in game.units)
+    queued_ships = sum(other.owner == city.owner and other.id != city.id and other.producing_unit is not None
+                       and is_naval_combat_prototype(rules.units[other.producing_unit]) and nearby(other.x, other.y)
+                       for other in game.cities)
+    if available_ships + queued_ships >= len(enemies):
+        return None
+    if eligible is None:
+        network = TradeNetwork(game, owner=city.owner)
+        eligible = [index for index, kind in enumerate(rules.units)
+                    if is_naval_combat_prototype(kind) and can_train(game, city, index, network=network)]
+    if production is None:
+        production = city_production(game, city, corruption, hydro)
+    targets = frozenset(enemies)
+    candidates: list[ProductionChoice] = []
+    for index in eligible:
+        kind = rules.units[index]
+        if not is_naval_combat_prototype(kind) or city.size <= kind.population_cost:
+            continue
+        turns = production_turns(city_unit_cost(game, city, kind), city.shields_stored, production.useful)
+        if turns is None:
+            continue
+        ship = Unit(-1, index, city.owner, city.owner, kind.name, city.x, city.y, city.x, city.y,
+                    rules.global_rules[0].default_unit_experience, 1, 0.0)
+        ship.movement_remaining = float(movement_allowance(game, ship))
+        attack = plan_combat(game, ship, max_distance=NAVAL_REINFORCEMENT_RANGE, target_points=targets)
+        if attack is not None:
+            score = (kind.attack + kind.defense) / (turns + attack.path.cost)
+            candidates.append(ProductionChoice('unit', index, score))
+    return max(candidates, key=lambda candidate: candidate.score, default=None)
 
 
 def score_unit(game: GameState, city: City, index: int, corruption: float, *,
                best_attack: int, best_defense: int, open_city_spots: int,
                expanding: bool, unescorted_settler: bool,
                worker_types: frozenset[int], network: TradeNetwork | None = None,
-               hydro: Hydrology | None = None) -> float:
+               hydro: Hydrology | None = None, founding_settler: int | None = None,
+               production: CityProduction | None = None) -> float:
     """Score a legal unit against the city and the player’s active missions."""
     rules = game.scenario.rules
     unit = rules.units[index]
@@ -130,30 +242,39 @@ def score_unit(game: GameState, city: City, index: int, corruption: float, *,
                          city.x, city.y, rules.global_rules[0].default_unit_experience, 1, float(unit.movement))
         if plan_exploration(game, candidate, reserve=False) is None:
             return UNAVAILABLE_SCORE
-    production = city_production(game, city, corruption, hydro)
-    cost = unit_cost(unit, player.human, game.scenario.difficulties[game.difficulty])
+    if production is None:
+        production = city_production(game, city, corruption, hydro)
+    cost = city_unit_cost(game, city, unit)
     turns = production_turns(cost, city.shields_stored, production.useful)
     turn_penalty = 2147483647 if turns is None else turns
-    food = city_food(game, city, hydro)
-    # Legacy timing uses -1 for starvation and MaxValue for stalled growth.
-    growth = 2147483647 if food.turns is None else food.turns
-    if unit.population_cost >= city.size and not (unit.population_cost == city.size and turn_penalty >= growth):
+    if unit.population_cost > city.size:
         return UNAVAILABLE_SCORE
+    if unit.population_cost == city.size:
+        growth = forecast_growth(game, city, city_food(game, city, hydro), hydro).turns
+        if growth is None or growth < 1 or turns is None or growth > turns:
+            return UNAVAILABLE_SCORE
     weight = 15 if at_war else 10
     population_penalty = 10 * unit.population_cost
     # Zero maxima contribute zero instead of the legacy 0/0 NaN.
     score: float = (unit.attack / best_attack if best_attack else 0.0) * weight
     score += (unit.defense / best_defense if best_defense else 0.0) * weight
     score -= turn_penalty + population_penalty
-    support = unit_support(game, player).cost
-    if support > 0 and not at_war and not expanding:
+    if not at_war and not expanding:
+        support = unit_support(game, player).cost
         score -= support // 2
         if weak_economy(player):
             score -= support * 2
     if unit.orders & UnitOrder.BUILD_CITY:
         settlers_building = sum(other.producing_unit is not None and bool(rules.units[other.producing_unit].orders & UnitOrder.BUILD_CITY)
                                 for other in own_cities)
-        if open_city_spots <= settlers_building:
+        # Settlers with destinations already reserve their sites in settlement_scores.
+        unassigned = sum(1 for other in game.units
+                         if other.id != founding_settler and other.owner == city.owner
+                         and other.hit_points > 0 and other.transported_by is None
+                         and other.settler_mission is None and rules.units[other.prototype].orders & UnitOrder.BUILD_CITY
+                         and (tile := game.world.tile_at(other.x, other.y)) is not None
+                         and tile.continent == center.continent)
+        if open_city_spots <= settlers_building + unassigned:
             return UNAVAILABLE_SCORE
         if open_city_spots > len(own_cities):
             score += population_penalty * min(3, open_city_spots // len(own_cities))
@@ -178,7 +299,7 @@ def weak_economy(player: Player) -> bool:
 
 def score_building(game: GameState, city: City, index: int, corruption: float, *,
                    expanding: bool, network: TradeNetwork | None = None,
-                   hydro: Hydrology | None = None) -> float:
+                   hydro: Hydrology | None = None, production: CityProduction | None = None) -> float:
     rules = game.scenario.rules
     building = rules.buildings[index]
     player = game.players[city.owner]
@@ -192,14 +313,17 @@ def score_building(game: GameState, city: City, index: int, corruption: float, *
         luxuries = network.luxury_count(city)
         score += max(city.size - luxuries, 0) * (luxuries // 2)
     limits = rules.global_rules[0]
-    food = city_food(game, city, hydro)
-    if flags & E.ALLOWS_CITY_SIZE2 and city.size == limits.maximum_level1_city_size and food.surplus > 0:
-        score += 50
-    if flags & E.ALLOWS_CITY_SIZE3 and city.size == limits.maximum_level2_city_size and food.surplus > 0:
-        score += 70
+    growth_bonus = 0
+    if flags & E.ALLOWS_CITY_SIZE2 and city.size == limits.maximum_level1_city_size:
+        growth_bonus += 50
+    if flags & E.ALLOWS_CITY_SIZE3 and city.size == limits.maximum_level2_city_size:
+        growth_bonus += 70
+    if growth_bonus and city_food(game, city, hydro).surplus > 0:
+        score += growth_bonus
     if building.is_wall:
         score += 20 if at_war else 8
-    production = city_production(game, city, corruption, hydro)
+    if production is None:
+        production = city_production(game, city, corruption, hydro)
     if flags & E.REDUCES_CORRUPTION:
         if city.capital:
             return UNAVAILABLE_SCORE
@@ -222,7 +346,8 @@ def score_building(game: GameState, city: City, index: int, corruption: float, *
                 unclaimed += 1
             elif owner != city.owner:
                 foreign += 1
-        culture = culture_rates(game.cities, game.players, game.world, rules, game.year)[city.id]
+        buildings = effective_buildings(city, game.cities, game.players, game.world, rules)
+        culture = building_culture_rate(buildings, rules, game.year)
         score += building.culture * (unclaimed + foreign * 3) / (1 if culture == 0 else 2)
     if flags & E.VETERAN_GROUND_UNITS:
         score += (city.size // 5) * (3 if at_war else 1)

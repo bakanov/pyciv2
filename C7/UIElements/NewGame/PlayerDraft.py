@@ -41,7 +41,7 @@ class PlayerDraft(Node):
             self._opponents = (list(self._setup.players.opponents) + ['Random'] * count)[:count]
             self._result = None
             self._remember = False
-            encoding = self._draft.scenario.encoding
+            encoding = runtime.settings.scenario_encoding
             self._media = MediaCatalog(runtime.project, runtime.settings)
             self._media.mod_paths = list(self._draft.options.mod_paths)
             self._portraits = {}
@@ -53,6 +53,10 @@ class PlayerDraft(Node):
             return ""
         except (OSError, ValueError, LookupError) as error:
             return str(error)
+
+    def _exit_tree(self) -> None:
+        if hasattr(self, '_portraits'):
+            self._portraits.clear()
 
     def PlayableCount(self) -> int:
         return len(self._draft.playable)
@@ -135,9 +139,7 @@ class PlayerDraft(Node):
             self.get_parent().call('show_error', str(error))
             return
         runtime = services()
-        runtime.pending_game = game
-        runtime.pending_controller = None
-        runtime.load_path = ''
+        runtime.stage_generated_game(game)
         set_scenario_media(game.scenario.options.mod_paths)
         if self._remember:
             assert self._setup is not None

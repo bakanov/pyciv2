@@ -33,7 +33,7 @@ class ScenarioDraft(Node):
             default_path = case_insensitive_file(root, "Conquests/conquests.biq")
             if default_path is None:
                 raise FileNotFoundError("Could not find Conquests/conquests.biq for default scenario rules")
-            encoding = runtime.settings.get("locations", "scenarioEncoding", "cp1252")
+            encoding = runtime.settings.scenario_encoding
             self._draft = ScenarioDefinition.load(
                 Path(runtime.load_path), default_path, seed=SystemRandom().getrandbits(31), encoding=encoding,
             )
@@ -49,6 +49,10 @@ class ScenarioDraft(Node):
             return ""
         except (OSError, ValueError, LookupError) as error:
             return str(error)
+
+    def _exit_tree(self) -> None:
+        if hasattr(self, '_portraits'):
+            self._portraits.clear()
 
     def PlayableCount(self) -> int:
         return len(self._draft.playable)
@@ -127,6 +131,7 @@ class ScenarioDraft(Node):
         runtime = services()
         runtime.pending_game = game
         runtime.pending_controller = None
+        runtime.dawn_game = None
         set_scenario_media(game.scenario.options.mod_paths)
 
 

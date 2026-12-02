@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from random import Random
 
 from .game_state import GameState
+from .hydrology import Hydrology
 from .player_economy import player_commerce, requires_unit_support, unit_support
 from .players import Player
 from .unit_lifecycle import remove_unit
@@ -17,7 +18,8 @@ class TreasuryUpdate:
     luxury_cuts: int = 0
 
 
-def settle_treasury(game: GameState, player: Player, *, rng: Random) -> TreasuryUpdate:
+def settle_treasury(game: GameState, player: Player, *, rng: Random,
+                    hydro: Hydrology | None = None) -> TreasuryUpdate:
     """Settle before production; preserve pre-cut science for the research phase.
 
     Remove excess supported units first, then shift science and luxury spending
@@ -26,7 +28,7 @@ def settle_treasury(game: GameState, player: Player, *, rng: Random) -> Treasury
     """
     if player.barbarian:
         return TreasuryUpdate(0, 0)
-    initial = player_commerce(game, player)
+    initial = player_commerce(game, player, hydro=hydro)
     commerce = initial
     removed: list[int] = []
     science_cuts = luxury_cuts = 0
@@ -50,7 +52,7 @@ def settle_treasury(game: GameState, player: Player, *, rng: Random) -> Treasury
             luxury_cuts += 1
         else:
             raise ValueError('Treasury remains insolvent after support and spending cuts')
-        commerce = player_commerce(game, player)
+        commerce = player_commerce(game, player, hydro=hydro)
     player.last_gold_per_turn = commerce.net_gold
     player.gold += commerce.net_gold
     return TreasuryUpdate(commerce.net_gold, initial.beakers, tuple(removed), science_cuts, luxury_cuts)

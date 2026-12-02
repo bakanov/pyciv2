@@ -84,7 +84,10 @@ class Calendar:
         return turn + value - current
 
     def date(self, turn: int) -> CalendarDate:
-        value = self.raw(turn)
+        return self.date_from_raw(self.raw(turn))
+
+    def date_from_raw(self, value: int) -> CalendarDate:
+        """Convert a raw calendar coordinate, including dates off the turn scale."""
         if self.unit == TimeUnit.YEARS:
             return CalendarDate(value)
         if self.unit == TimeUnit.MONTHS:

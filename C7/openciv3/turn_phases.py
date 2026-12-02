@@ -1,25 +1,31 @@
 """Ordered movement-end and economic-round phases for the typed engine."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from random import Random
 
 from .barbarian_spawning import spawn_barbarians
+from .building_rules import BuildingEffect
 from .city_culture import advance_city_culture_state, refresh_ownership_state
 from .city_growth import advance_city_growth_result
-from .city_lifecycle import destroy_city
-from .city_production import advance_building_production, advance_unit_production_state
+from .city_lifecycle import CityDestruction, destroy_city
+from .city_production import (
+    WonderRaceLoss, advance_building_production, advance_building_units, advance_unit_production_state,
+)
 from .citizen_moods import recalculate_moods
 from .corruption import corruption_levels
 from .game_state import GameState
+from .golden_age import start_wonder_golden_age
 from .hydrology import Hydrology
 from .history import record_player_history_state
 from .naval_risk import hazardous_waters, safe_sea_travel
-from civ3_ai.production_ai import choose_production, worker_production_types
-from .research import advance_research_result
+from civ3_ai.production_ai import (
+    choose_naval_reinforcement, choose_production, choose_treasure_transport, worker_production_types,
+)
+from .research import acquire_technologies_state, advance_research_result, great_library_advances
 from .starting_bonus import spawn_starting_bonus
 from .trade_network import TradeNetwork
 from .treasury import TreasuryUpdate, settle_treasury
 from .unit_lifecycle import remove_units
-from .unit_turns import begin_player_unit_turn_state
+from .unit_turns import begin_player_unit_turn_state, skip_initial_unit_turns
 from .visibility import update_visibility
 from .victory import score_victory_locations
 from .worker_jobs import JobCompletion, advance_worker_game_state
@@ -36,6 +42,10 @@ class PlayerRound:
     buildings_created: tuple[tuple[int, int], ...]
     cities_destroyed: tuple[int, ...]
     destroyed_city_names: tuple[str, ...] = ()
+    city_destructions: tuple[CityDestruction, ...] = ()
+    library_advances: tuple[int, ...] = ()
+    golden_age_started: bool = False
+    wonder_race_losses: tuple[WonderRaceLoss, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -72,15 +82,13 @@ def end_player_movement_state(game: GameState, owner: int, *, rng: Random) -> tu
     if player.has_played_current_turn:
         raise ValueError('Player movement phase already ended')
     completed: list[JobCompletion] = []
-    for index, unit in enumerate(game.units):
-        if unit.owner == owner:
-            worker_state = advance_worker_game_state(game, unit)
-            game = worker_state[0]
-            updated_unit = worker_state[1]
-            result = worker_state[2]
-            game.units[index] = updated_unit
-            if result is not None:
-                completed.append(result)
+    # Completing an installation can remove its builder from the live roster.
+    for unit in tuple(game.units):
+        if unit.owner != owner or unit.worker_job is None:
+            continue
+        game, _, result = advance_worker_game_state(game, unit)
+        if result is not None:
+            completed.append(result)
     shipwrecks = _sink_exposed_ships(game, owner, rng)
     game.players[owner].has_played_current_turn = True
     return game, MovementEnd(tuple(completed), shipwrecks)
@@ -98,9 +106,12 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
     The scenario calendar supplies the year unless explicitly overridden.
     """
     for player in game.players:
-        skip_first = game.turn == 0 and (player.barbarian or player.skip_first_turn)
+        skip_first = game.turn == 0 and player.sits_out_first_turn
         if player.included and not player.defeated and not skip_first and not player.has_played_current_turn:
             raise ValueError('All active movement phases must end before the economic round')
+    # Turn-zero saves made before initial movement was suppressed can still have
+    # full movement on units that sat out. Clear it before the recovery check.
+    skip_initial_unit_turns(game)
     next_year = game.scenario.options.calendar.date(game.turn + 1).year if year is None else year
     barbarians = spawn_barbarians(game, rng=rng)
     for barbarian in barbarians:
@@ -114,9 +125,16 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
     game.turn += 1
     game.year = next_year
     reports: list[PlayerRound] = []
+    wonder_race_losses: list[WonderRaceLoss] = []
     workers = worker_production_types(game)
+    # Roads, installations, and razing can change overlays in this phase.
+    # Freshwater classification depends on base terrain and stays valid.
+    hydro = Hydrology.from_world(game.world)
     for player in game.players_in_order():
-        if not player.included or player.defeated:
+        if not player.included:
+            continue
+        if player.defeated:
+            game, _ = record_player_history_state(game, player.civilization)
             continue
         cities = [city for city in game.cities if city.owner == player.civilization]
         bonus_units = spawn_starting_bonus(game, player.civilization)
@@ -127,41 +145,46 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
         created_units = [unit.id for unit in bonus_units]
         if player.barbarian:
             created_units.extend(unit.id for unit in barbarians)
-        corruption = corruption_levels(game)
-        hydro = Hydrology.from_world(game.world)
+        # C# calculates this once before finance, research, and city production.
+        corruption = corruption_levels(game, owner=player.civilization)
         network = TradeNetwork(game, owner=player.civilization)
         for city in cities:
             city.pop_rush_unhappiness_turns = max(0, city.pop_rush_unhappiness_turns - 1)
             recalculate_moods(game, city, corruption[city.id], network.luxury_count(city), hydro, enter_disorder=True)
-        treasury = settle_treasury(game, player, rng=rng)
-        player, discovery = advance_research_result(game, player, income=treasury.science_income)
-        game.players[player.civilization] = player
+        treasury = settle_treasury(game, player, rng=rng, hydro=hydro)
+        discovery = None
+        if not player.defeated:
+            player, discovery = advance_research_result(game, player, income=treasury.science_income, hydro=hydro)
+            game.players[player.civilization] = player
         expanded: list[int] = []
         population: list[tuple[int, int]] = []
         created_buildings: list[tuple[int, int]] = []
-        destroyed: list[int] = []
-        destroyed_names: list[str] = []
-        for city in cities:
+        destroyed: list[CityDestruction] = []
+        # A treasury disband can eliminate a Regicide player and raze their cities.
+        for city_id in [city.id for city in game.cities if city.owner == player.civilization]:
+            city = next(candidate for candidate in game.cities if candidate.id == city_id)
             city, culture_expanded = advance_city_culture_state(game, city)
             if culture_expanded:
                 game = refresh_ownership_state(game)
-                expanded.append(city.id)
-            city, change = advance_city_growth_result(game, city, hydro)
+                expanded.append(city_id)
+                city = next(candidate for candidate in game.cities if candidate.id == city_id)
+            city, change = advance_city_growth_result(game, city, hydro, corruption=corruption[city.id])
             city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
             game.cities[city_index] = city
             if change:
                 population.append((city.id, change))
             if city.size == 0:
-                destroy_city(game, city)
-                destroyed.append(city.id)
-                destroyed_names.append(city.name)
+                destroyed.append(destroy_city(game, city))
+                corruption = corruption_levels(game, owner=player.civilization)
                 continue
-            corruption = corruption_levels(game)
+            created_units.extend(advance_building_units(game, city))
             finished = False
             if city.producing_unit is not None:
                 updated_city, unit = advance_unit_production_state(game, city, corruption[city.id], hydro)
                 city = updated_city
                 if unit is not None:
+                    # The next production decision counts the finished unit on the map.
+                    city.producing_unit = None
                     if not any(candidate.id == unit.id for candidate in game.units):
                         game.units.append(unit)
                         game.next_unit_id = max(game.next_unit_id, unit.id + 1)
@@ -170,14 +193,25 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
                     created_units.append(unit.id)
                     finished = True
             elif city.producing_building is not None:
-                building = advance_building_production(game, city, corruption[city.id], hydro)
+                was_capital = city.capital
+                building = advance_building_production(game, city, corruption[city.id], hydro,
+                                                       wonder_race_losses=wonder_race_losses)
                 if building is not None:
                     created_buildings.append((city.id, building.building))
+                    if city.capital and not was_capital:
+                        corruption = corruption_levels(game, owner=player.civilization)
                     finished = True
+            elif city.producing_inflow is not None:
+                # The treasury has settled this round's inflow. Its zero-cost production clears the shield bank.
+                city.shields_stored = 0
+                replacement = (choose_treasure_transport(game, city, corruption[city.id], hydro=hydro)
+                               or choose_naval_reinforcement(game, city, corruption[city.id], hydro=hydro))
+                if replacement is not None:
+                    city = replacement.apply(city)
             game.cities[city_index] = city
             if finished or (city.producing_unit is None and city.producing_building is None and city.producing_inflow is None):
                 city = choose_production(game, city, corruption[city.id], rng=rng,
-                                         worker_types=workers).apply(city)
+                                         worker_types=workers, hydro=hydro).apply(city)
                 game.cities[city_index] = city
         if created_units:
             game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules,
@@ -185,8 +219,22 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
         game = record_player_history_state(game, player.civilization)[0]
         if player.golden_age_turns:
             player.golden_age_turns -= 1
+        buildings = game.scenario.rules.buildings
+        built_wonder = any(buildings[index].effects & BuildingEffect.WONDER for _, index in created_buildings)
+        golden_age_started = built_wonder and start_wonder_golden_age(game, player.civilization)
         reports.append(PlayerRound(player.civilization, treasury, discovery, tuple(expanded),
-            tuple(population), tuple(created_units), tuple(created_buildings), tuple(destroyed), tuple(destroyed_names)))
+            tuple(population), tuple(created_units), tuple(created_buildings), tuple(loss.city_id for loss in destroyed),
+            tuple(loss.city_name for loss in destroyed), tuple(destroyed), golden_age_started=golden_age_started))
+    # Resolve from the completed round's knowledge before applying any grants.
+    library_advances = great_library_advances(game)
+    for index, report in enumerate(reports):
+        advances = library_advances.get(report.owner, ())
+        if advances:
+            player = game.players[report.owner]
+            game.players[report.owner] = acquire_technologies_state(game, player, advances)
+        lost_wonders = tuple(loss for loss in wonder_race_losses if loss.owner == report.owner)
+        if advances or lost_wonders:
+            reports[index] = replace(report, library_advances=advances, wonder_race_losses=lost_wonders)
     for player in game.players:
         updated_game, _ = begin_player_unit_turn_state(game, player.civilization)
         game = updated_game

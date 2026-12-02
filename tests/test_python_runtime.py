@@ -4,8 +4,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from openciv3.media import MediaCatalog, TextureSpec, case_insensitive_file, merge_patch
+from openciv3.media import MediaCatalog, TextureSpec, case_insensitive_file
 from openciv3.pcx import Pcx
+from openciv3.runtime import initialize
 from openciv3.settings import Settings
 
 
@@ -65,13 +66,6 @@ class PcxTests(unittest.TestCase):
 
 
 class CatalogTests(unittest.TestCase):
-    def test_patch_preserves_crop_replaces_arrays_and_deletes_null(self) -> None:
-        base = {"icon": {"path": "old.pcx", "crop_region": [1, 2, 3, 4]}, "gone": True}
-        merged = merge_patch(base, {"icon": {"path": "new.png"}, "gone": None})
-        self.assertEqual(merged, {"icon": {"path": "new.png", "crop_region": [1, 2, 3, 4]}})
-        self.assertEqual(base["gone"], True)
-        self.assertEqual(merge_patch([1, 2], [3]), [3])
-
     def test_texture_descriptor_preserves_alpha_options(self) -> None:
         value = TextureSpec.parse({"path": "base.pcx", "alpha": "alpha.pcx", "alpha_row_offset": 48,
                                   "transparent_color_indexes": [], "shadows": False})
@@ -91,11 +85,10 @@ class CatalogTests(unittest.TestCase):
     def test_media_search_precedence(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory)
-            for mode in ("civ3", "standalone"):
-                catalog = project / "GameModes" / mode
-                catalog.mkdir(parents=True)
-                for name in ("textures", "audio"):
-                    (catalog / (name + ".json")).write_text("{}")
+            catalog = project / "GameModes/civ3"
+            catalog.mkdir(parents=True)
+            for name in ("textures", "audio"):
+                (catalog / (name + ".json")).write_text("{}")
             root = project / "Classic"
             for prefix in ("", "Conquests", "civ3PTW", "Conquests/Scenarios/Custom"):
                 path = root / prefix / "Art/test.pcx"
@@ -103,18 +96,36 @@ class CatalogTests(unittest.TestCase):
                 path.touch()
             settings = Settings(project / "C7.ini")
             settings.set("locations", "civ3InstallDir", str(root))
+            settings.set("locations", "useStandaloneMode", True)  # Legacy preference is ignored.
             media = MediaCatalog(project, settings)
             self.assertEqual(media.resolve("art/Test.pcx"), root / "Conquests/Art/test.pcx")
             media.mod_paths = ["Custom"]
             self.assertEqual(media.resolve("art/Test.pcx"), root / "Conquests/Scenarios/Custom/Art/test.pcx")
             media.mod_paths = []
-            settings.set("locations", "useStandaloneMode", True)
-            with self.assertRaises(FileNotFoundError):
-                media.resolve("Art/test.pcx")
-            packaged = project / "Assets/Art/test.pcx"
+            packaged = project / "Assets/Art/replacement.png"
             packaged.parent.mkdir(parents=True)
             packaged.touch()
-            self.assertEqual(media.resolve("Art/test.pcx"), packaged)
+            with self.assertRaises(FileNotFoundError):
+                media.resolve("Art/replacement.png")
+
+    def test_classic_installation_requires_shared_art_and_text(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = Path(__file__).resolve().parents[1] / 'C7'
+            media = MediaCatalog(project, Settings(root / 'C7.ini'))
+            for path in ('Art/ButtonsFINAL.PCX', 'Conquests/Conquests.BIQ'):
+                original = root / path
+                original.parent.mkdir(parents=True, exist_ok=True)
+                original.touch()
+            missing = media.missing_classic_files(root)
+            self.assertEqual(missing, ('Text/PediaIcons.txt', 'Art/Terrain/FogOfWar.pcx', *media.base_terrain_paths()))
+            self.assertFalse(media.classic_available(root))
+            for path in missing:
+                original = root / 'CIV3PTW' / path.upper()
+                original.parent.mkdir(parents=True, exist_ok=True)
+                original.touch()
+            media.settings.set('locations', 'civ3InstallDir', str(root))
+            self.assertTrue(media.classic_available())
 
 
 class SettingsTests(unittest.TestCase):
@@ -140,8 +151,6 @@ class SettingsTests(unittest.TestCase):
                 self.assertEqual(settings.save_folder, root / "Saves")
             settings.set("locations", "civ3InstallDir", "Classic")
             self.assertEqual(settings.save_folder, root / "Classic/Conquests/Saves")
-            settings.set("locations", "useStandaloneMode", True)
-            self.assertEqual(settings.save_folder, root / "Saves")
             settings.set("locations", "SaveFolder", "CustomSaves")
             self.assertEqual(settings.save_folder, root / "CustomSaves")
             settings.save_folder.mkdir()
@@ -150,6 +159,55 @@ class SettingsTests(unittest.TestCase):
             settings.set("LastGame", "LatestSave", str(saved))
             self.assertEqual(settings.latest_save, "game.json")
             self.assertEqual(settings.latest_save_directory, settings.save_folder)
+
+    def test_read_only_classic_saves_still_load_and_new_saves_use_writable_data(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            classic = root / "Classic/CONQUESTS/saves"
+            classic.mkdir(parents=True)
+            saved = classic / "legacy.sav"
+            saved.touch()
+            settings = Settings(root / "C7.ini", writable=root / "Profile")
+            settings.set("locations", "civ3InstallDir", "Classic")
+            self.assertEqual(settings.save_folder, classic)
+
+            with patch("openciv3.settings.os.access", side_effect=lambda path, mode: path != classic):
+                target = root / "Profile/Saves"
+                self.assertEqual(settings.save_folder, target)
+                self.assertEqual(settings.load_folder, classic)
+                settings.set("LastGame", "LatestSave", str(saved))
+                self.assertEqual(settings.load_folder, classic)
+                self.assertEqual(settings.save_dialog_folder, target)
+                target.mkdir(parents=True)
+                settings.set("LastGame", "LatestSave", "")
+                self.assertEqual(settings.load_folder, target)
+
+    def test_read_only_ini_supplies_defaults_for_personal_overrides(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project, user = root / "Game", root / "Profile"
+            project.mkdir()
+            installed = project / "C7.ini"
+            defaults = "[locations]\nciv3InstallDir = ../Classic\nSaveFolder = Saves\n[Audio]\nMusicVolume = 30\n"
+            installed.write_text(defaults)
+
+            with (patch("openciv3.runtime.access", return_value=False),
+                  patch("openciv3.runtime.MediaCatalog"), patch("openciv3.runtime._runtime", None)):
+                session = initialize(project, user)
+                self.assertEqual(session.settings.path, user / "C7.ini")
+                self.assertEqual(session.settings.civ3_root, root / "Classic")
+                self.assertEqual(session.settings.save_folder, project / "Saves")
+                self.assertEqual(session.settings.integer("Audio", "MusicVolume", 100), 30)
+                session.settings.set("locations", "SaveFolder", "PersonalSaves")
+                session.settings.set("Preferences", "PromptForResearch", False)
+                session.settings.save()
+
+                restarted = initialize(project, user).settings
+                self.assertEqual(restarted.save_folder, user / "PersonalSaves")
+                self.assertEqual(restarted.civ3_root, root / "Classic")
+                self.assertFalse(restarted.boolean("Preferences", "PromptForResearch", True))
+                self.assertNotIn("MusicVolume", restarted.path.read_text())
+                self.assertEqual(installed.read_text(), defaults)
 
 
 class RuntimeDependencyTests(unittest.TestCase):

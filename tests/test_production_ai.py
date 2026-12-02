@@ -1,10 +1,13 @@
 from dataclasses import replace
+from random import Random
 import unittest
 
-from civ3_ai.production_ai import UNAVAILABLE_SCORE, score_building, weak_economy
+from civ3_ai.production_ai import UNAVAILABLE_SCORE, choose_production, score_building, weak_economy
 from openciv3.building_rules import BuildingEffect as E
 from openciv3.cities import CitizenMood
 from openciv3.diplomacy import Relationship
+from openciv3.inflows import WealthRule
+from openciv3.production_eligibility import can_build
 import test_production_eligibility
 
 
@@ -57,3 +60,23 @@ class ProductionAITests(unittest.TestCase):
         self.assertEqual(score_building(game, city, 0, 0.5, expanding=False), UNAVAILABLE_SCORE)
         city.capital = False
         self.assertGreater(score_building(game, city, 0, 0.5, expanding=False), 18)
+
+    def test_chooser_skips_rejected_building_even_without_an_alternative(self):
+        game, city, building = self.fixture()
+        rules = game.scenario.rules
+        settings = replace(rules.global_rules[0], wealth=WealthRule.UNAVAILABLE)
+        game.scenario.rules = replace(rules, units=(), global_rules=(settings,),
+                                      buildings=(replace(building, effects=E.REDUCES_CORRUPTION),))
+        city.select_inflow(None)
+        self.assertTrue(can_build(game, city, 0))
+
+        rng = Random(23)
+        expected_rng = Random(23)
+        expected_rng.randrange(90, 110)
+        choice = choose_production(game, city, 0, rng=rng, worker_types=frozenset())
+        self.assertEqual((choice.kind, choice.index), ('idle', None))
+        self.assertEqual(rng.getstate(), expected_rng.getstate())
+
+        city.capital = False
+        choice = choose_production(game, city, 0, rng=rng, worker_types=frozenset())
+        self.assertEqual((choice.kind, choice.index), ('building', 0))

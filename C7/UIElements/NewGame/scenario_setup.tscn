@@ -1,10 +1,12 @@
-[gd_scene load_steps=10 format=3 uid="uid://3453656756"]
+[gd_scene load_steps=12 format=3 uid="uid://3453656756"]
 
 [ext_resource type="Script" path="res://UIElements/NewGame/ScenarioSetup.py" id="1"]
 [ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="2"]
 [ext_resource type="Script" path="res://UIElements/Civ3TextureButton.py" id="3"]
 
 [ext_resource type="Script" path="res://UIElements/NewGame/ScenarioDraft.py" id="draft"]
+[ext_resource type="Script" path="res://UIElements/NewGame/choice_factory.gd" id="choice_factory"]
+[ext_resource type="PackedScene" path="res://UIElements/NewGame/scenario_choice.tscn" id="choice"]
 
 [sub_resource type="InputEventKey" id="InputEventKey_8ublj"]
 device = -1
@@ -135,6 +137,10 @@ vertical_alignment = 1
 
 [node name="Draft" type="Node" parent="."]
 script = ExtResource("draft")
+
+[node name="ChoiceFactory" type="Node" parent="."]
+script = ExtResource("choice_factory")
+choice = ExtResource("choice")
 
 [node name="LeaderPortrait" type="TextureRect" parent="Background"]
 offset_left = 414

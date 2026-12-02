@@ -1,14 +1,34 @@
+from dataclasses import replace
 import unittest
 
-from openciv3.city_economy import after_corruption, city_food, city_tile_yields, food_box, growth_turns, production_turns
+from openciv3.building_rules import BuildingEffect
+from openciv3.cities import CityBuilding
+from openciv3.city_economy import after_corruption, city_commerce, city_food, city_tile_yields, food_box, growth_turns, production_turns
 from openciv3.game_state import GameState
 from openciv3.hydrology import Hydrology
 import test_game_state
+import test_production_eligibility
 
 
 class CityEconomyTests(unittest.TestCase):
+    def test_tourism_ages_into_city_commerce_even_after_obsolescence(self):
+        game, city, building = test_production_eligibility.BuildingEligibilityTests().fixture()
+        rules = game.scenario.rules
+        attraction = replace(building, effects=BuildingEffect.TOURIST_ATTRACTION, rendered_obsolete_by=0)
+        game.scenario.rules = replace(rules, buildings=(attraction,))
+        city.buildings = [CityBuilding(0, city.owner, -1500)]
+        game.players[city.owner].known_technologies.add(0)
+        for age, expected in ((999, 0), (1000, 2), (1500, 2), (1501, 4), (2500, 12), (2501, 14)):
+            with self.subTest(age=age):
+                game.year = -1500 + age
+                report = city_commerce(game, city, 0.3, disorder=False)
+                self.assertEqual(report.tourism, expected)
+                self.assertEqual(report.taxes + report.beakers + report.happiness + report.corrupted,
+                                 city_tile_yields(game, city).commerce + expected)
+
     def test_corruption_rounding_minimum_and_anarchy_override(self):
         self.assertEqual((after_corruption(5, 0.5).useful, after_corruption(5, 0.5).lost), (2, 3))
+        self.assertEqual((after_corruption(15, 0.9).useful, after_corruption(25, 0.9).useful), (2, 3))
         self.assertEqual(after_corruption(1, 1).useful, 1)
         self.assertEqual(after_corruption(0, 1).useful, 0)
         self.assertEqual(after_corruption(9, 0, disabled=True).lost, 9)

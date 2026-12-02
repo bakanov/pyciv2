@@ -1,11 +1,13 @@
 from dataclasses import replace
 from random import Random
 import unittest
+from unittest.mock import patch
 
 from civ3_ai.settler_ai import advance_settler, recruit_escort, play_escort, next_city_name, SettlerStatus as S
 from openciv3.city_production import create_city_unit
 from openciv3.unit_missions import SettlerMission
 from openciv3.unit_rules import UnitOrder
+from openciv3.world import Overlay
 import test_city_founding
 import test_pathfinding
 
@@ -60,6 +62,26 @@ class SettlerAITests(unittest.TestCase):
         self.assertIsNone(escort.escorting)
         self.assertNotIn(settler,game.units)
 
+    def test_settler_and_escort_take_three_road_steps_and_report_both_units(self):
+        game, settler = self.fixture()
+        game.world = replace(game.world, tiles=tuple(
+            replace(tile, overlays=Overlay.ROAD, river_connections=0) for tile in game.world.tiles))
+        game.scenario.world = game.world
+        game.visibility[settler.owner].reveal(game.world, {(tile.x, tile.y) for tile in game.world.tiles})
+        settler.settler_mission = SettlerMission('build_city', (16, 10))
+        escort = self.escort(game, settler)
+        settler.movement_remaining = escort.movement_remaining = 1.0
+
+        moves = play_escort(game, escort, rng=Random(0))
+
+        self.assertEqual(len(moves), 6)
+        self.assertEqual([move.move_replay.unit.id for move in moves], [settler.id] * 3 + [escort.id] * 3)
+        for unit in (settler, escort):
+            self.assertEqual((unit.x, unit.y), (16, 10))
+            self.assertEqual((unit.previous_x, unit.previous_y), (14, 10))
+            self.assertAlmostEqual(unit.movement_remaining, 0)
+        game.validate()
+
     def test_unreachable_destination_is_excluded_and_turn_ends(self):
         game,settler = self.fixture()
         settler.settler_mission = SettlerMission('build_city',(16,10))
@@ -73,6 +95,25 @@ class SettlerAITests(unittest.TestCase):
         self.assertIn((16,10),settler.settler_mission.excluded)
         self.assertNotEqual(settler.settler_mission.destination,(16,10))
         self.assertEqual(settler.movement_remaining,0)
+
+    def test_settler_reuses_route_and_repairs_a_blocked_intermediate_step(self):
+        game, settler = self.fixture()
+        destination = (16, 10)
+        settler.settler_mission = SettlerMission('build_city', destination,
+                                               remaining_steps=((12, 10), (14, 10), destination))
+        self.escort(game, settler)
+        with patch('civ3_ai.movement.find_path', side_effect=AssertionError('The next step was already planned')):
+            self.assertEqual(advance_settler(game, settler, rng=Random(0)).status, S.MOVED)
+        self.assertEqual(settler.settler_mission.remaining_steps, ((14, 10), destination))
+
+        rules = game.scenario.rules
+        game.scenario.rules = replace(rules, terrains=(*rules.terrains, replace(rules.terrains[0], impassable=True)))
+        test_pathfinding.PathfindingTests().change(game, (14, 10), overlay_terrain=len(rules.terrains))
+        settler.movement_remaining = 1
+        self.assertEqual(advance_settler(game, settler, rng=Random(0)).status, S.MOVED)
+        self.assertNotEqual((settler.x, settler.y), (14, 10))
+        self.assertEqual(settler.settler_mission.remaining_steps[-1], destination)
+        self.assertFalse(settler.settler_mission.excluded)
 
     def test_surplus_settler_moves_to_city_and_joins_it(self):
         game, founder = self.fixture()

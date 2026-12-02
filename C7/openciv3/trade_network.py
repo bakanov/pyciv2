@@ -1,29 +1,89 @@
 """Resource routes across roads, harbors, and airports."""
 from collections import Counter, deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
+from .building_effects import effective_buildings
 from .building_rules import BuildingEffect
 from .cities import City
 from .hydrology import is_water, land_strip
 from .recurring_deals import DealDirection, DealKind, RecurringDeal
 from .rules import ResourceKind, TechnologyEffect
 from .unit_rules import UnitDomain
-from .world import Overlay
+from .world import Overlay, WorldMap
 
 if TYPE_CHECKING:
     from .game_state import GameState
 
 Point = tuple[int, int]
 ResourceAgreement = tuple[int, int, int, int, int]  # Start, seller, buyer, resource, end.
+_LAND_ROUTES = Overlay.ROAD | Overlay.RAILROAD
+
+
+def _same_route_layout(previous: WorldMap, current: WorldMap) -> bool:
+    if (previous.width, previous.height, previous.wrap_x, previous.wrap_y, len(previous.tiles)) != (
+            current.width, current.height, current.wrap_x, current.wrap_y, len(current.tiles)):
+        return False
+    return all(
+        before is after or (
+            (before.x, before.y, before.base_terrain, before.resource) ==
+            (after.x, after.y, after.base_terrain, after.resource)
+            and bool(before.overlays & _LAND_ROUTES) == bool(after.overlays & _LAND_ROUTES)
+        )
+        for before, after in zip(previous.tiles, current.tiles, strict=True)
+    )
 
 
 @dataclass
 class TradeNetworkSegment:
     network_id: int = -1
-    tiles: set[Point] = field(default_factory=set)
+    tiles: frozenset[Point] = frozenset()
     resource_counts: dict[int, int] = field(default_factory=dict)
     has_airport: bool = False
+
+
+@dataclass(frozen=True)
+class _TradeRouteConditions:
+    cities: tuple[tuple[Point, int], ...]
+    rivals: frozenset[int]
+    ports: frozenset[Point]
+    airports: frozenset[Point]
+    water_types: frozenset[int]
+    blocked_water: frozenset[Point]
+
+
+@dataclass
+class TradeRouteCache:
+    """Keep the physical components while their map and route inputs match."""
+    world: WorldMap | None = None
+    ownership: dict[Point, int] = field(default_factory=dict)
+    city_owners: dict[int, int] = field(default_factory=dict)
+    center_owners: dict[Point, int] = field(default_factory=dict)
+    colonies: dict[Point, int] = field(default_factory=dict)
+    routes: dict[tuple[int, bool], tuple[_TradeRouteConditions, dict[int, TradeNetworkSegment]]] = field(default_factory=dict)
+
+    def update_map(self, world: WorldMap, ownership: dict[Point, int], city_owners: dict[int, int],
+                   center_owners: dict[Point, int], colonies: dict[Point, int]) -> None:
+        if (ownership == self.ownership and city_owners == self.city_owners
+                and center_owners == self.center_owners and colonies == self.colonies
+                and (world is self.world or self.world is not None and _same_route_layout(self.world, world))):
+            self.world = world
+            return
+        self.world = world
+        self.ownership = ownership.copy()
+        self.city_owners = city_owners
+        self.center_owners = center_owners
+        self.colonies = colonies
+        self.routes.clear()
+
+
+def _copy_segments(networks: dict[int, TradeNetworkSegment]) -> dict[int, TradeNetworkSegment]:
+    # Delivery allocates from a fresh copy of the physical resource counts.
+    copies: dict[int, TradeNetworkSegment] = {}
+    for segment in networks.values():
+        if segment.network_id not in copies:
+            copies[segment.network_id] = replace(segment, resource_counts=segment.resource_counts.copy())
+    return {city: copies[segment.network_id] for city, segment in networks.items()}
 
 
 @dataclass
@@ -46,8 +106,15 @@ class TradeNetwork:
         owners = {city.id: city.owner for city in game.cities}
         center_owners = {(city.x, city.y): city.owner for city in game.cities}
         colonies = game.scenario.colony_owners(game.world)
+        cache = game.trade_route_cache
+        cache.update_map(game.world, game.ownership, owners, center_owners, colonies)
         rules = game.scenario.rules
-        routes = Overlay.ROAD | Overlay.RAILROAD
+        trade_buildings = {index for index, building in enumerate(rules.buildings)
+                           if building.effects & (BuildingEffect.ALLOWS_WATER_TRADE | BuildingEffect.ALLOWS_AIR_TRADE)}
+        trade_wonders = {index for index, building in enumerate(rules.buildings)
+                         if building.effects & BuildingEffect.WONDER
+                         and (building.gain_in_every_city in trade_buildings
+                              or building.gain_in_every_city_on_continent in trade_buildings)}
         requested = {player.civilization for player in game.players} if self.owner is None else {self.owner}
         if self.trade_with is not None:
             requested.add(self.trade_with)
@@ -57,7 +124,7 @@ class TradeNetwork:
                  if not game.diplomacy.at_war(left, right) and not self.embargoed(left, right)
                  for deal in relationship.deals
                  if deal.kind in (DealKind.RESOURCE_PER_TURN, DealKind.LUXURY_PER_TURN)
-                 and deal.start <= game.turn < deal.end]
+                 and deal.is_active(game.turn, locked_peace=game.diplomacy.locked_peace(left, right))]
         trading = {party for left, right, _ in deals for party in (left, right)}
         if requested.isdisjoint(trading):
             deals.clear()
@@ -70,8 +137,6 @@ class TradeNetwork:
         for player in game.players:
             if player.civilization not in requested and player.civilization not in trading:
                 continue
-            networks: dict[int, TradeNetworkSegment] = {}
-            seen: set[Point] = set()
             centers = cities_by_owner.get(player.civilization, {})
             if not centers:
                 continue
@@ -79,8 +144,12 @@ class TradeNetwork:
                       if game.diplomacy.at_war(player.civilization, other.civilization)}
             ports: set[Point] = set()
             airports: set[Point] = set()
+            wonder_cities = [city for city in centers.values()
+                             if any(item.building in trade_wonders for item in city.buildings)] if trade_wonders else []
             for point, city in centers.items():
-                for item in city.buildings:
+                buildings = (effective_buildings(city, wonder_cities, game.players, game.world, rules)
+                             if wonder_cities else city.buildings)
+                for item in buildings:
                     building = rules.buildings[item.building]
                     if building.rendered_obsolete_by in player.known_technologies:
                         continue
@@ -102,11 +171,24 @@ class TradeNetwork:
                 blocked_water = {(unit.x, unit.y) for unit in game.units if unit.owner in rivals
                                  and unit.transported_by is None and unit.hit_points > 0
                                  and rules.units[unit.prototype].domain == UnitDomain.SEA}
+            conditions = _TradeRouteConditions(
+                tuple((point, city.id) for point, city in centers.items()),
+                frozenset(rivals), frozenset(ports), frozenset(airports), frozenset(water_types),
+                frozenset(blocked_water),
+            )
+            key = player.civilization, bool(water_types)
+            cached = cache.routes.get(key)
+            if cached is not None and cached[0] == conditions:
+                self.segments[player.civilization] = _copy_segments(cached[1])
+                continue
+            networks: dict[int, TradeNetworkSegment] = {}
+            seen: set[Point] = set()
             for city in centers.values():
                 if city.id in networks:
                     continue
                 segment = TradeNetworkSegment(network_id=city.id)
                 networks[city.id] = segment
+                tiles: set[Point] = set()
                 center = game.world.tile_at(city.x, city.y)
                 if center is None:
                     raise ValueError(f"City {city.id} has no map tile")
@@ -115,7 +197,7 @@ class TradeNetwork:
                 while pending:
                     tile = pending.popleft()
                     point = (tile.x, tile.y)
-                    segment.tiles.add(point)
+                    tiles.add(point)
                     owner_city = game.ownership.get(point)
                     controlling_player = owners[owner_city] if owner_city is not None else colonies.get(point)
                     if tile.resource >= 0 and controlling_player == player.civilization:
@@ -147,13 +229,22 @@ class TradeNetwork:
                         elif is_water(neighbor):
                             connected = point in ports and neighbor.base_terrain in water_types
                         else:
-                            connected = bool(neighbor.overlays & routes or (tile.overlays & routes and position in centers))
+                            connected = bool(neighbor.overlays & _LAND_ROUTES
+                                             or (tile.overlays & _LAND_ROUTES and position in centers))
                         if connected:
                             seen.add(position)
                             pending.append(neighbor)
-            self.segments[player.civilization] = networks
-        self._capitals = {city.owner: self.segments[city.owner][city.id] for city in game.cities
-                          if city.capital and city.owner in self.segments}
+                segment.tiles = frozenset(tiles)
+            cache.routes[key] = conditions, networks
+            self.segments[player.civilization] = _copy_segments(networks)
+        self._capitals = {}
+        for owner, networks in self.segments.items():
+            cities = cities_by_owner[owner].values()
+            capital = next((city for city in cities if city.capital), None)
+            # Some original scenarios place cities without marking a capital.
+            if capital is None:
+                capital = next(iter(cities))
+            self._capitals[owner] = networks[capital.id]
         self._apply_resource_deals(deals)
         for partner in self.segments.keys() - requested:
             del self.segments[partner]
@@ -216,7 +307,7 @@ class TradeNetwork:
             return 'At war'
         if deal.start > self.game.turn:
             return f'Starts on turn {deal.start}'
-        if self.game.turn >= deal.end:
+        if not deal.is_active(self.game.turn, locked_peace=self.game.diplomacy.locked_peace(owner, partner)):
             return 'Expired'
         if self.embargoed(owner, partner):
             return 'Trade embargo'
@@ -250,9 +341,16 @@ class TradeNetwork:
         prerequisite = self.game.scenario.rules.resources[resource].prerequisite
         return prerequisite < 0 or prerequisite in self.game.players[player].known_technologies
 
+    def _known_resources(self, owner: int, segment: TradeNetworkSegment) -> dict[int, int]:
+        return {resource: count for resource, count in segment.resource_counts.items()
+                if self._known(owner, resource)}
+
     def resources_available(self, city: City) -> dict[int, int]:
-        return {resource: count for resource, count in self.segments[city.owner][city.id].resource_counts.items()
-                if self._known(city.owner, resource)}
+        return self._known_resources(city.owner, self.segments[city.owner][city.id])
+
+    def capital_resources(self, owner: int) -> dict[int, int]:
+        capital = self._capitals.get(owner)
+        return {} if capital is None else self._known_resources(owner, capital)
 
     def luxury_count(self, city: City) -> int:
         """Count distinct luxury types, not the number of connected deposits."""
@@ -262,10 +360,8 @@ class TradeNetwork:
     def has_trade_access(self, point: Point, player: int, resource: int) -> bool:
         return self._known(player, resource) and any(
             point in segment.tiles and segment.resource_counts.get(resource, 0) > 0
-            for segment in self.segments[player].values())
+            for segment in self.segments.get(player, {}).values())
 
     def connected_to_capital(self, city: City) -> bool:
-        # Legacy player.cities[0] is the reference city for this query.
-        capital = next(other for other in self.game.cities if other.owner == city.owner)
-        networks = self.segments[city.owner]
-        return networks[city.id].network_id == networks[capital.id].network_id
+        city_network = self.segments[city.owner][city.id]
+        return city_network.network_id == self._capitals[city.owner].network_id

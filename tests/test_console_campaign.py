@@ -3,9 +3,12 @@ from io import StringIO
 from random import Random
 import unittest
 
-from civ3_console import ConsoleSession
+from civ3_console.session import ConsoleSession
+from civ3_console.terminal import run_session
+from openciv3.scenario_model import CITY_ELIMINATION
 from openciv3.turn_controller import TurnController
 from openciv3.victory import VictoryKind
+from openciv3.victory_report import victory_report
 import test_combat
 import test_human_cities
 import test_human_founding
@@ -58,8 +61,13 @@ class ConsoleCampaignTests(unittest.TestCase):
         self.assertEqual(game.turn, 3)
 
         output = StringIO()
-        session.run(StringIO(), output, initial=("status", "victory"), interactive=False)
+        self.assertTrue(run_session(session, StringIO(), output, initial=("status", "victory"), interactive=False))
         self.assertIn("Turn 3", output.getvalue())
+
+        output = StringIO()
+        self.assertFalse(run_session(session, StringIO(), output, initial=("auto 0", "victory"), interactive=False))
+        self.assertIn("Error: Autoplay requires", output.getvalue())
+        self.assertNotIn("civ3> victory", output.getvalue())
 
     def test_console_can_reach_and_report_victory(self) -> None:
         game, city = test_victory.VictoryTests().fixture()
@@ -70,3 +78,19 @@ class ConsoleCampaignTests(unittest.TestCase):
         self.assertIn("Game over", result)
         self.assertEqual(game.winner.kind, VictoryKind.CONQUEST)
         self.assertIn("wins by conquest", session.execute("victory"))
+
+    def test_city_losses_are_visible_for_known_civilizations(self) -> None:
+        game, city = test_victory.VictoryTests().fixture()
+        owner = city.owner
+        rival = next(p for p in game.players if not p.barbarian and p.civilization != owner)
+        rival.included = True
+        name = game.scenario.civilizations[rival.civilization].name
+        game.scenario.options = replace(game.scenario.options, victory_flags=CITY_ELIMINATION)
+        game.players[owner].contacts.clear()
+        session = ConsoleSession(TurnController(game, Random(0)))
+
+        self.assertNotIn(name, session.execute("victory"))
+        self.assertEqual(victory_report(game, owner).sections[0].rows[0][-2:], ('', ''))
+        game.players[owner].contacts.add(rival.civilization)
+        self.assertIn(f"{name} city losses: 0/1", session.execute("victory"))
+        self.assertEqual(victory_report(game, owner).sections[0].rows[0][-2:], (name, '0'))

@@ -1,9 +1,11 @@
-[gd_scene load_steps=15 format=3 uid="uid://b3qpc8q2w7rru"]
+[gd_scene load_steps=17 format=3 uid="uid://b3qpc8q2w7rru"]
 
 [ext_resource type="Script" path="res://UIElements/NewGame/WorldSetup.py" id="1_tyjud"]
 [ext_resource type="Script" path="res://UIElements/NewGame/WorldDraft.py" id="draft"]
 [ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="2"]
 [ext_resource type="Script" path="res://UIElements/Civ3TextureButton.py" id="3"]
+[ext_resource type="Script" path="res://UIElements/NewGame/choice_factory.gd" id="choice_factory"]
+[ext_resource type="PackedScene" path="res://UIElements/NewGame/scenario_choice.tscn" id="choice"]
 
 [sub_resource type="StyleBoxLine" id="StyleBoxLine_joj1k"]
 
@@ -666,6 +668,10 @@ layout_mode = 2
 
 [node name="Draft" type="Node" parent="."]
 script = ExtResource("draft")
+
+[node name="ChoiceFactory" type="Node" parent="."]
+script = ExtResource("choice_factory")
+choice = ExtResource("choice")
 
 [node name="LoadError" type="AcceptDialog" parent="."]
 title = "Could not load game rules"

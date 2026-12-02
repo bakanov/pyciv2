@@ -45,6 +45,9 @@ func run_test() -> void:
         quit(0)
         return
     game.get_node("HUD/Bar/EndTurn").emit_signal("pressed")
+    var riot := game.get_node("CityRiotWarning") as ConfirmationDialog
+    if riot.visible:
+        riot.get_ok_button().emit_signal("pressed")
     for frame in range(600):
         await process_frame
         var trade := game.get_node("Trade") as ConfirmationDialog

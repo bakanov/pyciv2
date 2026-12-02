@@ -1,12 +1,13 @@
 """Mutable unit state and Conquests scenario unit initialization."""
-from collections import deque
+from collections import defaultdict, deque
 from dataclasses import dataclass
 from typing import Literal
 
+from .hydrology import is_water
 from .scenario_model import MASS_REGICIDE, REGICIDE_MODES, ScenarioDefinition
-from .unit_rules import UnitAbility
-from .world import OwnerKind, StartingLocation, resolve_owner
 from .unit_missions import SettlerMission
+from .unit_rules import UnitAbility, UnitDomain, UnitOrder, UnitPrototype
+from .world import OwnerKind, StartingLocation, WorldMap, resolve_owner
 
 
 type UnitFacing = Literal['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
@@ -83,6 +84,7 @@ def initialize_units(definition: ScenarioDefinition) -> list[Unit]:
         prototype = (definition.civilizations[civilization].king_unit
                      if placed.use_civilization_king else placed.prototype)
         units.append(create(civilization, prototype, placed.experience, placed.x, placed.y, placed.name, placed.ai_strategy))
+    _base_placed_aircraft(world, units, rules.units)
 
     # An explicitly present empty SLOC section disables fallback starting tiles.
     starts = world.starts if "SLOC" in definition.scenario.sections else tuple(
@@ -133,3 +135,31 @@ def initialize_units(definition: ScenarioDefinition) -> list[Unit]:
             for _ in range(count):
                 units.append(create(civilization, prototype, default_experience, point[0], point[1]))
     return units
+
+
+def _base_placed_aircraft(world: WorldMap, units: list[Unit], prototypes: tuple[UnitPrototype, ...]) -> None:
+    from .unit_entry import can_carry
+
+    city_points = {(city.x, city.y) for city in world.cities}
+    ships: dict[tuple[int, int, int], list[Unit]] = defaultdict(list)
+    remaining: dict[int, int] = {}
+    for unit in units:
+        kind = prototypes[unit.prototype]
+        if kind.domain == UnitDomain.SEA and kind.capacity > 0 and kind.orders & UnitOrder.UNLOAD:
+            ships[unit.owner, unit.x, unit.y].append(unit)
+            remaining[unit.id] = kind.capacity
+
+    # BIQ records give aircraft coordinates, so use record order when ships share a tile.
+    for unit in units:
+        kind = prototypes[unit.prototype]
+        if kind.domain != UnitDomain.AIR or (unit.x, unit.y) in city_points:
+            continue
+        tile = world.tile_at(unit.x, unit.y)
+        if tile is None or not is_water(tile):
+            continue
+        for ship in ships.get((unit.owner, unit.x, unit.y), ()):
+            if remaining[ship.id] > 0 and can_carry(prototypes[ship.prototype], kind):
+                unit.transported_by = ship.id
+                unit.fortified = True
+                remaining[ship.id] -= 1
+                break

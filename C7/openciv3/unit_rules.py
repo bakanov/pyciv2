@@ -114,6 +114,63 @@ class UnitOrder(IntFlag):
     PRECISION_BOMBING = 1 << 42
 
 
+# Sparse byte and bit positions in the Conquests record.
+_BIQ_ORDER_FLAGS = (
+    (0, 0, UnitOrder.SKIP_TURN),
+    (0, 1, UnitOrder.WAIT),
+    (0, 2, UnitOrder.FORTIFY),
+    (0, 3, UnitOrder.DISBAND),
+    (0, 4, UnitOrder.GO_TO),
+    (0, 5, UnitOrder.EXPLORE),
+    (0, 6, UnitOrder.SENTRY),
+    (4, 0, UnitOrder.LOAD),
+    (4, 1, UnitOrder.UNLOAD),
+    (4, 2, UnitOrder.AIRLIFT),
+    (4, 3, UnitOrder.PILLAGE),
+    (4, 4, UnitOrder.BOMBARD),
+    (4, 5, UnitOrder.AIRDROP),
+    (4, 6, UnitOrder.BUILD_ARMY),
+    (4, 7, UnitOrder.FINISH_IMPROVEMENTS),
+    (5, 0, UnitOrder.UPGRADE_UNIT),
+    (5, 1, UnitOrder.CAPTURE),
+    (5, 6, UnitOrder.TELEPAD),
+    (5, 7, UnitOrder.TELEPORTABLE),
+    (6, 0, UnitOrder.STEALTH_ATTACK),
+    (6, 1, UnitOrder.CHARM),
+    (8, 0, UnitOrder.BUILD_COLONY),
+    (8, 1, UnitOrder.BUILD_CITY),
+    (8, 2, UnitOrder.BUILD_ROAD),
+    (8, 3, UnitOrder.BUILD_RAILROAD),
+    (8, 4, UnitOrder.BUILD_FORTRESS),
+    (8, 5, UnitOrder.BUILD_MINE),
+    (8, 6, UnitOrder.IRRIGATE),
+    (8, 7, UnitOrder.CLEAR_FOREST),
+    (9, 0, UnitOrder.CLEAR_JUNGLE),
+    (9, 1, UnitOrder.PLANT_FOREST),
+    (9, 2, UnitOrder.CLEAR_POLLUTION),
+    (9, 3, UnitOrder.AUTOMATE),
+    (9, 4, UnitOrder.JOIN_CITY),
+    (9, 5, UnitOrder.BUILD_AIRFIELD),
+    (9, 6, UnitOrder.BUILD_RADAR_TOWER),
+    (9, 7, UnitOrder.BUILD_OUTPOST),
+    (10, 0, UnitOrder.BUILD_BARRICADE),
+    (12, 0, UnitOrder.BOMBING),
+    (12, 1, UnitOrder.RECON),
+    (12, 2, UnitOrder.INTERCEPT),
+    (12, 3, UnitOrder.REBASE),
+    (12, 4, UnitOrder.PRECISION_BOMBING),
+)
+
+
+def decode_biq_orders(record: Record) -> UnitOrder:
+    mask = record.bytes(168, 20)
+    result = 0
+    for byte, bit, flag in _BIQ_ORDER_FLAGS:
+        if mask[byte] & (1 << bit):
+            result |= int(flag)
+    return UnitOrder(result)
+
+
 @dataclass(frozen=True)
 class UnitPrototype:
     name: str
@@ -188,7 +245,7 @@ class UnitPrototype:
             strategies=UnitStrategy(int.from_bytes(record.bytes(140, 4), "little")),
             available_to=tuple(index for index in range(32) if available & (1 << index)),
             domain=UnitDomain(record.integer(156)), other_strategy=record.integer(160), hp_bonus=record.integer(164),
-            orders=UnitOrder(int.from_bytes(record.bytes(168, 20), "little")),
+            orders=decode_biq_orders(record),
             bombard_effects=record.integer(188),
             ignore_movement_cost=tuple(index for index, flag in enumerate(movement_flags) if flag & 1),
             require_support=record.integer(206) != 0, enslave_result=record.integer(226),

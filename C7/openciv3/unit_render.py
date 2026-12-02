@@ -1,4 +1,5 @@
 """Visible unit stacks and sprite placement, independent of Godot."""
+from collections.abc import Set
 from dataclasses import dataclass
 
 from .combat_strength import CombatRole, combat_strength
@@ -6,6 +7,8 @@ from .game_state import GameState
 from .map_view import MapCamera
 from .pedia import PediaIcons, UnitArt, art_name
 from .standalone import replacement_art
+from .unit_entry import can_attack_unit, has_hidden_nationality
+from .unit_rules import UnitPrototype
 from .units import Unit
 
 
@@ -19,13 +22,36 @@ class UnitDraw:
     stack_size: int
 
 
+def displayed_unit_owner(game: GameState, unit: Unit, *, observer: bool = False) -> int:
+    if not observer and unit.owner != game.human_player and has_hidden_nationality(game, unit):
+        return 0
+    return unit.owner
+
+
+def original_unit_art(game: GameState, unit: Unit, pedia: PediaIcons) -> str:
+    prototype = game.scenario.rules.units[unit.prototype]
+    era = game.scenario.era_identifier(game.players[unit.owner].era)
+    return original_prototype_art(prototype, pedia, era,
+                                  captive=unit.nationality != unit.owner)
+
+
+def original_prototype_art(prototype: UnitPrototype, pedia: PediaIcons, era: str, *, captive: bool = False) -> str:
+    variants = dict(prototype.animation_variants)
+    override = UnitArt(prototype.animation_name, variants) if prototype.animation_name else None
+    return art_name(pedia, prototype.civilopedia_entry, era=era,
+                    captive_worker=prototype.worker_strength > 0 and captive,
+                    art_override=override)
+
+
 def unit_draws(game: GameState, camera: MapCamera, pedia: PediaIcons, *,
-               selected: int | None = None, standalone: bool = False) -> list[UnitDraw]:
+               selected: int | None = None, standalone: bool = False, observer: bool = False,
+               moving_unit: int | None = None, running_units: Set[int] = frozenset(),
+               covered: Set[tuple[int, int]] = frozenset()) -> list[UnitDraw]:
     stacks: dict[tuple[int, int], list[Unit]] = {}
     visible = game.visibility[game.human_player].visible
     for unit in game.units:
-        if (unit.hit_points > 0 and (unit.x, unit.y) in visible
-                and (unit.transported_by is None or unit.owner == game.human_player)):
+        if (unit.id != moving_unit and unit.hit_points > 0 and (observer or (unit.x, unit.y) in visible)
+                and (unit.transported_by is None or observer or unit.owner == game.human_player)):
             stacks.setdefault((unit.x, unit.y), []).append(unit)
     chosen: dict[tuple[int, int], Unit] = {}
     opponent = next((unit for unit in game.units if unit.id == selected), None)
@@ -37,29 +63,22 @@ def unit_draws(game: GameState, camera: MapCamera, pedia: PediaIcons, *,
         elif len(candidates) == 1:
             chosen[point] = candidates[0]
         elif candidates:
-            chosen[point] = max(candidates, key=lambda unit: (
-                opponent is not None and game.diplomacy.at_war(opponent.owner, unit.owner),
+            running = next((unit for unit in candidates if unit.id in running_units), None)
+            chosen[point] = running or max(candidates, key=lambda unit: (
+                opponent is not None and can_attack_unit(game, opponent, unit),
                 combat_strength(game, unit, CombatRole.DEFENSE) * unit.hit_points))
     result: list[UnitDraw] = []
     names: dict[int, str] = {}
     for tile, x, y in camera.visible_tiles(game.world):
         point = (tile.x, tile.y)
         displayed = chosen.get(point)
-        if displayed is None:
+        if displayed is None or (x, y) in covered:
             continue
         unit = displayed
         if unit.id not in names:
-            prototype = game.scenario.rules.units[unit.prototype]
-            era = game.players[unit.owner].era
-            era_name = game.scenario.era_identifier(era)
-            variants = {}
-            for key, value in prototype.animation_variants:
-                variants[key] = value
-            art_override = UnitArt(prototype.animation_name, variants) if prototype.animation_name else None
-            names[unit.id] = (replacement_art(prototype.name) if standalone else
-                art_name(pedia, prototype.civilopedia_entry, era=era_name,
-                         captive_worker=prototype.worker_strength > 0 and unit.nationality != unit.owner,
-                         art_override=art_override))
+            names[unit.id] = (replacement_art(game.scenario.rules.units[unit.prototype].name) if standalone
+                              else original_unit_art(game, unit, pedia))
         sx, sy = camera.screen_position(x, y)
-        result.append(UnitDraw(unit.id, unit.owner, names[unit.id], sx, sy, len(stacks[point])))
+        owner = displayed_unit_owner(game, unit, observer=observer)
+        result.append(UnitDraw(unit.id, owner, names[unit.id], sx, sy, len(stacks[point])))
     return result

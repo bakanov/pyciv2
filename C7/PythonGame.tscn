@@ -1,7 +1,11 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=22 format=3]
 
 [ext_resource type="Script" path="res://PythonGame.py" id="1"]
 [ext_resource type="PackedScene" path="res://Map/python_map_view.tscn" id="2"]
+[ext_resource type="Script" path="res://UIElements/hud.gd" id="hud"]
+[ext_resource type="PackedScene" path="res://UIElements/tile_info.tscn" id="tile_info"]
+[ext_resource type="PackedScene" path="res://UIElements/GameStatus/game_status.tscn" id="game_status"]
+[ext_resource type="Script" path="res://UIElements/GameStatus/transport_roster.gd" id="transport_roster"]
 
 [ext_resource type="PackedScene" path="res://UIElements/GameViews/victory_status_view.tscn" id="victory"]
 
@@ -10,10 +14,29 @@
 [ext_resource type="Script" path="res://UIElements/MiniMap/PythonMiniMap.py" id="minimap"]
 
 [ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="texture_rect"]
+[ext_resource type="Script" path="res://UIElements/Civ3TextureButton.py" id="texture_button"]
+[ext_resource type="Theme" path="res://C7Theme.tres" id="city_controls"]
+[ext_resource type="Script" path="res://UIElements/CityStorage.py" id="city_storage"]
+[ext_resource type="Script" path="res://UIElements/CityYieldRow.py" id="city_yield_row"]
 
 [ext_resource type="PackedScene" path="res://UIElements/civ3_file_dialog.tscn" id="load_dialog"]
+[ext_resource type="PackedScene" path="res://UIElements/Popups/advisor_confirmation.tscn" id="advisor_confirmation"]
 
 [sub_resource type="StyleBoxEmpty" id="dialog_clear"]
+
+[sub_resource type="StyleBoxEmpty" id="research_clear"]
+content_margin_bottom = 15.0
+
+[sub_resource type="StyleBoxFlat" id="deal_selection"]
+bg_color = Color(0.35, 0.22, 0.12, 1)
+
+[sub_resource type="StyleBoxFlat" id="deal_button"]
+bg_color = Color(0.91, 0.82, 0.63, 1)
+border_width_left = 1
+border_width_right = 1
+border_width_top = 1
+border_width_bottom = 1
+border_color = Color(0.47, 0.31, 0.16, 1)
 
 [sub_resource type="Theme" id="HUDTheme"]
 Label/colors/font_color = Color(1, 1, 1, 1)
@@ -30,42 +53,109 @@ script = ExtResource("1")
 [node name="Map" parent="." instance=ExtResource("2")]
 
 [node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("hud")
+
+[node name="MiniMapFrame" type="TextureRect" parent="HUD"]
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 8.0
+offset_top = -194.0
+offset_right = 288.0
+offset_bottom = -64.0
+mouse_filter = 2
+script = ExtResource("texture_rect")
+textureConfigKey = "lower_left_infobox.box"
 
 [node name="MiniMap" type="Control" parent="HUD"]
-anchor_left = 1.0
 anchor_top = 1.0
-anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -210.0
-offset_top = -177.0
-offset_right = -12.0
-offset_bottom = -64.0
+offset_left = 33.0
+offset_top = -182.0
+offset_right = 262.0
+offset_bottom = -77.0
 clip_contents = true
 tooltip_text = "Click or drag to move the map"
 script = ExtResource("minimap")
 
+[node name="StatusPanel" parent="HUD" instance=ExtResource("game_status")]
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -306.0
+offset_top = -201.0
+offset_right = -12.0
+offset_bottom = -64.0
+
+[node name="Transport" type="TextureRect" parent="HUD"]
+visible = false
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -306.0
+offset_top = -341.0
+offset_right = -12.0
+offset_bottom = -204.0
+mouse_filter = 2
+theme = SubResource("HUDTheme")
+script = ExtResource("texture_rect")
+textureConfigKey = "transport_infobox.box"
+
+[node name="Capacity" type="Label" parent="HUD/Transport"]
+offset_left = 43.0
+offset_top = 15.0
+offset_right = 270.0
+offset_bottom = 36.0
+theme_override_colors/font_color = Color(0.16, 0.1, 0.05, 1)
+theme_override_font_sizes/font_size = 13
+vertical_alignment = 1
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="Roster" type="ScrollContainer" parent="HUD/Transport"]
+offset_left = 43.0
+offset_top = 38.0
+offset_right = 270.0
+offset_bottom = 124.0
+horizontal_scroll_mode = 0
+script = ExtResource("transport_roster")
+
+[node name="Grid" type="GridContainer" parent="HUD/Transport/Roster"]
+layout_mode = 2
+columns = 4
+
 [node name="Background" type="ColorRect" parent="HUD"]
+anchor_right = 1.0
 offset_left = 8.0
 offset_top = 8.0
-offset_right = 1144.0
+offset_right = -8.0
 offset_bottom = 56.0
 mouse_filter = 2
 color = Color(0.06, 0.06, 0.08, 0.92)
 
 [node name="Bar" type="HBoxContainer" parent="HUD"]
 theme = SubResource("HUDTheme")
+anchor_right = 1.0
 offset_left = 12.0
 offset_top = 12.0
-offset_right = 1140.0
+offset_right = -12.0
 offset_bottom = 52.0
-theme_override_constants/separation = 10
+theme_override_constants/separation = 8
 
 [node name="Menu" type="Button" parent="HUD/Bar"]
 text = "Game Menu"
 
-[node name="Status" type="Label" parent="HUD/Bar"]
+[node name="Advisors" type="TextureButton" parent="HUD/Bar"]
+size_flags_vertical = 4
+focus_mode = 0
+tooltip_text = "Advisors (F1–F6)"
+script = ExtResource("texture_button")
+textureConfigKey = "upper_left_navigation.advisor"
+
+[node name="Spacer" type="Control" parent="HUD/Bar"]
 size_flags_horizontal = 3
-text = "Preparing game…"
+mouse_filter = 2
 
 [node name="MapOptions" type="Button" parent="HUD/Bar"]
 text = "Map"
@@ -130,13 +220,19 @@ theme_override_constants/separation = 10
 
 [node name="UnitStatus" type="Label" parent="HUD/Units"]
 size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 14
 text = "Select a unit"
+vertical_alignment = 1
 clip_text = true
+text_overrun_behavior = 3
 
-[node name="FoundCity" type="Button" parent="HUD/Units"]
+[node name="FoundCity" type="TextureButton" parent="HUD/Units"]
 visible = false
-text = "Found City"
-disabled = true
+size_flags_vertical = 4
+focus_mode = 0
+tooltip_text = "Found City (B)"
+script = ExtResource("texture_button")
+textureConfigKey = "ui.unit_control.unit_build_city"
 
 [node name="Upgrade" type="Button" parent="HUD/Units"]
 visible = false
@@ -151,9 +247,21 @@ visible = false
 text = "Pillage"
 tooltip_text = "Pillage an improvement on this tile (Shift+P)"
 
-[node name="TransportOrder" type="Button" parent="HUD/Units"]
+[node name="Load" type="TextureButton" parent="HUD/Units"]
 visible = false
-text = "Load"
+size_flags_vertical = 4
+focus_mode = 0
+tooltip_text = "Load (L)"
+script = ExtResource("texture_button")
+textureConfigKey = "ui.unit_control.unit_load"
+
+[node name="Unload" type="TextureButton" parent="HUD/Units"]
+visible = false
+size_flags_vertical = 4
+focus_mode = 0
+tooltip_text = "Unload (U)"
+script = ExtResource("texture_button")
+textureConfigKey = "ui.unit_control.unit_unload"
 
 [node name="CenterUnit" type="Button" parent="HUD/Units"]
 text = "Center"
@@ -161,7 +269,11 @@ tooltip_text = "Center the map on the selected unit"
 
 [node name="Cargo" type="OptionButton" parent="HUD/Units"]
 visible = false
-tooltip_text = "Inspect this transport and select its passengers"
+tooltip_text = "Choose a transport to board"
+
+[node name="WorkerOrders" type="HBoxContainer" parent="HUD/Units"]
+visible = false
+size_flags_vertical = 4
 
 [node name="Jobs" type="OptionButton" parent="HUD/Units"]
 visible = false
@@ -170,37 +282,77 @@ visible = false
 visible = false
 text = "Start Work"
 
-[node name="Skip" type="Button" parent="HUD/Units"]
-text = "Skip"
-disabled = true
 [node name="Next" type="Button" parent="HUD/Units"]
 text = "Next Unit"
 disabled = true
-[node name="Wait" type="Button" parent="HUD/Units"]
-text = "Wait"
-disabled = true
-[node name="Fortify" type="Button" parent="HUD/Units"]
-text = "Fortify"
-disabled = true
-[node name="Automate" type="Button" parent="HUD/Units"]
-visible = false
-text = "Automate"
 
-[node name="Explore" type="Button" parent="HUD/Units"]
+[node name="Skip" type="TextureButton" parent="HUD/Units"]
 visible = false
-text = "Explore"
+size_flags_vertical = 4
+focus_mode = 0
+tooltip_text = "Skip Turn (Space)"
+script = ExtResource("texture_button")
+textureConfigKey = "ui.unit_control.unit_hold"
 
-[node name="Bombard" type="Button" parent="HUD/Units"]
+[node name="Wait" type="TextureButton" parent="HUD/Units"]
 visible = false
-text = "Bombard"
+size_flags_vertical = 4
+focus_mode = 0
+tooltip_text = "Wait (W)"
+script = ExtResource("texture_button")
+textureConfigKey = "ui.unit_control.unit_wait"
+
+[node name="Fortify" type="TextureButton" parent="HUD/Units"]
+visible = false
+size_flags_vertical = 4
+focus_mode = 0
+tooltip_text = "Fortify (F)"
+script = ExtResource("texture_button")
+textureConfigKey = "ui.unit_control.unit_fortify"
+
+[node name="GoTo" type="TextureButton" parent="HUD/Units"]
+visible = false
+size_flags_vertical = 4
+focus_mode = 0
+tooltip_text = "Go To (G)"
+script = ExtResource("texture_button")
+textureConfigKey = "ui.unit_control.unit_goto"
+
+[node name="Automate" type="TextureButton" parent="HUD/Units"]
+visible = false
+size_flags_vertical = 4
+focus_mode = 0
+tooltip_text = "Automate (A)"
+script = ExtResource("texture_button")
+textureConfigKey = "ui.unit_control.unit_automate"
+
+[node name="Explore" type="TextureButton" parent="HUD/Units"]
+visible = false
+size_flags_vertical = 4
+focus_mode = 0
+tooltip_text = "Explore (E)"
+script = ExtResource("texture_button")
+textureConfigKey = "ui.unit_control.unit_explore"
+
+[node name="Bombard" type="TextureButton" parent="HUD/Units"]
+visible = false
+size_flags_vertical = 4
+focus_mode = 0
+tooltip_text = "Bombard (B)"
+script = ExtResource("texture_button")
+textureConfigKey = "ui.unit_control.unit_bombard"
 
 [node name="Rebase" type="Button" parent="HUD/Units"]
 visible = false
 text = "Rebase"
 
-[node name="Disband" type="Button" parent="HUD/Units"]
-text = "Disband"
-disabled = true
+[node name="Disband" type="TextureButton" parent="HUD/Units"]
+visible = false
+size_flags_vertical = 4
+focus_mode = 0
+tooltip_text = "Disband (D)"
+script = ExtResource("texture_button")
+textureConfigKey = "ui.unit_control.unit_disband"
 
 [node name="Wake" type="Button" parent="HUD/Units"]
 text = "Wake"
@@ -208,10 +360,197 @@ disabled = true
 
 [node name="Trade" type="ConfirmationDialog" parent="."]
 theme = SubResource("HUDTheme")
+theme_override_styles/panel = SubResource("dialog_clear")
 title = "Diplomacy"
-size = Vector2i(500, 240)
-ok_button_text = "Accept"
-cancel_button_text = "Reject"
+size = Vector2i(963, 722)
+dialog_hide_on_ok = false
+
+[node name="Background" type="TextureRect" parent="Trade"]
+offset_right = 963.0
+offset_bottom = 722.0
+mouse_filter = 2
+expand_mode = 1
+script = ExtResource("texture_rect")
+textureConfigKey = "diplomacy.deal"
+
+[node name="LeaderFrame" type="Control" parent="Trade"]
+top_level = true
+offset_left = 389.0
+offset_top = 76.0
+offset_right = 585.0
+offset_bottom = 272.0
+scale = Vector2(0.94, 0.94)
+mouse_filter = 2
+
+[node name="Leader" type="TextureRect" parent="Trade/LeaderFrame"]
+offset_right = 115.0
+offset_bottom = 115.0
+mouse_filter = 2
+
+[node name="Contents" type="Control" parent="Trade"]
+offset_right = 963.0
+offset_bottom = 722.0
+scale = Vector2(0.94, 0.94)
+mouse_filter = 2
+theme = ExtResource("city_controls")
+
+[node name="Terms" type="Control" parent="Trade/Contents"]
+mouse_filter = 2
+
+[node name="Receive" type="VBoxContainer" parent="Trade/Contents/Terms"]
+offset_left = 45.0
+offset_top = 241.0
+offset_right = 237.0
+offset_bottom = 606.0
+theme_override_constants/separation = 6
+
+[node name="Heading" type="Label" parent="Trade/Contents/Terms/Receive"]
+text = "Available to request"
+horizontal_alignment = 1
+
+[node name="Gold" type="SpinBox" parent="Trade/Contents/Terms/Receive"]
+step = 1.0
+suffix = "gold"
+update_on_text_changed = true
+
+[node name="GoldPerTurn" type="SpinBox" parent="Trade/Contents/Terms/Receive"]
+step = 1.0
+suffix = "gold per turn"
+update_on_text_changed = true
+
+[node name="Technologies" type="ItemList" parent="Trade/Contents/Terms/Receive"]
+size_flags_vertical = 3
+select_mode = 1
+theme_override_colors/font_color = Color(0.13, 0.08, 0.04, 1)
+theme_override_colors/font_hovered_color = Color(0.24, 0.14, 0.06, 1)
+theme_override_styles/panel = SubResource("dialog_clear")
+theme_override_styles/selected = SubResource("deal_selection")
+theme_override_styles/selected_focus = SubResource("deal_selection")
+theme_override_styles/hovered_selected = SubResource("deal_selection")
+theme_override_styles/hovered_selected_focus = SubResource("deal_selection")
+
+[node name="SelectedHeading" type="Label" parent="Trade/Contents/Terms/Receive"]
+text = "Requested terms"
+horizontal_alignment = 1
+
+[node name="SelectedTerms" type="ItemList" parent="Trade/Contents/Terms/Receive"]
+custom_minimum_size = Vector2(0, 96)
+theme_override_colors/font_color = Color(0.13, 0.08, 0.04, 1)
+theme_override_styles/panel = SubResource("dialog_clear")
+theme_override_styles/selected = SubResource("deal_selection")
+theme_override_styles/selected_focus = SubResource("deal_selection")
+
+[node name="Give" type="VBoxContainer" parent="Trade/Contents/Terms"]
+offset_left = 791.0
+offset_top = 241.0
+offset_right = 982.0
+offset_bottom = 606.0
+theme_override_constants/separation = 6
+
+[node name="Heading" type="Label" parent="Trade/Contents/Terms/Give"]
+text = "Available to offer"
+horizontal_alignment = 1
+
+[node name="Gold" type="SpinBox" parent="Trade/Contents/Terms/Give"]
+step = 1.0
+suffix = "gold"
+update_on_text_changed = true
+
+[node name="GoldPerTurn" type="SpinBox" parent="Trade/Contents/Terms/Give"]
+step = 1.0
+suffix = "gold per turn"
+update_on_text_changed = true
+
+[node name="Technologies" type="ItemList" parent="Trade/Contents/Terms/Give"]
+size_flags_vertical = 3
+select_mode = 1
+theme_override_colors/font_color = Color(0.13, 0.08, 0.04, 1)
+theme_override_colors/font_hovered_color = Color(0.24, 0.14, 0.06, 1)
+theme_override_styles/panel = SubResource("dialog_clear")
+theme_override_styles/selected = SubResource("deal_selection")
+theme_override_styles/selected_focus = SubResource("deal_selection")
+theme_override_styles/hovered_selected = SubResource("deal_selection")
+theme_override_styles/hovered_selected_focus = SubResource("deal_selection")
+
+[node name="SelectedHeading" type="Label" parent="Trade/Contents/Terms/Give"]
+text = "Offered terms"
+horizontal_alignment = 1
+
+[node name="SelectedTerms" type="ItemList" parent="Trade/Contents/Terms/Give"]
+custom_minimum_size = Vector2(0, 96)
+theme_override_colors/font_color = Color(0.13, 0.08, 0.04, 1)
+theme_override_styles/panel = SubResource("dialog_clear")
+theme_override_styles/selected = SubResource("deal_selection")
+theme_override_styles/selected_focus = SubResource("deal_selection")
+
+[node name="Value" type="Label" parent="Trade/Contents"]
+offset_left = 318.0
+offset_top = 360.0
+offset_right = 711.0
+offset_bottom = 429.0
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="RightOfPassage" type="CheckBox" parent="Trade/Contents"]
+offset_left = 325.0
+offset_top = 452.0
+offset_right = 708.0
+offset_bottom = 482.0
+theme_override_colors/font_color = Color(0.13, 0.08, 0.04, 1)
+theme_override_colors/font_hover_color = Color(0.24, 0.14, 0.06, 1)
+theme_override_colors/font_pressed_color = Color(0.13, 0.08, 0.04, 1)
+theme_override_colors/font_disabled_color = Color(0.43, 0.35, 0.25, 1)
+text = "Mutual right of passage"
+
+[node name="PeaceTreaty" type="CheckBox" parent="Trade/Contents"]
+visible = false
+offset_left = 325.0
+offset_top = 452.0
+offset_right = 708.0
+offset_bottom = 482.0
+theme_override_colors/font_color = Color(0.13, 0.08, 0.04, 1)
+theme_override_colors/font_hover_color = Color(0.24, 0.14, 0.06, 1)
+theme_override_colors/font_pressed_color = Color(0.13, 0.08, 0.04, 1)
+text = "Peace Treaty"
+
+[node name="Embargo" type="OptionButton" parent="Trade/Contents"]
+visible = false
+offset_left = 325.0
+offset_top = 487.0
+offset_right = 708.0
+offset_bottom = 520.0
+
+[node name="Suggest" type="Button" parent="Trade/Contents"]
+offset_left = 325.0
+offset_top = 554.0
+offset_right = 708.0
+offset_bottom = 588.0
+text = "What terms would you accept?"
+
+[node name="Status" type="Label" parent="Trade/Contents"]
+offset_left = 325.0
+offset_top = 592.0
+offset_right = 708.0
+offset_bottom = 641.0
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Submit" type="Button" parent="Trade/Contents"]
+offset_left = 325.0
+offset_top = 649.0
+offset_right = 509.0
+offset_bottom = 684.0
+theme_override_styles/normal = SubResource("deal_button")
+text = "Propose Agreement"
+
+[node name="Cancel" type="Button" parent="Trade/Contents"]
+offset_left = 520.0
+offset_top = 649.0
+offset_right = 708.0
+offset_bottom = 684.0
+theme_override_styles/normal = SubResource("deal_button")
+text = "Back to Diplomacy"
 
 [node name="StopWork" type="ConfirmationDialog" parent="."]
 theme = SubResource("HUDTheme")
@@ -220,29 +559,182 @@ size = Vector2i(600, 180)
 ok_button_text = "Stop Work"
 cancel_button_text = "Continue Working"
 
-[node name="WarMove" type="ConfirmationDialog" parent="."]
+[node name="ReplaceImprovement" type="ConfirmationDialog" parent="."]
 theme = SubResource("HUDTheme")
-title = "Declare War"
-size = Vector2i(490, 180)
-ok_button_text = "Declare War and Move"
+title = "Replace Terrain Improvement"
+size = Vector2i(610, 190)
+ok_button_text = "Replace Improvement"
+cancel_button_text = "Keep Current Improvement"
+
+[node name="CityRiotWarning" parent="." instance=ExtResource("advisor_confirmation")]
+ok_button_text = "End Turn"
+cancel_button_text = "Keep Managing Cities"
+
+[node name="WarOrder" parent="." instance=ExtResource("advisor_confirmation")]
 
 [node name="Notice" type="AcceptDialog" parent="."]
 theme = SubResource("HUDTheme")
 title = "OpenCiv3"
 size = Vector2i(500, 200)
 
+[node name="DawnOfCivilization" type="AcceptDialog" parent="."]
+theme = SubResource("HUDTheme")
+theme_override_styles/panel = SubResource("dialog_clear")
+title = "Dawn of Civilization"
+size = Vector2i(630, 248)
+transient = true
+exclusive = true
+
+[node name="Contents" type="Control" parent="DawnOfCivilization"]
+mouse_filter = 2
+theme = ExtResource("city_controls")
+
+[node name="Background" type="NinePatchRect" parent="DawnOfCivilization/Contents"]
+offset_left = 6.0
+offset_top = 6.0
+offset_right = 624.0
+offset_bottom = 240.0
+mouse_filter = 2
+patch_margin_left = 61
+patch_margin_top = 44
+patch_margin_right = 61
+patch_margin_bottom = 44
+axis_stretch_horizontal = 1
+axis_stretch_vertical = 1
+
+[node name="Message" type="Label" parent="DawnOfCivilization/Contents"]
+offset_left = 42.0
+offset_top = 29.0
+offset_right = 588.0
+offset_bottom = 199.0
+autowrap_mode = 3
+
+[node name="Acknowledge" type="TextureButton" parent="DawnOfCivilization/Contents"]
+offset_left = 569.0
+offset_top = 200.0
+offset_right = 593.0
+offset_bottom = 224.0
+tooltip_text = "OK"
+ignore_texture_size = true
+stretch_mode = 5
+script = ExtResource("texture_button")
+textureConfigKey = "ui.confirm"
+
+[node name="MilitaryNotice" type="AcceptDialog" parent="."]
+theme = SubResource("HUDTheme")
+theme_override_styles/panel = SubResource("dialog_clear")
+title = "Military Advisor"
+size = Vector2i(430, 270)
+
+[node name="Contents" type="Control" parent="MilitaryNotice"]
+mouse_filter = 2
+theme = ExtResource("city_controls")
+
+[node name="Background" type="NinePatchRect" parent="MilitaryNotice/Contents"]
+offset_left = 6.0
+offset_top = 92.0
+offset_right = 424.0
+offset_bottom = 257.0
+mouse_filter = 2
+patch_margin_left = 61
+patch_margin_top = 44
+patch_margin_right = 61
+patch_margin_bottom = 44
+axis_stretch_horizontal = 1
+axis_stretch_vertical = 1
+
+[node name="Portrait" type="TextureRect" parent="MilitaryNotice/Contents"]
+offset_left = 254.0
+offset_top = 4.0
+offset_right = 403.0
+offset_bottom = 114.0
+expand_mode = 1
+mouse_filter = 2
+
+[node name="Message" type="Label" parent="MilitaryNotice/Contents"]
+offset_left = 30.0
+offset_top = 120.0
+offset_right = 402.0
+offset_bottom = 219.0
+autowrap_mode = 3
+vertical_alignment = 1
+
+[node name="Acknowledge" type="TextureButton" parent="MilitaryNotice/Contents"]
+offset_left = 376.0
+offset_top = 221.0
+offset_right = 400.0
+offset_bottom = 245.0
+tooltip_text = "Acknowledge"
+ignore_texture_size = true
+stretch_mode = 5
+script = ExtResource("texture_button")
+textureConfigKey = "ui.confirm"
+
+[node name="VictoryNotice" type="AcceptDialog" parent="."]
+theme = SubResource("HUDTheme")
+theme_override_styles/panel = SubResource("dialog_clear")
+title = "Victory"
+size = Vector2i(502, 176)
+
+[node name="Contents" type="Control" parent="VictoryNotice"]
+mouse_filter = 2
+theme = ExtResource("city_controls")
+
+[node name="Background" type="NinePatchRect" parent="VictoryNotice/Contents"]
+offset_left = 6.0
+offset_top = 6.0
+offset_right = 496.0
+offset_bottom = 170.0
+mouse_filter = 2
+patch_margin_left = 61
+patch_margin_top = 44
+patch_margin_right = 61
+patch_margin_bottom = 44
+axis_stretch_horizontal = 1
+axis_stretch_vertical = 1
+
+[node name="Message" type="Label" parent="VictoryNotice/Contents"]
+offset_left = 30.0
+offset_top = 20.0
+offset_right = 472.0
+offset_bottom = 105.0
+autowrap_mode = 3
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Continue" type="Button" parent="VictoryNotice/Contents"]
+offset_left = 42.0
+offset_top = 116.0
+offset_right = 241.0
+offset_bottom = 150.0
+theme_override_styles/normal = SubResource("deal_button")
+text = "Continue Playing"
+
+[node name="Retire" type="Button" parent="VictoryNotice/Contents"]
+offset_left = 260.0
+offset_top = 116.0
+offset_right = 460.0
+offset_bottom = 150.0
+theme_override_styles/normal = SubResource("deal_button")
+text = "Retire to Main Menu"
+
 [node name="GameMenu" type="AcceptDialog" parent="."]
 theme = SubResource("HUDTheme")
 title = "Game Menu"
-size = Vector2i(380, 315)
+size = Vector2i(380, 420)
+transient = true
+exclusive = true
 ok_button_text = "Resume Game"
 
 [node name="Contents" type="VBoxContainer" parent="GameMenu"]
 offset_left = 12.0
 offset_top = 12.0
 offset_right = 368.0
-offset_bottom = 255.0
+offset_bottom = 360.0
 theme_override_constants/separation = 8
+
+[node name="Map" type="Button" parent="GameMenu/Contents"]
+text = "Map"
 
 [node name="Save" type="Button" parent="GameMenu/Contents"]
 text = "Save Game"
@@ -257,16 +749,47 @@ text = "Preferences"
 text = "Turn Report"
 disabled = true
 
+[node name="Observer" type="Button" parent="GameMenu/Contents"]
+text = "Observer Mode…"
+
 [node name="Retire" type="Button" parent="GameMenu/Contents"]
 text = "Retire…"
 
 [node name="MainMenu" type="Button" parent="GameMenu/Contents"]
 text = "Return to Main Menu"
 
+[node name="Quit" type="Button" parent="GameMenu/Contents"]
+text = "Quit Game (Esc)"
+
+[node name="Observer" type="ConfirmationDialog" parent="."]
+theme = SubResource("HUDTheme")
+title = "Observer Mode"
+size = Vector2i(460, 162)
+exclusive = true
+ok_button_text = "Observe"
+
+[node name="Contents" type="VBoxContainer" parent="Observer"]
+offset_left = 12.0
+offset_top = 12.0
+offset_right = 448.0
+offset_bottom = 105.0
+theme_override_constants/separation = 10
+
+[node name="Instructions" type="Label" parent="Observer/Contents"]
+text = "How many turns should the AI play automatically? Enter 0 to advance one turn at a time."
+autowrap_mode = 3
+
+[node name="Turns" type="SpinBox" parent="Observer/Contents"]
+max_value = 2147483647.0
+value = 100.0
+select_all_on_focus = true
+
 [node name="TurnReport" type="AcceptDialog" parent="."]
 theme = SubResource("HUDTheme")
 title = "Turn Report"
 size = Vector2i(540, 315)
+transient = true
+exclusive = true
 ok_button_text = "Close"
 
 [node name="Scroll" type="ScrollContainer" parent="TurnReport"]
@@ -284,7 +807,20 @@ autowrap_mode = 3
 theme = SubResource("HUDTheme")
 title = "Retire"
 size = Vector2i(500, 180)
+transient = true
+exclusive = true
 ok_button_text = "Retire"
+cancel_button_text = "Keep Playing"
+
+[node name="QuitGame" type="ConfirmationDialog" parent="."]
+theme = SubResource("HUDTheme")
+title = "Quit Game"
+size = Vector2i(350, 155)
+dialog_text = "Do you really want to quit?"
+ok_button_text = "Quit Game"
+cancel_button_text = "Keep Playing"
+transient = true
+exclusive = true
 
 [node name="LoadDialog" parent="." instance=ExtResource("load_dialog")]
 visible = false
@@ -318,13 +854,23 @@ placeholder_text = "Enter a city name"
 [node name="Error" type="Label" parent="FoundCity/Contents"]
 autowrap_mode = 3
 
-[node name="City" type="ConfirmationDialog" parent="."]
+[node name="MapProduction" type="PopupMenu" parent="."]
 theme = SubResource("HUDTheme")
-theme_override_styles/panel = SubResource("dialog_clear")
-title = "City Production"
+
+[node name="MapContext" type="PopupMenu" parent="."]
+theme = SubResource("HUDTheme")
+
+[node name="City" type="Window" parent="."]
+visible = false
+title = "City"
 size = Vector2i(1024, 768)
-ok_button_text = "Set Production"
-dialog_hide_on_ok = false
+unresizable = true
+borderless = true
+transient = true
+exclusive = true
+content_scale_size = Vector2i(1024, 768)
+content_scale_mode = 1
+content_scale_aspect = 1
 
 [node name="Background" type="TextureRect" parent="City"]
 layout_mode = 0
@@ -338,6 +884,31 @@ textureConfigKey = "city_screen.background"
 layout_mode = 0
 offset_right = 1024.0
 offset_bottom = 768.0
+mouse_filter = 2
+theme = ExtResource("city_controls")
+
+[node name="Terrain" type="SubViewportContainer" parent="City/Contents"]
+layout_mode = 0
+offset_top = 92.0
+offset_right = 1024.0
+offset_bottom = 508.0
+mouse_default_cursor_shape = 2
+tooltip_text = "Click a tile to assign or remove a worker. Click the city center to reassign all citizens. Crossed-out icons show yield lost to the current government."
+
+[node name="Viewport" type="SubViewport" parent="City/Contents/Terrain"]
+size = Vector2i(1024, 416)
+render_target_update_mode = 2
+
+[node name="Map" parent="City/Contents/Terrain/Viewport" instance=ExtResource("2")]
+visible = false
+
+[node name="CitizenPortraits" type="Control" parent="City/Contents"]
+layout_mode = 0
+offset_left = 20.0
+offset_top = 448.0
+offset_right = 1004.0
+offset_bottom = 496.0
+mouse_filter = 2
 
 [node name="Navigation" type="HBoxContainer" parent="City/Contents"]
 layout_mode = 0
@@ -346,140 +917,429 @@ offset_top = 31.0
 offset_right = 625.0
 offset_bottom = 79.0
 
-[node name="Previous" type="Button" parent="City/Contents/Navigation"]
-size_flags_horizontal = 3
-text = "Previous City"
+[node name="Previous" type="TextureButton" parent="City/Contents/Navigation"]
+tooltip_text = "Previous City"
+script = ExtResource("texture_button")
+textureConfigKey = "city_screen.buttons.previous"
 
-[node name="Next" type="Button" parent="City/Contents/Navigation"]
+[node name="Name" type="Label" parent="City/Contents/Navigation"]
 size_flags_horizontal = 3
-text = "Next City"
+vertical_alignment = 1
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 24
+
+[node name="Next" type="TextureButton" parent="City/Contents/Navigation"]
+tooltip_text = "Next City"
+script = ExtResource("texture_button")
+textureConfigKey = "city_screen.buttons.next"
+
+[node name="Strategic" type="VBoxContainer" parent="City/Contents"]
+offset_left = 10.0
+offset_top = 4.0
+offset_right = 299.0
+offset_bottom = 90.0
+
+[node name="Heading" type="Label" parent="City/Contents/Strategic"]
+text = "Strategic Resources"
+
+[node name="Scroll" type="ScrollContainer" parent="City/Contents/Strategic"]
+size_flags_vertical = 3
+vertical_scroll_mode = 0
+
+[node name="Icons" type="HBoxContainer" parent="City/Contents/Strategic/Scroll"]
+
+[node name="CultureRate" type="Label" parent="City/Contents"]
+offset_left = 699.0
+offset_top = 4.0
+offset_right = 838.0
+offset_bottom = 27.0
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CultureProgress" type="Label" parent="City/Contents"]
+offset_left = 699.0
+offset_top = 59.0
+offset_right = 838.0
+offset_bottom = 82.0
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Luxuries" type="VBoxContainer" parent="City/Contents"]
+offset_left = 845.0
+offset_top = 4.0
+offset_right = 969.0
+offset_bottom = 90.0
+
+[node name="Heading" type="Label" parent="City/Contents/Luxuries"]
+text = "Luxuries"
+
+[node name="Scroll" type="ScrollContainer" parent="City/Contents/Luxuries"]
+size_flags_vertical = 3
+vertical_scroll_mode = 0
+
+[node name="Icons" type="HBoxContainer" parent="City/Contents/Luxuries/Scroll"]
+
+[node name="Close" type="TextureButton" parent="City/Contents"]
+offset_left = 973.0
+offset_top = 21.0
+offset_right = 1011.0
+offset_bottom = 69.0
+tooltip_text = "Close City (Esc)"
+script = ExtResource("texture_button")
+textureConfigKey = "city_screen.buttons.close"
 
 [node name="Summary" type="Label" parent="City/Contents"]
 layout_mode = 0
 offset_left = 290.0
 offset_top = 520.0
 offset_right = 650.0
-offset_bottom = 650.0
+offset_bottom = 618.0
 theme_override_colors/font_color = Color(0, 0, 0, 1)
 theme_override_font_sizes/font_size = 12
+autowrap_mode = 3
 
-[node name="Production" type="OptionButton" parent="City/Contents"]
-layout_mode = 0
-offset_left = 906.0
+[node name="GarrisonHeading" type="Label" parent="City/Contents"]
+offset_left = 290.0
+offset_top = 621.0
+offset_right = 645.0
+offset_bottom = 646.0
+text = "Garrison"
+
+[node name="Garrison" type="ItemList" parent="City/Contents"]
+offset_left = 290.0
+offset_top = 646.0
+offset_right = 645.0
+offset_bottom = 725.0
+theme_override_colors/font_color = Color(0.16, 0.1, 0.05, 1)
+theme_override_font_sizes/font_size = 13
+theme_override_styles/panel = SubResource("dialog_clear")
+max_columns = 0
+fixed_icon_size = Vector2i(23, 23)
+
+[node name="Production" type="TextureButton" parent="City/Contents"]
+offset_left = 894.0
 offset_top = 515.0
-offset_right = 1020.0
+offset_right = 1009.0
 offset_bottom = 610.0
+tooltip_text = "Change Production"
+script = ExtResource("texture_button")
+textureConfigKey = "city_screen.buttons.production"
+
+[node name="Icon" type="TextureRect" parent="City/Contents/Production"]
+offset_left = 20.0
+offset_top = 3.0
+offset_right = 95.0
+offset_bottom = 69.0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Clothing" type="TextureRect" parent="City/Contents/Production"]
+offset_left = 20.0
+offset_top = 3.0
+offset_right = 95.0
+offset_bottom = 69.0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Name" type="Label" parent="City/Contents/Production"]
+offset_left = 4.0
+offset_top = 65.0
+offset_right = 111.0
+offset_bottom = 90.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 12
+horizontal_alignment = 1
+vertical_alignment = 1
+text_overrun_behavior = 3
+
+[node name="FoodYield" type="Control" parent="City/Contents"]
+offset_left = 655.0
+offset_top = 526.0
+offset_right = 771.0
+offset_bottom = 550.0
+script = ExtResource("city_yield_row")
+shows_food = true
+
+[node name="ShieldYield" type="Control" parent="City/Contents"]
+offset_left = 782.0
+offset_top = 526.0
+offset_right = 887.0
+offset_bottom = 550.0
+script = ExtResource("city_yield_row")
+
+[node name="FoodBoxLabel" type="Label" parent="City/Contents"]
+offset_left = 650.0
+offset_top = 552.0
+offset_right = 774.0
+offset_bottom = 575.0
+horizontal_alignment = 1
+
+[node name="FoodBox" type="Control" parent="City/Contents"]
+offset_left = 652.0
+offset_top = 578.0
+offset_right = 772.0
+offset_bottom = 701.0
+script = ExtResource("city_storage")
+stores_food = true
+
+[node name="GranaryLabel" type="Label" parent="City/Contents/FoodBox"]
+visible = false
+anchor_top = 0.5
+anchor_right = 1.0
+anchor_bottom = 0.5
+offset_top = -11.0
+offset_bottom = 11.0
+mouse_filter = 2
+text = "Granary"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="ShieldBoxLabel" type="Label" parent="City/Contents"]
+offset_left = 778.0
+offset_top = 552.0
+offset_right = 891.0
+offset_bottom = 575.0
+horizontal_alignment = 1
+
+[node name="ShieldBox" type="Control" parent="City/Contents"]
+offset_left = 778.0
+offset_top = 578.0
+offset_right = 891.0
+offset_bottom = 701.0
+script = ExtResource("city_storage")
 
 [node name="Hurry" type="Button" parent="City/Contents"]
 layout_mode = 0
 offset_left = 650.0
-offset_top = 608.0
-offset_right = 850.0
-offset_bottom = 638.0
-text = "Hurry Current Production…"
+offset_top = 708.0
+offset_right = 822.0
+offset_bottom = 740.0
+text = "Hurry Production…"
 
 [node name="Residents" type="OptionButton" parent="City/Contents"]
 layout_mode = 0
 offset_left = 7.0
-offset_top = 537.0
+offset_top = 520.0
 offset_right = 287.0
-offset_bottom = 573.0
+offset_bottom = 551.0
+theme_override_colors/font_color = Color(0.16, 0.1, 0.05, 1)
+fit_to_longest_item = false
+text_overrun_behavior = 3
 
 [node name="Assignment" type="OptionButton" parent="City/Contents"]
 layout_mode = 0
 offset_left = 7.0
-offset_top = 580.0
+offset_top = 556.0
 offset_right = 287.0
-offset_bottom = 616.0
+offset_bottom = 587.0
+theme_override_colors/font_color = Color(0.16, 0.1, 0.05, 1)
+fit_to_longest_item = false
+text_overrun_behavior = 3
 
 [node name="Assign" type="Button" parent="City/Contents"]
 layout_mode = 0
 offset_left = 7.0
-offset_top = 625.0
+offset_top = 588.0
 offset_right = 207.0
-offset_bottom = 655.0
+offset_bottom = 619.0
 text = "Assign Citizen"
+
+[node name="ImprovementsHeading" type="Label" parent="City/Contents"]
+offset_left = 7.0
+offset_top = 625.0
+offset_right = 282.0
+offset_bottom = 648.0
+text = "Improvements"
+
+[node name="Improvements" type="ItemList" parent="City/Contents"]
+offset_left = 7.0
+offset_top = 648.0
+offset_right = 282.0
+offset_bottom = 750.0
+theme_override_colors/font_color = Color(0.16, 0.1, 0.05, 1)
+theme_override_font_sizes/font_size = 13
+theme_override_styles/panel = SubResource("dialog_clear")
+fixed_icon_size = Vector2i(24, 24)
 
 [node name="Error" type="Label" parent="City/Contents"]
 layout_mode = 0
 offset_left = 290.0
-offset_top = 660.0
+offset_top = 726.0
 offset_right = 650.0
-offset_bottom = 710.0
+offset_bottom = 763.0
 theme_override_colors/font_color = Color(0, 0, 0, 1)
 autowrap_mode = 3
 
 [node name="Abandon" type="Button" parent="City/Contents"]
 layout_mode = 0
-offset_left = 650.0
-offset_top = 650.0
-offset_right = 850.0
-offset_bottom = 680.0
+offset_left = 834.0
+offset_top = 708.0
+offset_right = 1006.0
+offset_bottom = 740.0
 text = "Abandon City…"
 
-[node name="Abandon" type="ConfirmationDialog" parent="City"]
+[node name="ProductionPicker" type="TextureRect" parent="City/Contents"]
+visible = false
+offset_left = 731.0
+offset_top = 142.0
+offset_right = 1009.0
+offset_bottom = 502.0
+expand_mode = 1
+script = ExtResource("texture_rect")
+textureConfigKey = "city_screen.production_queue"
+
+[node name="Choices" type="Tree" parent="City/Contents/ProductionPicker"]
+offset_left = 7.0
+offset_top = 6.0
+offset_right = 272.0
+offset_bottom = 353.0
+theme_override_colors/font_color = Color(0.16, 0.1, 0.05, 1)
+theme_override_colors/font_selected_color = Color(1, 0.95, 0.83, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/panel = SubResource("dialog_clear")
+theme_override_styles/selected = SubResource("deal_selection")
+theme_override_styles/selected_focus = SubResource("deal_selection")
+columns = 2
+select_mode = 1
+hide_root = true
+hide_folding = true
+
+[node name="Abandon" type="ConfirmationDialog" parent="."]
 theme = SubResource("HUDTheme")
 title = "Abandon City"
 size = Vector2i(510, 170)
+transient = true
+exclusive = true
 ok_button_text = "Abandon City"
 
-[node name="Hurry" type="ConfirmationDialog" parent="City"]
+[node name="Hurry" type="ConfirmationDialog" parent="."]
 theme = SubResource("HUDTheme")
-title = "Hurry Production"
+title = "Domestic Advisor"
 size = Vector2i(540, 180)
+transient = true
+exclusive = true
 ok_button_text = "Hurry Production"
 
-[node name="Research" type="ConfirmationDialog" parent="."]
-theme = SubResource("HUDTheme")
-title = "Research"
-size = Vector2i(620, 320)
-dialog_hide_on_ok = false
+[node name="Contents" type="HBoxContainer" parent="Hurry"]
+mouse_filter = 2
+theme_override_constants/separation = 16
 
-[node name="Contents" type="VBoxContainer" parent="Research"]
-offset_left = 12.0
-offset_top = 12.0
-offset_right = 608.0
-offset_bottom = 250.0
-theme_override_constants/separation = 12
+[node name="Portrait" type="TextureRect" parent="Hurry/Contents"]
+custom_minimum_size = Vector2(149, 110)
+layout_mode = 2
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
 
-[node name="Status" type="Label" parent="Research/Contents"]
-
-[node name="Technology" type="OptionButton" parent="Research/Contents"]
-
-[node name="Preview" type="RichTextLabel" parent="Research/Contents"]
-custom_minimum_size = Vector2(580, 100)
-theme_override_colors/default_color = Color(1, 1, 1, 1)
-
-[node name="Error" type="Label" parent="Research/Contents"]
-custom_minimum_size = Vector2(580, 20)
+[node name="Message" type="Label" parent="Hurry/Contents"]
+custom_minimum_size = Vector2(320, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+vertical_alignment = 1
 autowrap_mode = 3
 
-[node name="Defer" type="Button" parent="Research/Contents"]
-visible = false
-text = "End Turn Anyway"
+[node name="Research" type="ConfirmationDialog" parent="."]
+theme = ExtResource("city_controls")
+theme_override_constants/buttons_min_height = 25
+theme_override_styles/panel = SubResource("research_clear")
+title = "Science Advisor"
+size = Vector2i(482, 380)
+borderless = true
+unresizable = true
+transparent_bg = true
+transient = true
+exclusive = true
+dialog_hide_on_ok = false
+
+[node name="Contents" type="Control" parent="Research"]
+mouse_filter = 2
+
+[node name="Background" type="NinePatchRect" parent="Research/Contents"]
+offset_left = 6.0
+offset_top = 92.0
+offset_right = 476.0
+offset_bottom = 375.0
+mouse_filter = 2
+patch_margin_left = 61
+patch_margin_top = 44
+patch_margin_right = 61
+patch_margin_bottom = 44
+axis_stretch_horizontal = 1
+axis_stretch_vertical = 1
+
+[node name="Portrait" type="TextureRect" parent="Research/Contents"]
+offset_left = 309.0
+offset_top = 4.0
+offset_right = 458.0
+offset_bottom = 114.0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Title" type="Label" parent="Research/Contents"]
+offset_left = 29.0
+offset_top = 112.0
+offset_right = 453.0
+offset_bottom = 140.0
+theme_override_font_sizes/font_size = 19
+text = "Science Advisor"
+
+[node name="Form" type="VBoxContainer" parent="Research/Contents"]
+offset_left = 29.0
+offset_top = 148.0
+offset_right = 453.0
+offset_bottom = 327.0
+theme_override_constants/separation = 6
+
+[node name="Status" type="Label" parent="Research/Contents/Form"]
+autowrap_mode = 3
+
+[node name="Technology" type="OptionButton" parent="Research/Contents/Form"]
+theme_override_colors/font_color = Color(0.13, 0.08, 0.04, 1)
+theme_override_colors/font_hover_color = Color(0.33, 0.17, 0.08, 1)
+theme_override_colors/font_pressed_color = Color(0.13, 0.08, 0.04, 1)
+theme_override_styles/normal = SubResource("deal_button")
+theme_override_styles/hover = SubResource("deal_button")
+theme_override_styles/pressed = SubResource("deal_button")
+
+[node name="Preview" type="RichTextLabel" parent="Research/Contents/Form"]
+custom_minimum_size = Vector2(0, 46)
+theme_override_colors/default_color = Color(0.13, 0.08, 0.04, 1)
+
+[node name="BigPicture" type="Button" parent="Research/Contents/Form"]
+text = "What's the big picture?"
+
+[node name="Error" type="Label" parent="Research/Contents/Form"]
+custom_minimum_size = Vector2(0, 20)
+autowrap_mode = 3
 
 [node name="Diplomacy" type="AcceptDialog" parent="."]
 theme = SubResource("HUDTheme")
 theme_override_styles/panel = SubResource("dialog_clear")
 title = "Diplomacy"
-size = Vector2i(1024, 768)
+size = Vector2i(963, 722)
 ok_button_text = "Close"
 
 [node name="Background" type="TextureRect" parent="Diplomacy"]
 layout_mode = 0
-offset_right = 1024.0
-offset_bottom = 768.0
+offset_right = 963.0
+offset_bottom = 722.0
 mouse_filter = 2
+expand_mode = 1
 script = ExtResource("texture_rect")
 textureConfigKey = "diplomacy.offer"
 
 [node name="LeaderFrame" type="Control" parent="Diplomacy"]
 top_level = true
 layout_mode = 0
-offset_left = 414.0
-offset_top = 81.0
-offset_right = 610.0
-offset_bottom = 277.0
+offset_left = 389.0
+offset_top = 76.0
+offset_right = 585.0
+offset_bottom = 272.0
+scale = Vector2(0.94, 0.94)
 mouse_filter = 2
 
 [node name="Leader" type="TextureRect" parent="Diplomacy/LeaderFrame"]
@@ -507,102 +1367,8 @@ text = "Negotiate"
 [node name="Action" type="Button" parent="Diplomacy/Contents"]
 text = "Declare War"
 
-[node name="Confirm" type="ConfirmationDialog" parent="Diplomacy"]
-title = "Confirm War Declaration"
-size = Vector2i(420, 150)
-
-[node name="Negotiation" type="ConfirmationDialog" parent="Diplomacy"]
-theme = SubResource("HUDTheme")
-theme_override_styles/panel = SubResource("dialog_clear")
-size = Vector2i(1024, 768)
-ok_button_text = "Propose Agreement"
-dialog_hide_on_ok = false
-
-[node name="Background" type="TextureRect" parent="Diplomacy/Negotiation"]
-layout_mode = 0
-offset_right = 1024.0
-offset_bottom = 768.0
-mouse_filter = 2
-script = ExtResource("texture_rect")
-textureConfigKey = "diplomacy.deal"
-
-[node name="LeaderFrame" type="Control" parent="Diplomacy/Negotiation"]
-top_level = true
-layout_mode = 0
-offset_left = 414.0
-offset_top = 81.0
-offset_right = 610.0
-offset_bottom = 277.0
-mouse_filter = 2
-
-[node name="Leader" type="TextureRect" parent="Diplomacy/Negotiation/LeaderFrame"]
-layout_mode = 0
-offset_right = 115.0
-offset_bottom = 115.0
-mouse_filter = 2
-expand_mode = 0
-stretch_mode = 0
-
-[node name="Contents" type="VBoxContainer" parent="Diplomacy/Negotiation"]
-offset_left = 25.0
-offset_top = 205.0
-offset_right = 999.0
-offset_bottom = 690.0
-theme_override_constants/separation = 8
-
-[node name="Terms" type="HBoxContainer" parent="Diplomacy/Negotiation/Contents"]
-size_flags_vertical = 3
-theme_override_constants/separation = 12
-
-[node name="Give" type="VBoxContainer" parent="Diplomacy/Negotiation/Contents/Terms"]
-size_flags_horizontal = 3
-
-[node name="Heading" type="Label" parent="Diplomacy/Negotiation/Contents/Terms/Give"]
-text = "You offer"
-
-[node name="Gold" type="SpinBox" parent="Diplomacy/Negotiation/Contents/Terms/Give"]
-step = 1.0
-suffix = "gold"
-
-[node name="GoldPerTurn" type="SpinBox" parent="Diplomacy/Negotiation/Contents/Terms/Give"]
-step = 1.0
-suffix = "gold per turn"
-
-[node name="Technologies" type="ItemList" parent="Diplomacy/Negotiation/Contents/Terms/Give"]
-size_flags_vertical = 3
-select_mode = 1
-theme_override_styles/panel = SubResource("dialog_clear")
-
-[node name="Receive" type="VBoxContainer" parent="Diplomacy/Negotiation/Contents/Terms"]
-size_flags_horizontal = 3
-
-[node name="Heading" type="Label" parent="Diplomacy/Negotiation/Contents/Terms/Receive"]
-text = "You request"
-
-[node name="Gold" type="SpinBox" parent="Diplomacy/Negotiation/Contents/Terms/Receive"]
-step = 1.0
-suffix = "gold"
-
-[node name="GoldPerTurn" type="SpinBox" parent="Diplomacy/Negotiation/Contents/Terms/Receive"]
-step = 1.0
-suffix = "gold per turn"
-
-[node name="Technologies" type="ItemList" parent="Diplomacy/Negotiation/Contents/Terms/Receive"]
-size_flags_vertical = 3
-select_mode = 1
-theme_override_styles/panel = SubResource("dialog_clear")
-
-[node name="RightOfPassage" type="CheckBox" parent="Diplomacy/Negotiation/Contents"]
-text = "Mutual right of passage"
-
-[node name="Embargo" type="OptionButton" parent="Diplomacy/Negotiation/Contents"]
-visible = false
-
-[node name="Suggest" type="Button" parent="Diplomacy/Negotiation/Contents"]
-text = "What terms would you accept?"
-
-[node name="Status" type="Label" parent="Diplomacy/Negotiation/Contents"]
-autowrap_mode = 3
+[node name="Confirm" parent="Diplomacy" instance=ExtResource("advisor_confirmation")]
+ok_button_text = "Declare War"
 
 [node name="Economy" type="ConfirmationDialog" parent="."]
 theme = SubResource("HUDTheme")
@@ -645,13 +1411,13 @@ visible = false
 [node name="PalaceView" parent="HUD" instance=ExtResource("palace")]
 visible = false
 
-[node name="TileInfo" type="AcceptDialog" parent="."]
-title = "Tile Information"
-size = Vector2i(340, 140)
+[node name="TileInfo" parent="HUD" instance=ExtResource("tile_info")]
 
 [node name="MapOptions" type="AcceptDialog" parent="."]
 title = "Map Options"
 size = Vector2i(320, 365)
+transient = true
+exclusive = true
 
 [node name="Options" type="VBoxContainer" parent="MapOptions"]
 offset_left = 12.0
@@ -678,6 +1444,12 @@ text = "Toggle undiscovered resources"
 layout_mode = 2
 text = "Toggle unit animations"
 
+[node name="Back" type="Button" parent="MapOptions/Options"]
+visible = false
+text = "Back"
+
+[connection signal="visibility_changed" from="HUD/TileInfo" to="." method="tile_info_visibility_changed"]
+[connection signal="pressed" from="MapOptions/Options/Back" to="." method="back_from_map_options"]
 [connection signal="pressed" from="MapOptions/Options/Resources" to="." method="toggle_map_resources"]
 [connection signal="pressed" from="HUD/Bar/MapOptions" to="." method="open_map_options"]
 [connection signal="pressed" from="MapOptions/Options/Grid" to="." method="toggle_map_grid"]
@@ -687,22 +1459,42 @@ text = "Toggle unit animations"
 [connection signal="pressed" from="HUD/Bar/Victory" to="." method="open_victory_report"]
 
 [connection signal="pressed" from="HUD/Bar/Menu" to="." method="open_game_menu"]
+[connection signal="pressed" from="HUD/Bar/Advisors" to="." method="open_latest_advisor"]
+[connection signal="pressed" from="GameMenu/Contents/Map" to="." method="open_map_options"]
 [connection signal="pressed" from="GameMenu/Contents/Save" to="." method="open_save"]
 [connection signal="pressed" from="GameMenu/Contents/Load" to="." method="open_load"]
 [connection signal="pressed" from="GameMenu/Contents/Preferences" to="." method="open_preferences"]
 [connection signal="pressed" from="GameMenu/Contents/TurnReport" to="." method="open_turn_report"]
+[connection signal="pressed" from="GameMenu/Contents/Observer" to="." method="toggle_observer"]
+[connection signal="confirmed" from="Observer" to="." method="confirm_observer"]
 [connection signal="pressed" from="GameMenu/Contents/Retire" to="." method="open_retire"]
-[connection signal="pressed" from="GameMenu/Contents/MainMenu" to="." method="back_to_menu"]
+[connection signal="pressed" from="GameMenu/Contents/MainMenu" to="." method="open_retire"]
+[connection signal="pressed" from="GameMenu/Contents/Quit" to="." method="open_quit"]
+[connection signal="confirmed" from="QuitGame" to="." method="quit_game"]
 [connection signal="confirmed" from="Retire" to="." method="back_to_menu"]
 [connection signal="pressed" from="HUD/Bar/EndTurn" to="." method="end_turn"]
+[connection signal="pressed" from="HUD/StatusPanel/NextTurn" to="." method="end_turn"]
+[connection signal="pressed" from="HUD/StatusPanel/Inspect" to="." method="click_status_panel"]
 [connection signal="pressed" from="HUD/Bar/Left" to="." method="pan_left"]
 [connection signal="pressed" from="HUD/Bar/Right" to="." method="pan_right"]
 [connection signal="pressed" from="HUD/Bar/Up" to="." method="pan_up"]
 [connection signal="pressed" from="HUD/Bar/Down" to="." method="pan_down"]
-[connection signal="confirmed" from="Trade" to="." method="accept_trade"]
-[connection signal="canceled" from="Trade" to="." method="reject_trade"]
+[connection signal="canceled" from="Trade" to="." method="cancel_negotiation"]
+[connection signal="pressed" from="Trade/Contents/Submit" to="." method="submit_negotiation"]
+[connection signal="pressed" from="Trade/Contents/Cancel" to="." method="cancel_negotiation"]
+[connection signal="pressed" from="MilitaryNotice/Contents/Acknowledge" to="." method="close_military_notice"]
+[connection signal="pressed" from="DawnOfCivilization/Contents/Acknowledge" to="." method="close_dawn"]
+[connection signal="canceled" from="DawnOfCivilization" to="." method="close_dawn"]
+[connection signal="close_requested" from="DawnOfCivilization" to="." method="close_dawn"]
+[connection signal="canceled" from="MilitaryNotice" to="." method="close_military_notice"]
+[connection signal="close_requested" from="MilitaryNotice" to="." method="close_military_notice"]
+[connection signal="pressed" from="VictoryNotice/Contents/Continue" to="." method="close_victory_notice"]
+[connection signal="pressed" from="VictoryNotice/Contents/Retire" to="." method="retire_after_victory"]
+[connection signal="canceled" from="VictoryNotice" to="." method="close_victory_notice"]
+[connection signal="close_requested" from="VictoryNotice" to="." method="close_victory_notice"]
 
 [connection signal="pressed" from="HUD/Units/Skip" to="." method="skip_unit"]
+[connection signal="pressed" from="HUD/Units/GoTo" to="." method="toggle_go_to"]
 [connection signal="pressed" from="HUD/Units/Next" to="." method="next_unit"]
 [connection signal="pressed" from="HUD/Units/Wait" to="." method="wait_unit"]
 [connection signal="pressed" from="HUD/Units/Fortify" to="." method="fortify_unit"]
@@ -711,6 +1503,10 @@ text = "Toggle unit animations"
 [connection signal="file_selected" from="SaveDialog" to="." method="save_game"]
 [connection signal="confirmed" from="StopWork" to="." method="confirm_stop_work"]
 [connection signal="canceled" from="StopWork" to="." method="cancel_stop_work"]
+[connection signal="confirmed" from="ReplaceImprovement" to="." method="confirm_worker_replacement"]
+[connection signal="canceled" from="ReplaceImprovement" to="." method="cancel_worker_replacement"]
+[connection signal="confirmed" from="CityRiotWarning" to="." method="confirm_city_riot"]
+[connection signal="canceled" from="CityRiotWarning" to="." method="cancel_city_riot"]
 
 [connection signal="pressed" from="HUD/Units/Work" to="." method="start_work"]
 
@@ -720,23 +1516,28 @@ text = "Toggle unit animations"
 
 [connection signal="pressed" from="City/Contents/Navigation/Previous" to="." method="previous_city"]
 [connection signal="pressed" from="City/Contents/Navigation/Next" to="." method="next_city"]
-[connection signal="visibility_changed" from="City" to="." method="city_dialog_visibility_changed"]
-[connection signal="confirmed" from="City" to="." method="confirm_production"]
-[connection signal="canceled" from="City" to="." method="cancel_city"]
+[connection signal="id_pressed" from="MapProduction" to="." method="confirm_map_production"]
+[connection signal="id_pressed" from="MapContext" to="." method="select_tile_context_action"]
+[connection signal="gui_input" from="City/Contents/Terrain" to="." method="city_map_input"]
+[connection signal="close_requested" from="City" to="." method="close_city"]
+[connection signal="window_input" from="City" to="." method="city_window_input"]
+[connection signal="pressed" from="City/Contents/Close" to="." method="close_city"]
+[connection signal="pressed" from="City/Contents/Production" to="." method="toggle_city_production"]
+[connection signal="item_selected" from="City/Contents/ProductionPicker/Choices" to="." method="confirm_production"]
 
 [connection signal="pressed" from="City/Contents/Abandon" to="." method="request_abandon"]
-[connection signal="confirmed" from="City/Abandon" to="." method="confirm_abandon"]
-[connection signal="canceled" from="City/Abandon" to="." method="cancel_abandon"]
+[connection signal="confirmed" from="Abandon" to="." method="confirm_abandon"]
+[connection signal="canceled" from="Abandon" to="." method="cancel_abandon"]
 
 [connection signal="pressed" from="City/Contents/Hurry" to="." method="request_hurry"]
-[connection signal="confirmed" from="City/Hurry" to="." method="confirm_hurry"]
-[connection signal="canceled" from="City/Hurry" to="." method="cancel_hurry"]
+[connection signal="confirmed" from="Hurry" to="." method="confirm_hurry"]
+[connection signal="canceled" from="Hurry" to="." method="cancel_hurry"]
 
 [connection signal="pressed" from="HUD/Bar/Research" to="." method="open_research"]
-[connection signal="item_selected" from="Research/Contents/Technology" to="." method="preview_research"]
+[connection signal="item_selected" from="Research/Contents/Form/Technology" to="." method="preview_research"]
 [connection signal="confirmed" from="Research" to="." method="confirm_research"]
 [connection signal="canceled" from="Research" to="." method="cancel_research"]
-[connection signal="pressed" from="Research/Contents/Defer" to="." method="defer_research"]
+[connection signal="pressed" from="Research/Contents/Form/BigPicture" to="." method="open_research_picture"]
 
 [connection signal="pressed" from="HUD/Bar/Economy" to="." method="open_economy"]
 [connection signal="item_selected" from="Economy/Contents/Science" to="." method="preview_spending"]
@@ -748,8 +1549,9 @@ text = "Toggle unit animations"
 [connection signal="pressed" from="City/Contents/Assign" to="." method="assign_resident"]
 
 [connection signal="pressed" from="HUD/Units/CenterUnit" to="." method="center_selected_unit"]
-[connection signal="pressed" from="HUD/Units/TransportOrder" to="." method="apply_transport_order"]
-[connection signal="item_selected" from="HUD/Units/Cargo" to="." method="select_transport_unit"]
+[connection signal="pressed" from="HUD/Units/Load" to="." method="apply_transport_order"]
+[connection signal="pressed" from="HUD/Units/Unload" to="." method="apply_transport_order"]
+[connection signal="unit_selected" from="HUD/Transport/Roster" to="." method="select_transport_unit"]
 [connection signal="pressed" from="HUD/Units/Bombard" to="." method="toggle_bombard_mode"]
 [connection signal="pressed" from="HUD/Units/Rebase" to="." method="toggle_rebase_mode"]
 [connection signal="pressed" from="HUD/Units/Disband" to="." method="open_disband"]
@@ -758,15 +1560,29 @@ text = "Toggle unit animations"
 
 [connection signal="pressed" from="HUD/Bar/Diplomacy" to="." method="open_diplomacy"]
 [connection signal="item_selected" from="Diplomacy/Contents/Contacts" to="." method="update_diplomacy"]
+[connection signal="confirmed" from="Diplomacy" to="." method="close_diplomacy"]
+[connection signal="canceled" from="Diplomacy" to="." method="close_diplomacy"]
 [connection signal="pressed" from="Diplomacy/Contents/Action" to="." method="request_diplomacy"]
 [connection signal="confirmed" from="Diplomacy/Confirm" to="." method="confirm_diplomacy"]
 [connection signal="canceled" from="Diplomacy/Confirm" to="." method="cancel_diplomacy"]
 [connection signal="pressed" from="Diplomacy/Contents/Negotiate" to="." method="open_negotiation"]
-[connection signal="confirmed" from="Diplomacy/Negotiation" to="." method="submit_negotiation"]
-[connection signal="pressed" from="Diplomacy/Negotiation/Contents/Suggest" to="." method="suggest_negotiation"]
+[connection signal="pressed" from="Trade/Contents/Suggest" to="." method="suggest_negotiation"]
+[connection signal="value_changed" from="Trade/Contents/Terms/Give/Gold" to="." method="preview_trade" unbinds=1]
+[connection signal="value_changed" from="Trade/Contents/Terms/Give/GoldPerTurn" to="." method="preview_trade" unbinds=1]
+[connection signal="multi_selected" from="Trade/Contents/Terms/Give/Technologies" to="." method="preview_trade" unbinds=2]
+[connection signal="item_clicked" from="Trade/Contents/Terms/Give/SelectedTerms" to="." method="click_trade_term" binds=["Give"]]
+[connection signal="item_activated" from="Trade/Contents/Terms/Give/SelectedTerms" to="." method="remove_trade_term" binds=["Give"]]
+[connection signal="value_changed" from="Trade/Contents/Terms/Receive/Gold" to="." method="preview_trade" unbinds=1]
+[connection signal="value_changed" from="Trade/Contents/Terms/Receive/GoldPerTurn" to="." method="preview_trade" unbinds=1]
+[connection signal="multi_selected" from="Trade/Contents/Terms/Receive/Technologies" to="." method="preview_trade" unbinds=2]
+[connection signal="item_clicked" from="Trade/Contents/Terms/Receive/SelectedTerms" to="." method="click_trade_term" binds=["Receive"]]
+[connection signal="item_activated" from="Trade/Contents/Terms/Receive/SelectedTerms" to="." method="remove_trade_term" binds=["Receive"]]
+[connection signal="toggled" from="Trade/Contents/RightOfPassage" to="." method="preview_trade" unbinds=1]
+[connection signal="toggled" from="Trade/Contents/PeaceTreaty" to="." method="toggle_peace_treaty"]
+[connection signal="item_selected" from="Trade/Contents/Embargo" to="." method="preview_trade" unbinds=1]
 
-[connection signal="confirmed" from="WarMove" to="." method="confirm_war_move"]
-[connection signal="canceled" from="WarMove" to="." method="cancel_war_move"]
+[connection signal="confirmed" from="WarOrder" to="." method="confirm_war_order"]
+[connection signal="canceled" from="WarOrder" to="." method="cancel_war_order"]
 
 [connection signal="pressed" from="HUD/Units/Explore" to="." method="explore_unit"]
 [connection signal="pressed" from="HUD/Units/Automate" to="." method="automate_worker"]

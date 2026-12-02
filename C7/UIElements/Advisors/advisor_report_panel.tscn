@@ -1,6 +1,5 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=6 format=3]
 
-[ext_resource type="Script" path="res://UIElements/Advisors/AdvisorReportData.py" id="data"]
 [ext_resource type="Script" path="res://UIElements/Civ3TextureButton.py" id="button"]
 [ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="image"]
 [ext_resource type="FontFile" path="res://Fonts/NotoSans-Regular.ttf" id="font"]
@@ -17,9 +16,6 @@ bg_color = Color(0.12, 0.13, 0.14, 0.96)
 anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
-
-[node name="Data" type="Node" parent="."]
-script = ExtResource("data")
 
 [node name="Portrait" type="TextureRect" parent="."]
 offset_left = 851

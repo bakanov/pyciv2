@@ -28,6 +28,7 @@ func run_test() -> void:
     fixture.set_script(load("res://Tests/MapFixture.py"))
     root.add_child(fixture)
     assert(fixture.call("prepare"))
+    fixture.call("enable_unit_animations")
     var probe := Node.new()
     probe.set_script(load("res://Tests/HumanUnitSmoke.py"))
     root.add_child(probe)
@@ -65,10 +66,27 @@ func run_test() -> void:
         return
     await click_at(game.get_node("HUD/Units/Disband").get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
     dialog.get_ok_button().emit_signal("pressed")
-    await process_frame
+    var unit_id: int = probe.call("selected_id")
+    for frame in range(120):
+        if map.call("unit_playback_action", unit_id) == "DEATH" and map.call("animation_frame", unit_id) >= 0:
+            break
+        await process_frame
+    if not check(map.call("unit_playback_action", unit_id) == "DEATH" and not probe.call("unit_removed"),
+            "Disband did not show the living unit's death animation before removal"):
+        return
+    await RenderingServer.frame_post_draw
+    root.get_texture().get_image().save_png("res://../.tools/python-disband-animation.png")
+    var skip := InputEventAction.new()
+    skip.action = "toggle_animations"
+    skip.pressed = true
+    root.push_input(skip, true)
+    for frame in range(120):
+        if not game.call("playing_unit_animation"):
+            break
+        await process_frame
     if not check(probe.call("unit_removed"), "Disband did not remove unit"):
         return
     if not check(game.call("selected_unit") >= 0 and game.call("selected_unit") != probe.call("selected_id") and not dialog.visible, "Disband did not select another unit"):
         return
-    print("HUMAN_DISBAND_SMOKE: PASS — selection, confirmation, cancellation, disband, and state validation")
+    print("HUMAN_DISBAND_SMOKE: PASS — confirmation, cancellation, death animation, and removal after skipping playback")
     quit(0)

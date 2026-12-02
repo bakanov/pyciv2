@@ -3,6 +3,8 @@ from random import Random
 import unittest
 
 from civ3_ai.barbarian_ai import BarbarianAction as A, play_barbarian_unit, play_barbarian_turn, should_wake
+from civ3_ai.combat_ai import plan_combat
+from openciv3.unit_rules import UnitAbility
 from openciv3.visibility import TileKnowledge, unit_sight
 from openciv3.world import Overlay
 import test_combat
@@ -49,6 +51,37 @@ class BarbarianAITests(unittest.TestCase):
         self.assertEqual(result.action,A.ATTACK)
         self.assertIsNotNone(result.moves[-1].combat)
         self.assertNotIn(enemy,game.units)
+
+    def test_rerouted_barbarian_ends_on_the_combat_tile(self):
+        game, unit, enemy = test_combat.CombatTests().fixture(attacker_speed=4)
+        unit.owner = 0
+        unit.movement_remaining = 4
+        enemy.x, enemy.y = 12, 12
+        rules = game.scenario.rules
+        game.scenario.rules = replace(rules, units=(rules.units[0], replace(rules.units[1], attack=50)))
+        city = replace(game.cities[0], owner=enemy.owner, x=10, y=16)
+        game.cities = [city]
+        game.ownership = {(city.x, city.y): city.id}
+        game.visibility[0].known = {(10, 10), (10, 16)}
+        game.barbarian_activity = 3
+        self.assertEqual(plan_combat(game, unit).path.steps, ((10, 12), (10, 14), (10, 16)))
+
+        result = play_barbarian_unit(game, unit, rng=test_combat.FixedRandom([0, 0, 0.5, 0, 0]))
+        self.assertEqual(result.action, A.ATTACK)
+        self.assertEqual(result.moves[-1].attack_cue.target, (12, 12))
+        self.assertEqual((unit.previous_x, unit.previous_y), (10, 12))
+        self.assertEqual((unit.x, unit.y, unit.movement_remaining), (12, 12, 1))
+
+    def test_radar_from_the_same_stack_can_wake_a_guard(self):
+        game, guard, enemy = self.fixture()
+        enemy.x, enemy.y = 14, 10
+        rules = game.scenario.rules
+        scout = replace(rules.units[0], abilities=rules.units[0].abilities | UnitAbility.RADAR)
+        game.scenario.rules = replace(rules, units=(*rules.units, scout))
+        guard.fortified = True
+        self.assertFalse(should_wake(game, guard))
+        game.units.append(replace(guard, id=2, prototype=len(rules.units)))
+        self.assertTrue(should_wake(game, guard))
 
     def test_sedentary_defends_and_roaming_can_explore(self):
         game,unit,enemy = self.fixture()

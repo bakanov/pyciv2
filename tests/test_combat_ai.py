@@ -82,6 +82,16 @@ class CombatAITests(unittest.TestCase):
         knowledge.visible.add(far)
         self.assertIsNone(plan_camp_attack(game, unit))
 
+    def test_camp_target_does_not_require_declaring_war_on_its_occupants(self):
+        game, unit, other = self.fixture()
+        point = other.x, other.y
+        test_pathfinding.PathfindingTests().change(game, point, overlays=Overlay.BARBARIAN_CAMP)
+        game.visibility[unit.owner].visible.add(point)
+        relation = game.diplomacy.relationships[unit.owner, other.owner]
+        self.assertEqual(plan_camp_attack(game, unit).path.destination, point)
+        relation.at_war = False
+        self.assertIsNone(plan_camp_attack(game, unit))
+
     def test_stale_target_and_exhausted_route(self):
         game, unit, enemy = self.fixture()
         plan = plan_combat(game, unit)

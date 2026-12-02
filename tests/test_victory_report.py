@@ -1,5 +1,9 @@
 from dataclasses import replace
 import unittest
+from openciv3.city_lifecycle import destroy_city
+from openciv3.diplomacy_actions import establish_contact
+from openciv3.history import HistoryRecord
+from openciv3.victory import check_victory, victory_statuses
 from openciv3.victory_report import victory_report
 import test_victory
 
@@ -56,6 +60,31 @@ class VictoryReportTests(unittest.TestCase):
         game.turn += 1
         self.assertEqual(victory_report(game, city.owner).sections[0].rows[0][-1], str(game.turn))
         self.assertNotEqual(report.sections[0].rows[0][-1], str(game.turn))
-        game.players[city.owner].defeated = True
         with self.assertRaises(ValueError):
-            victory_report(game, city.owner)
+            victory_report(game, 0)
+
+    def test_defeated_player_can_review_their_score_and_known_rivals(self):
+        game, city = test_victory.VictoryTests().fixture()
+        owner = city.owner
+        known, hidden = [p for p in game.players if not p.barbarian and p.civilization != owner][:2]
+        for rival in (known, hidden):
+            rival.included = True
+        game.players[owner].contacts.clear()
+        establish_contact(game, owner, known.civilization)
+        game.history[owner] = [HistoryRecord(0, 100, 800, 0)]
+        game.history[hidden.civilization] = [HistoryRecord(0, 100, 900, 0)]
+        game.scenario.options = replace(game.scenario.options, victory_flags=8)
+
+        self.assertEqual(destroy_city(game, city).defeated, (owner,))
+        self.assertNotIn(owner, known.contacts)
+        self.assertNotIn((owner, known.civilization), game.diplomacy.relationships)
+        self.assertNotIn(owner, [status.owner for status in victory_statuses(game)])
+        report = victory_report(game, owner)
+        self.assertEqual(report.sections[0].title, 'Defeated')
+        self.assertEqual(report.sections[1].rows[0][-2:], ('Rivals still alive:', '2'))
+        self.assertEqual(report.sections[-1].rows[-1][-3:], ('800', game.scenario.civilizations[known.civilization].name, '0'))
+
+        game.turn = game.scenario.options.turn_limit
+        game.history[hidden.civilization] = [HistoryRecord(0, 100, 10, 0)]
+        self.assertEqual(check_victory(game).owner, hidden.civilization)
+        self.assertEqual(victory_report(game, owner).sections[0].title, 'Result')

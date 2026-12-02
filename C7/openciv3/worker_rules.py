@@ -5,7 +5,7 @@ from .rules import FoliageAction, TechnologyEffect, Terrain, WorkerJob, WorkerVa
 from .trade_network import TradeNetwork
 from .unit_rules import UnitOrder, UnitPrototype, UnitStrategy
 from .units import Unit
-from .world import Overlay, Tile
+from .world import IMPROVEMENT_UPGRADES, Overlay, Tile
 
 ORDERS: dict[str, UnitOrder] = {
     'BuildRoad': UnitOrder.BUILD_ROAD, 'BuildRailroad': UnitOrder.BUILD_RAILROAD,
@@ -15,6 +15,23 @@ ORDERS: dict[str, UnitOrder] = {
     'PlantForest': UnitOrder.PLANT_FOREST, 'ClearDamage': UnitOrder.CLEAR_POLLUTION,
     'BuildAirfield': UnitOrder.BUILD_AIRFIELD, 'BuildRadarTower': UnitOrder.BUILD_RADAR_TOWER,
     'BuildOutpost': UnitOrder.BUILD_OUTPOST,
+}
+_ORDER_NAMES = {key.casefold(): key for key in ORDERS}
+_ORDER_NAMES.update(buildbarricades='BuildBarricade', clearjungle='ClearWetlands', clearpollution='ClearDamage')
+_CIVILOPEDIA_ORDERS = {
+    'tfrm_mine': 'BuildMine',
+    'tfrm_irrigation': 'Irrigate',
+    'tfrm_fortress': 'BuildFortress',
+    'tfrm_road': 'BuildRoad',
+    'tfrm_railroad': 'BuildRailroad',
+    'tfrm_plant_forest': 'PlantForest',
+    'tfrm_clear_forest': 'ClearForest',
+    'tfrm_clear_jungle': 'ClearWetlands',
+    'tfrm_clear_pollution': 'ClearDamage',
+    'tfrm_airfield': 'BuildAirfield',
+    'tfrm_radar_tower': 'BuildRadarTower',
+    'tfrm_outpost': 'BuildOutpost',
+    'tfrm_barricades': 'BuildBarricade',
 }
 WORKER_ORDERS = UnitOrder(sum(ORDERS.values()))
 
@@ -34,7 +51,9 @@ DEFAULT_VALIDATORS: dict[str, tuple[WorkerValidator, ...]] = {
 
 
 def order_key(job: WorkerJob) -> str:
-    return job.order.replace(' ', '')
+    """Resolve the order label or its stable Civ III Civilopedia identifier."""
+    label = ''.join(job.order.split())
+    return _ORDER_NAMES.get(label.casefold(), _CIVILOPEDIA_ORDERS.get(job.civilopedia_entry.casefold(), label))
 
 
 def is_worker_prototype(kind: UnitPrototype) -> bool:
@@ -46,6 +65,20 @@ def is_worker_prototype(kind: UnitPrototype) -> bool:
 
 def improvement_for(job: WorkerJob) -> Overlay:
     return job.improvement if job.improvement is not None else IMPROVEMENTS.get(order_key(job), Overlay(0))
+
+
+def improvement_layer(improvement: Overlay) -> Overlay:
+    for layer in (Overlay.ROAD | Overlay.RAILROAD, Overlay.MINE | Overlay.IRRIGATION,
+                  Overlay.FORTRESS | Overlay.BARRICADE, INSTALLATION_FLAGS):
+        if improvement & layer:
+            return layer
+    return improvement
+
+
+def replaced_improvements(tile: Tile, job: WorkerJob) -> Overlay:
+    improvement = improvement_for(job)
+    upgraded = IMPROVEMENT_UPGRADES.get(improvement, Overlay(0))
+    return tile.overlays & improvement_layer(improvement) & ~(improvement | upgraded)
 
 
 def improvement_yield(terrain: Terrain, flag: Overlay) -> Yield:
@@ -64,6 +97,9 @@ def improvement_yield(terrain: Terrain, flag: Overlay) -> Yield:
 def worker_speed(game: GameState, unit: Unit) -> float:
     player = game.players[unit.owner]
     speed = 1.0 if unit.nationality != unit.owner else 2.0
+    strength = game.scenario.rules.units[unit.prototype].worker_strength
+    if strength > 0:
+        speed *= strength
     if 'Industrious' in game.scenario.civilizations[unit.owner].traits:
         speed *= 1.5
     speed *= game.scenario.rules.governments[player.government].worker_rate / 2

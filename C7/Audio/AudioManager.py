@@ -5,12 +5,7 @@ from typing import cast
 
 from py4godot.classes import gdclass
 from py4godot.classes.AudioServer import AudioServer
-from py4godot.classes.AudioStream import AudioStream
-from py4godot.classes.AudioStreamMP3 import AudioStreamMP3
-from py4godot.classes.AudioStreamOggVorbis import AudioStreamOggVorbis
 from py4godot.classes.AudioStreamPlayer import AudioStreamPlayer
-from py4godot.classes.AudioStreamWAV import AudioStreamWAV
-from py4godot.classes.FileAccess import FileAccess
 from py4godot.classes.Node import Node
 
 
@@ -25,7 +20,6 @@ POLYPHONY = {"Sfx": 32, "UI": 8, "Ambience": 8}
 class AudioManager(Node):
     _services: Node
     _paths: dict[str, str]
-    _streams: dict[str, AudioStream]
     _music: AudioStreamPlayer
     _channels: dict[str, list[AudioStreamPlayer]]
 
@@ -36,24 +30,32 @@ class AudioManager(Node):
         self.reload_catalog()
         for bus in VOLUME_KEYS:
             self.set_volume_percent(bus, self.get_volume(bus))
+        self._music.call("handle_main_window_close")
 
     def _exit_tree(self) -> None:
         self.stop_music()
         for players in self._channels.values():
             for player in players:
-                player.stop()
+                self._music.call("stop_stream", player)
         self._channels.clear()
-        self._streams.clear()
+        self._music.call("clear_streams")
 
     def reload_catalog(self) -> None:
+        self.clear_playback()
+        self._paths = json.loads(str(self._services.call("GetAudioCatalog")))
+
+    def clear_playback(self) -> None:
         self.stop_music()
         for players in self._channels.values():
             for player in players:
-                player.stop()
+                self._music.call("stop_stream", player)
                 player.queue_free()
             players.clear()
-        self._streams = {}
-        self._paths = json.loads(str(self._services.call("GetAudioCatalog")))
+        self._music.call("clear_streams")
+
+    def request_quit(self) -> None:
+        # The native handler calls clear_playback back on this Python node.
+        self._music.call_deferred("request_quit")
 
     def get_volume(self, bus: str) -> int:
         if bus not in VOLUME_KEYS:
@@ -78,49 +80,31 @@ class AudioManager(Node):
     def resolve_key(self, key: str) -> str:
         return self._paths.get(key, "")
 
-    def load_stream(self, relative_path: str) -> AudioStream | None:
+    def cache_path(self, relative_path: str) -> str:
         if not relative_path:
-            return None
-        if relative_path in self._streams:
-            return self._streams[relative_path]
+            return ""
         path = str(self._services.call("ResolveAudioFile", relative_path))
-        if not path:
-            return None
-        extension = path.lower()
-        if extension.endswith(".wav"):
-            stream = AudioStreamWAV.load_from_file(path)
-        elif extension.endswith(".mp3"):
-            stream = AudioStreamMP3.new()
-            stream.data = FileAccess.get_file_as_bytes(path)
-            if stream.get_length() <= 0:
-                return None
-            stream.loop = True
-        elif extension.endswith(".ogg") or extension.endswith(".oga"):
-            stream = AudioStreamOggVorbis.load_from_file(path)
-            if stream:
-                stream.loop = True
-        else:
-            raise ValueError("Unsupported audio file: " + relative_path)
-        if stream:
-            self._streams[relative_path] = stream
-        return stream
+        # Scenario overlays can resolve the same relative path to different files.
+        return path if path and self._music.call("cache_stream", path) else ""
 
     def play_music(self, key: str) -> None:
-        stream = self.load_stream(self.resolve_key(key))
-        if stream:
+        path = self.cache_path(self.resolve_key(key))
+        if path:
             self.stop_music()
-            self._music.stream = stream
-            self._music.play()
+            self._music.call("play_cached", path, self._music)
 
     def stop_music(self) -> None:
-        self._music.stop()
+        self._music.call("stop_stream", self._music)
 
     def play_sound(self, bus: str, key: str) -> None:
         self.play_path(bus, self.resolve_key(key))
 
     def play_path(self, bus: str, path: str) -> None:
-        stream = self.load_stream(path)
-        if stream is None:
+        self.play_sample(bus, path, 1.0, 0.0)
+
+    def play_sample(self, bus: str, path: str, pitch_scale: float, volume_db: float) -> None:
+        filename = self.cache_path(path)
+        if not filename:
             return
         players = self._channels.get(bus)
         if players is None:
@@ -134,7 +118,8 @@ class AudioManager(Node):
             self.add_child(player)
         else:
             player = players.pop(0)
-            player.stop()
+            self._music.call("stop_stream", player)
         players.append(player)
-        player.stream = stream
-        player.play()
+        player.pitch_scale = pitch_scale
+        player.volume_db = volume_db
+        self._music.call("play_cached", filename, player)

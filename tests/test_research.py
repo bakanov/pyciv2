@@ -162,11 +162,19 @@ class ResearchTests(unittest.TestCase):
         game, player = self.fixture()
         game.scenario.rules = replace(game.scenario.rules,
             worker_jobs=(WorkerJob('Rail', '', 1, 0, (), 'BuildRailroad'),))
-        game.world = replace(game.world, tiles=tuple(replace(tile, overlays=Overlay.RAILROAD)
-            if (tile.x, tile.y) == (12, 10) else tile for tile in game.world.tiles))
+        city = (10, 10)
+        overlays = {city: Overlay.ROAD, (12, 10): Overlay.RAILROAD}
+        game.world = replace(game.world, tiles=tuple(
+            replace(tile, overlays=overlays[(tile.x, tile.y)]) if (tile.x, tile.y) in overlays else tile
+            for tile in game.world.tiles))
+        rival = next(knowledge for owner, knowledge in game.visibility.items() if owner not in (0, player.civilization))
+        rival.reveal(game.world, {city})
+        rival.visible.discard(city)
+
         acquire_technology(game, player, 0)
-        self.assertTrue(game.world.tile_at(10, 10).overlays & Overlay.RAILROAD)
-        self.assertTrue(game.visibility[player.civilization].known_overlays[10, 10] & Overlay.RAILROAD)
+        self.assertTrue(game.world.tile_at(*city).overlays & Overlay.RAILROAD)
+        self.assertTrue(game.visibility[player.civilization].known_overlays[city] & Overlay.RAILROAD)
+        self.assertEqual(rival.known_overlays[city], Overlay.ROAD)
         self.assertIs(game.scenario.world, game.world)
 
     def fixture(self):

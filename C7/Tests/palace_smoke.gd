@@ -17,16 +17,6 @@ func run_test() -> void:
         if current_scene.call("awaiting_human"):
             break
     assert(current_scene.call("awaiting_human"))
-    var settings := Node.new()
-    settings.set_script(load("res://Tests/PalaceSmoke.py"))
-    root.add_child(settings)
-    settings.call("standalone", true)
-    current_scene.get_node("HUD/Bar/Palace").emit_signal("pressed")
-    await process_frame
-    var error := current_scene.get_node("HUD/PalaceView/LoadError")
-    assert(error.visible)
-    error.hide()
-    settings.call("standalone", false)
     current_scene.get_node("HUD/Bar/Palace").emit_signal("pressed")
     await process_frame
     var palace := current_scene.get_node("HUD/PalaceView")
@@ -69,7 +59,6 @@ func run_test() -> void:
     assert(palace.visible and layer.call("placed_count") == 1)
     print("PALACE_SMOKE: PASS — gameplay, mouse preview and placement, culture switch, close and keyboard reopen")
     current_scene.queue_free()
-    settings.queue_free()
     fixture.queue_free()
     await process_frame
     quit(0)

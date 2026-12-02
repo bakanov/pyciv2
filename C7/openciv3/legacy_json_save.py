@@ -9,10 +9,13 @@ from zipfile import ZipFile, is_zipfile
 
 from .binary import Record
 from .borders import calculate_ownership, expansion_level
-from .cities import City, CityBuilding, Resident, built_great_wonders
+from .calendar import TimeUnit
+from .cities import City, CityBuilding, Resident, built_great_wonders, restore_biq_wealth
 from .building_effects import culture_rates
 from .citizen_allocation import allocate_citizens
 from .citizen_moods import recalculate_all_moods
+from .city_roads import connect_city_roads
+from .civ3_paths import case_insensitive_path
 from .diplomacy import Relationship, initialize_diplomacy
 from .game_state import GameState
 from .history import HistoryRecord
@@ -21,10 +24,12 @@ from .json_rules import (
     TERRAIN_KEYS, boolean, decode_standalone_scenario, identifiers, integer,
     object_field, records, reference, strings, text,
 )
-from .media import Json, MediaCatalog, case_insensitive_file, read_object
+from .json_io import Json, read_object
+from .media import MediaCatalog, case_insensitive_file
 from .pedia import PediaIcons
 from .players import Player
 from .recurring_deals import DealDirection, DealKind, DealType, RecurringDeal
+from .rules import Technology, TechnologyEffect
 from .savegame import MAX_SAVE_BYTES
 from .victory import VictoryResult
 from .visibility import TileKnowledge, update_visibility
@@ -32,7 +37,7 @@ from .scenario import Scenario
 from .scenario_model import CITY_ELIMINATION, VICTORY_POINT_SCORING, WONDER_VICTORY
 from .scenario_model import DEFAULT_ERA_IDENTIFIERS as ERAS, ScenarioDefinition
 from .standalone import load_ruleset
-from .unit_rules import UnitOrder
+from .unit_rules import UnitOrder, UnitPrototype
 from .units import Unit, UnitFacing
 from .world import OVERLAY_KEYS, Overlay, OwnerKind, StartingLocation, Tile, WorldMap
 from .world_textures import assign_textures
@@ -46,6 +51,8 @@ _UNIT_HEADINGS: dict[str, UnitFacing] = {
 
 _RIVERS = ('North', 'Northeast', 'East', 'Southeast', 'South', 'Southwest', 'West', 'Northwest')
 
+_LEGACY_TECH_EFFECTS = (TechnologyEffect.BRIDGES | TechnologyEffect.DOUBLE_WEALTH
+                        | TechnologyEffect.FIRST_DISCOVERY_BONUS | TechnologyEffect.OPTIONAL_FOR_ERA)
 
 
 @dataclass(frozen=True)
@@ -137,7 +144,13 @@ def decode_legacy_world(root: dict[str, Json], source: Path) -> LegacyWorld:
         rivers = sum(1 << index for index, name in enumerate(_RIVERS) if 'river' + name in features)
         bonuses = sum(bit for name, bit in (('bonusShield', 1), ('snowCapped', 16), ('pineForest', 32))
                       if name in features)
+        # C# saves record all eight crossings. The authored map layout stores
+        # cardinal crossings in the bonuses field in north, west, east, south order.
+        bonuses |= sum(1 << (8 + index) for index, direction in enumerate((0, 6, 2, 4))
+                       if rivers & (1 << direction))
         overlays = _decode_overlays(overlay_keys)
+        if 'barbarianCamp' in features:
+            overlays |= Overlay.BARBARIAN_CAMP
         base = reference(row, 'baseTerrain', terrains)
         if base < 0:
             raise ValueError(f'Legacy tile {tile_id} has no base terrain')
@@ -158,7 +171,7 @@ def decode_legacy_world(root: dict[str, Json], source: Path) -> LegacyWorld:
                      False, seed, size.civilization_count if size else len(starts),
                      size.civilization_distance if size else 0, (),
                      tuple(tiles[x, y] for y in range(height) for x in range(y % 2, width, 2)),
-                     (), (), starts)
+                     (), (), starts, biq_river_crossings=True)
     if len(textures) < len(tiles):
         world = assign_textures(world)
     world = replace(world, tiles=tuple(
@@ -303,6 +316,7 @@ def decode_legacy_cities(root: dict[str, Json], definition: ScenarioDefinition) 
     citizen_types = identifiers(records(root, 'citizenTypes'), 'id')
     default_citizen = next((i for i, rule in enumerate(definition.rules.citizens) if rule.default_citizen), 0)
     rules = definition.rules.global_rules[0]
+    calendar = definition.options.calendar
     rows = records(root, 'cities')
     identifiers(rows, 'id')
     cities: list[City] = []
@@ -337,8 +351,12 @@ def decode_legacy_cities(root: dict[str, Json], definition: ScenarioDefinition) 
             builder = reference(item, 'builtByPlayer', owners)
             if building < 0:
                 raise ValueError(f'Missing building in legacy city {city_id}')
+            built_at = integer(item, 'year')
+            # The C# BIQ importer uses zero for buildings of unknown age.
+            if calendar.unit != TimeUnit.YEARS and built_at == 0:
+                built_at = calendar.start
             city.buildings.append(CityBuilding(building, owner if builder < 0 else builder,
-                                               integer(item, 'year'), integer(item, 'totalCulture')))
+                                               calendar.date_from_raw(built_at).year, integer(item, 'totalCulture')))
         for resident in records(row, 'residents') if 'residents' in row else ():
             citizen = reference(resident, 'citizenType', citizen_types)
             nationality = civilizations.get(text(resident, 'nationality'), owner)
@@ -352,6 +370,7 @@ def decode_legacy_cities(root: dict[str, Json], definition: ScenarioDefinition) 
             city.residents.extend(Resident(default_citizen, owner, index) for _ in range(integer(row, 'size')))
         city.level = 1 + int(city.size > rules.maximum_level1_city_size) + int(city.size > rules.maximum_level2_city_size)
         cities.append(city)
+    restore_biq_wealth(cities, definition.rules)
     return cities
 
 
@@ -361,10 +380,103 @@ _DEAL_KINDS = dict(zip(
 ))
 
 
-def decode_legacy_game(root: dict[str, Json], source: Path, *, encoding: str = 'cp1252') -> GameState:
+def _technology_key(tech: Technology) -> tuple[str, str, int, int, int, int, TechnologyEffect]:
+    return (tech.name, tech.civilopedia_entry, tech.cost, tech.era, tech.x, tech.y,
+            tech.effects & _LEGACY_TECH_EFFECTS)
+
+
+def _matches_legacy_technology(saved: Technology, original: Technology) -> bool:
+    if _technology_key(saved) != _technology_key(original):
+        return False
+    expected = original.prerequisites
+    # Older C# exports wrote the third prerequisite again in the fourth slot.
+    return (saved.prerequisites == expected or
+            (len(expected) == 4 and saved.prerequisites == (*expected[:3], expected[2])))
+
+
+def _unit_key(unit: UnitPrototype) -> tuple[object, ...]:
+    return (unit.name, unit.civilopedia_entry, unit.domain, unit.prerequisite,
+            unit.attack, unit.defense, unit.movement, unit.shield_cost,
+            unit.population_cost, unit.capacity, unit.bombard_strength,
+            unit.bombard_range, unit.rate_of_fire, unit.hp_bonus)
+
+
+def _restore_original_rules(definition: ScenarioDefinition, civ3_root: Path,
+                            root: dict[str, Json]) -> None:
+    """Recover rules lost by the C# exporter when the original catalog matches."""
+    saved = definition.rules.technologies
+    if not saved:
+        return
+    default_biq = case_insensitive_file(civ3_root, 'Conquests/conquests.biq')
+    candidates = [default_biq] if default_biq is not None else []
+    for folder in ('Conquests/Conquests', 'Conquests/Scenarios'):
+        directory = case_insensitive_path(civ3_root, folder)
+        if directory is not None and directory.is_dir():
+            try:
+                candidates.extend(path for path in directory.iterdir() if path.suffix.casefold() == '.biq')
+            except OSError:
+                continue
+    matches: list[tuple[Technology, ...]] = []
+    unit_matches: list[tuple[bool, ...]] = []
+    saved_units = definition.rules.units
+    missing_support = tuple(i for i, row in enumerate(records(root, 'unitPrototypes'))
+                            if 'requireSupport' not in row)
+    unit_keys = tuple(map(_unit_key, saved_units)) if missing_support else ()
+    for candidate in candidates:
+        try:
+            original = Scenario.load(candidate)
+            rows = original.sections.get('TECH', ())
+            if len(rows) != len(saved):
+                continue
+            technologies = tuple(Technology.from_record(Record(row, 'TECH', original.encoding)) for row in rows)
+        except (OSError, ValueError):
+            continue
+        if not all(_matches_legacy_technology(tech, original_tech)
+                   for tech, original_tech in zip(saved, technologies, strict=True)):
+            continue
+        matches.append(technologies)
+        unit_rows = original.sections.get('PRTO', ())
+        if not unit_keys or len(unit_rows) < len(unit_keys):
+            continue
+        try:
+            # C# can omit trailing scenario prototypes from the export.
+            units = tuple(UnitPrototype.from_record(Record(row, 'PRTO', original.encoding))
+                          for row in unit_rows[:len(unit_keys)])
+        except ValueError:
+            continue
+        if tuple(map(_unit_key, units)) == unit_keys:
+            unit_matches.append(tuple(units[i].require_support for i in missing_support))
+    if not matches:
+        return
+
+    # Installed variants can serialize to the same catalog. Restore only rules
+    # they agree on and retain any extra effects already recorded in the save.
+    recovered: list[Technology] = []
+    for tech, originals in zip(saved, zip(*matches, strict=True), strict=True):
+        first, *others = originals
+        effects = first.effects & ~_LEGACY_TECH_EFFECTS
+        prerequisites = first.prerequisites
+        for variant in others:
+            effects &= variant.effects
+            if variant.prerequisites != prerequisites:
+                prerequisites = tech.prerequisites
+        recovered.append(replace(tech, effects=tech.effects | effects, prerequisites=prerequisites))
+    restored_units = list(saved_units)
+    if unit_matches:
+        for i, flags in zip(missing_support, zip(*unit_matches, strict=True), strict=True):
+            if all(flag == flags[0] for flag in flags):
+                restored_units[i] = replace(saved_units[i], require_support=flags[0])
+    definition.rules = replace(definition.rules, technologies=tuple(recovered),
+                               units=tuple(restored_units))
+
+
+def decode_legacy_game(root: dict[str, Json], source: Path, *, encoding: str = 'cp1252',
+                       civ3_root: Path | None = None) -> GameState:
     """Rebuild the saved world and validate it before handing it to the turn engine."""
     saved = decode_legacy_world(root, source)
     scenario = saved.definition
+    if civ3_root is not None:
+        _restore_original_rules(scenario, civ3_root, root)
     # The save is Unicode; its companion scenario art catalogs can still use
     # the configured Civilization III code page.
     lookup(encoding)
@@ -380,6 +492,8 @@ def decode_legacy_game(root: dict[str, Json], source: Path, *, encoding: str = '
     human = humans[0]
     units = decode_legacy_units(root, scenario)
     cities = decode_legacy_cities(root, scenario)
+    world = connect_city_roads(world, cities, players, scenario.rules)
+    scenario.world = world
     turn = integer(root, 'turnNumber')
     year = scenario.options.calendar.date(turn).year
     conditions = object_field(root, 'victoryConditions')
@@ -452,10 +566,13 @@ def decode_legacy_game(root: dict[str, Json], source: Path, *, encoding: str = '
         owner = owners[text(row, 'id')]
         knowledge = visibility[owner]
         known = records(row, 'tileKnowledge') if 'tileKnowledge' in row else ()
-        knowledge.reveal(world, {_position(item) for item in known})
-        # The legacy serializer omits empty improvement lists. Initialize every
-        # explored tile as empty before applying the saved last-seen snapshot.
-        knowledge.known_overlays = dict.fromkeys(knowledge.known, Overlay(0))
+        # C# saves can contain off-map fog coordinates near an unwrapped edge.
+        knowledge.reveal(world, {(tile.x, tile.y) for item in known
+                                 if (tile := world.tile_at(*_position(item))) is not None})
+        # C# draws camps from the current map on explored tiles. Other
+        # improvements come from the saved last-seen snapshot, when present.
+        knowledge.known_overlays = {point: flags & Overlay.BARBARIAN_CAMP
+                                    for point, flags in knowledge.known_overlays.items()}
         knowledge.known_ruins.clear()
         for tile_id, raw_overlays in object_field(row, 'knownTerrainImprovements').items():
             point = saved.tile_positions.get(tile_id)
@@ -463,11 +580,18 @@ def decode_legacy_game(root: dict[str, Json], source: Path, *, encoding: str = '
                 raise ValueError(f'Unknown legacy tile ID in map knowledge: {tile_id}')
             if point in knowledge.known:
                 keys = strings({'overlays': raw_overlays}, 'overlays')
-                knowledge.known_overlays[point] = _decode_overlays(keys)
+                knowledge.known_overlays[point] |= _decode_overlays(keys)
                 if 'ruins' in keys:
                     knowledge.known_ruins.add(point)
+        if players[owner].defeated:
+            # C# can save a defeated player's old outgoing relationships.
+            continue
         for key, raw in object_field(row, 'playerRelationships').items():
             rival = reference({'id': key}, 'id', owners)
+            if rival < 0:
+                raise ValueError('Legacy relationship has no opposing player')
+            if players[rival].defeated:
+                continue
             if not isinstance(raw, dict):
                 raise ValueError('Legacy relationship must be an object')
             players[owner].contacts.add(rival)
@@ -518,38 +642,49 @@ def decode_legacy_game(root: dict[str, Json], source: Path, *, encoding: str = '
 
 
 def repair_legacy_building_icons(game: GameState, media: MediaCatalog) -> None:
-    """Recover old zero rows only when installed BIQ building IDs match the save."""
+    """Recover missing atlas rows from the installed Civilization III catalog."""
     scenario = game.scenario
     rules = scenario.rules
     root = media.settings.civ3_root
-    if root is None or media.settings.standalone or sum(building.icon_row == 0 for building in rules.buildings) < 2:
+    if root is None:
         return
-    default_biq = case_insensitive_file(root, 'Conquests/conquests.biq')
-    if default_biq is None:
+    ambiguous_zeros = sum(building.icon_row == 0 for building in rules.buildings) > 1
+    missing = {index for index, building in enumerate(rules.buildings)
+               if building.icon_row < 0 or ambiguous_zeros and building.icon_row == 0}
+    if not missing:
         return
     encoding = scenario.scenario.encoding
+    catalog = MediaCatalog(media.project, media.settings)
+    catalog.mod_paths = list(scenario.options.mod_paths)
     try:
-        original = Scenario.load(default_biq, encoding)
-        original_rows = [(index, Record(row, 'BLDG', encoding).text(100, 32))
-                         for index, row in enumerate(original.sections.get('BLDG', ()))]
-        original_rows = [(index, key) for index, key in original_rows if key != 'BLDG_Wealth']
-        if [key for _, key in original_rows] != [building.civilopedia_entry for building in rules.buildings]:
-            return
-        catalog = MediaCatalog(media.project, media.settings)
-        catalog.mod_paths = list(scenario.options.mod_paths)
         pedia = PediaIcons.load_layers(catalog.resolve_all('Text/PediaIcons.txt', required=False), encoding)
     except (OSError, ValueError):
-        return
-    scenario.rules = replace(rules, buildings=tuple(
-        replace(building, icon_row=pedia.building_row(key, row)) if building.icon_row == 0 else building
-        for building, (row, key) in zip(rules.buildings, original_rows, strict=True)))
+        pedia = PediaIcons()
+    resolved = {index: row for index in missing
+                if (row := pedia.building_rows.get(rules.buildings[index].civilopedia_entry, -1)) >= 0}
+    unresolved = missing - resolved.keys()
+    if unresolved and (default_biq := case_insensitive_file(root, 'Conquests/conquests.biq')) is not None:
+        # Older catalogs imply rows by BIQ order. Use this only for an exact match.
+        try:
+            original = Scenario.load(default_biq, encoding)
+            original_rows = [(index, Record(row, 'BLDG', encoding).text(100, 32))
+                             for index, row in enumerate(original.sections.get('BLDG', ()))]
+        except (OSError, ValueError):
+            original_rows = []
+        original_rows = [(index, key) for index, key in original_rows if key.casefold() != 'bldg_wealth']
+        if [key for _, key in original_rows] == [building.civilopedia_entry for building in rules.buildings]:
+            resolved.update((index, original_rows[index][0]) for index in unresolved)
+    if resolved:
+        scenario.rules = replace(rules, buildings=tuple(
+            replace(building, icon_row=resolved[index]) if index in resolved else building
+            for index, building in enumerate(rules.buildings)))
 
 
-def load_legacy_json(path: Path, *, encoding: str = 'cp1252') -> GameState:
+def load_legacy_json(path: Path, *, encoding: str = 'cp1252', civ3_root: Path | None = None) -> GameState:
     if path.stat().st_size > MAX_SAVE_BYTES:
         raise ValueError('Legacy JSON save exceeds the supported size')
     if path.suffix.lower() != '.zip' or not is_zipfile(path):
-        return decode_legacy_game(read_object(path), path, encoding=encoding)
+        return decode_legacy_game(read_object(path), path, encoding=encoding, civ3_root=civ3_root)
     with ZipFile(path) as archive:
         entries = [entry for entry in archive.infolist()
                    if not entry.is_dir() and Path(entry.filename).suffix.lower() == '.json']
@@ -565,4 +700,4 @@ def load_legacy_json(path: Path, *, encoding: str = 'cp1252') -> GameState:
     root = cast(Json, json.loads(raw.decode('utf-8-sig')))
     if not isinstance(root, dict):
         raise ValueError('Expected a legacy save JSON object')
-    return decode_legacy_game(root, path, encoding=encoding)
+    return decode_legacy_game(root, path, encoding=encoding, civ3_root=civ3_root)

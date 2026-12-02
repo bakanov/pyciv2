@@ -483,9 +483,16 @@ def decode_buildings(root: dict[str, Json], technologies: dict[str, int],
     result: list[Building] = []
     for row in rows:
         effects = BuildingEffect(0)
+        extra_naval_movement = 0
         for group in ('flags', 'traits', 'wonderFlags'):
             for flag in strings(row, group):
-                if flag in {'providesWalls', 'increasedArmyValue'}:
+                if group == 'wonderFlags' and flag == 'reducesCorruption':
+                    effects |= BuildingEffect.FORBIDDEN_PALACE
+                    continue
+                if flag == 'plusTwoShipMovement':
+                    extra_naval_movement = 2
+                    continue
+                if flag in {'providesWalls', 'increasedArmyValue', 'doubleCityDefenses'}:
                     continue
                 if flag == 'canOnlyBeBuiltInTowns':
                     effects |= BuildingEffect.TOWNS_ONLY
@@ -516,8 +523,6 @@ def decode_buildings(root: dict[str, Json], technologies: dict[str, int],
         elif research_bonus == 1.0:
             effects |= BuildingEffect.DOUBLES_RESEARCH_OUTPUT
         requirements = behaviors(row, 'productionPrerequisites', 'production_rules', production_rules)
-        if requirements is not None and requirements & BuildingEffect.FORBIDDEN_PALACE:
-            effects |= BuildingEffect.FORBIDDEN_PALACE
         required = tuple(reference({'resource': name}, 'resource', resources)
                          for name in strings(row, 'requiredResources'))
         if len(required) > 2:
@@ -557,6 +562,7 @@ def decode_buildings(root: dict[str, Json], technologies: dict[str, int],
             unit_produced=produced, unit_frequency=integer(row, 'unitFrequency') if produced >= 0 else 0,
             commerce_bonus=commerce_bonus, research_bonus=research_bonus, luxury_bonus=luxury_bonus,
             population_cost=integer(row, 'populationCost'),
+            extra_naval_movement=extra_naval_movement,
             production_requirements=requirements, provides_walls='providesWalls' in strings(row, 'flags'),
             unit_production_effects=behaviors(row, 'onFinishedUnitProduction', 'unit_production_effects', unit_effects),
             water_yield_effects=behaviors(row, 'tileModifiers', 'tile_modifiers', tile_effects),

@@ -4,10 +4,10 @@ from typing import Literal
 
 from .cities import City, Resident
 from .city_lifecycle import CityDestruction, destroy_city
-from .city_economy import city_production, production_turns
+from .city_economy import city_production, production_forecast
 from .corruption import corruption_levels
-from .production_cost import city_building_cost, unit_cost
-from .citizen_orders import CitizenAssignment, assignments, assignments_at, assign_citizen_at_state, assign_citizen_state
+from .production_cost import city_building_cost, city_unit_cost
+from .citizen_orders import CitizenAssignment, assignments, assignments_at, assign_citizen_at_state, assign_citizen_state, assign_city_tile
 from .hydrology import Hydrology
 from .inflows import Inflow, WealthRule
 from .hurry_production import HurryQuote, hurry_quote, hurry_production_state
@@ -29,6 +29,20 @@ class ProductionOption:
     name: str
 
 
+@dataclass(frozen=True)
+class ProductionDetails:
+    caption: str
+    cost: int | None
+    estimate: str
+    population_needed: int | None = None
+
+    def label(self) -> str:
+        if self.cost is not None:
+            estimate = self.estimate if self.population_needed is None else f'needs population {self.population_needed}'
+            return f'{self.caption} · {self.cost} shields · {estimate}'
+        return f'{self.caption} · {self.estimate}' if self.estimate else self.caption
+
+
 @dataclass
 class HumanCities:
     controller: TurnController
@@ -37,7 +51,7 @@ class HumanCities:
         game = self.controller.game
         turn = self.controller.human_turn
         city = next((city for city in game.cities if city.id == request.city), None)
-        if (turn is None or turn.defeated or turn.turn != request.turn or game.turn != request.turn
+        if (game.observer_mode or turn is None or turn.defeated or turn.turn != request.turn or game.turn != request.turn
                 or game.players[game.human_player].has_played_current_turn
                 or city is None or city.owner != game.human_player or city.size <= 0):
             raise ValueError('City management requires an owned city during your current turn')
@@ -70,30 +84,38 @@ class HumanCities:
 
     def production_labels(self, request: CityRequest,
                           options: tuple[ProductionOption, ...]) -> tuple[str, ...]:
+        return tuple(details.label() for details in self.production_details(request, options))
+
+    def production_details(self, request: CityRequest,
+                           options: tuple[ProductionOption, ...]) -> tuple[ProductionDetails, ...]:
         city = self.city(request)
         game = self.controller.game
         rules = game.scenario.rules
-        player = game.players[city.owner]
-        difficulty = game.scenario.difficulties[game.difficulty]
         useful = city_production(game, city, corruption_levels(game)[city.id]).useful
-        labels: list[str] = []
+        details: list[ProductionDetails] = []
         for option in options:
             name = option.name
-            cost = 0
             if option.kind == 'unit':
                 unit = rules.units[option.index]
                 attack = f'{unit.attack} ({unit.bombard_strength})' if unit.bombard_strength else str(unit.attack)
                 name = f'{name} [{attack}/{unit.defense}/{unit.movement}]'
-                cost = unit_cost(unit, player.human, difficulty)
+                cost = city_unit_cost(game, city, unit)
+                population_cost = unit.population_cost
             elif option.kind == 'building':
-                cost = city_building_cost(game, city, rules.buildings[option.index])
+                building = rules.buildings[option.index]
+                cost = city_building_cost(game, city, building)
+                population_cost = building.population_cost
             else:
-                labels.append(f'{name} · converts production to gold' if rules.global_rules[0].wealth is WealthRule.COMMERCE else name)
+                estimate = 'converts production to gold' if rules.global_rules[0].wealth is WealthRule.COMMERCE else ''
+                details.append(ProductionDetails(name, None, estimate))
                 continue
-            turns = production_turns(cost, city.shields_stored, useful)
-            estimate = 'stalled' if turns is None else f'{turns} turn' if turns == 1 else f'{turns} turns'
-            labels.append(f'{name} · {cost} shields · {estimate}')
-        return tuple(labels)
+            turns, population_needed = production_forecast(city, cost, population_cost, useful)
+            if population_needed is not None:
+                estimate = f'Pop. {population_needed}+'
+            else:
+                estimate = 'stalled' if turns is None else '1 turn' if turns == 1 else f'{turns} turns'
+            details.append(ProductionDetails(name, cost, estimate, population_needed))
+        return tuple(details)
 
     def choose(self, request: CityRequest, option: ProductionOption) -> TurnController:
         city = self.city(request)
@@ -134,6 +156,9 @@ class HumanCities:
 
     def citizen_choices(self, request: CityRequest, resident: Resident) -> tuple[CitizenAssignment, ...]:
         return assignments(self.controller.game, self.city(request), resident)
+
+    def assign_tile(self, request: CityRequest, x: int, y: int) -> None:
+        assign_city_tile(self.controller.game, self.city(request), (x, y))
 
     def citizen_choices_at(self, request: CityRequest, resident_index: int) -> tuple[CitizenAssignment, ...]:
         return assignments_at(self.controller.game, self.city(request), resident_index)

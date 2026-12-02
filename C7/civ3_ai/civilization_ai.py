@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from random import Random
 
-from openciv3.air_missions import AirBase, can_rebase, rebase_aircraft, rebase_destination
+from openciv3.air_missions import AirBase, can_rebase, rebase_aircraft, rebase_options
 from openciv3.bombardment import BombardKind, BombardResult, bombard_target, can_bombard, fire_bombardment
 from .combat_ai import CombatPlan, advance_combat_plan, plan_camp_attack, plan_combat
 from .defender_ai import DefensePlan, advance_defense_plan, defend_in_place, plan_city_defense
@@ -21,11 +21,15 @@ from openciv3.game_state import GameState
 from strategy.grid import distance
 from openciv3.pathfinding import EPSILON
 from openciv3.research import pick_ai_research_state
+from openciv3.treasure import is_treasure
 from .settler_ai import SettlerStatus, advance_settler, play_escort_state, recruit_escort
 from .strategic_ai import StrategyUpdate, reevaluate_priorities_state
-from openciv3.trading import TradeDeal, execute_deal_state, propose_resource_trade, propose_technology_trade
+from .treasure_ai import move_treasure_escorts
+from openciv3.trading import (
+    TradeDeal, execute_deal_state, proposal_values, propose_resource_trade, propose_technology_trade,
+)
 from openciv3.turn_phases import end_player_movement_state
-from openciv3.unit_missions import assign_escort_state, plan_settler
+from openciv3.unit_missions import plan_settler
 from openciv3.unit_movement import MoveResult
 from openciv3.unit_entry import can_defend_on_land
 from openciv3.scenario_model import REGICIDE_MODES
@@ -33,8 +37,9 @@ from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder
 from openciv3.unit_turns import skip_unit_turn
 from openciv3.units import Unit
 from .worker_ai import WorkerPlan, advance_worker_plan, plan_worker
-from openciv3.worker_rules import is_worker_prototype
+from openciv3.worker_rules import can_work, is_worker_prototype
 from openciv3.world import Tile
+from openciv3.worker_jobs import JobCompletion, cancel_worker_job
 
 
 class MissionTask(Enum):
@@ -74,6 +79,7 @@ class _TradeSession:
     next_recipient: int = 0
     pending: AITradePause | None = None
     automated_human: bool = False
+    agreed: bool = False
 
 
 def _play_aircraft(game: GameState, unit: Unit, rng: Random) -> AIUnitTurn:
@@ -107,6 +113,13 @@ def _play_aircraft(game: GameState, unit: Unit, rng: Random) -> AIUnitTurn:
 
 
 def _forward_airbase(game: GameState, unit: Unit, origin: Tile, targets: list[Tile]) -> Tile | None:
+    bases = rebase_options(game, unit)
+    if not bases:
+        return None
+    targets = [tile for tile in targets if bombard_target(game, unit, tile, require_war=True,
+                                                         check_range=False) is not None]
+    if not targets:
+        return None
     radius = game.scenario.rules.units[unit.prototype].bombardment_range
 
     def airbase_score(base: Tile) -> tuple[int, int]:
@@ -114,12 +127,10 @@ def _forward_airbase(game: GameState, unit: Unit, origin: Tile, targets: list[Ti
         return sum(0 < gap <= radius for gap in distances), -min(distances)
 
     current = airbase_score(origin)
-    bases = [tile for city in game.cities if city.owner == unit.owner
-             and (tile := game.world.tile_at(city.x, city.y)) is not None
-             and rebase_destination(game, unit, tile) is not None]
-    best = max(bases, key=lambda base: (airbase_score(base), -distance(game.world, origin, base), -base.y, -base.x),
-               default=None)
-    return best if best is not None and airbase_score(best) > current else None
+    best = max(bases,
+               key=lambda option: (airbase_score(option[0]), option[1].carrier is None,
+                                   -distance(game.world, origin, option[0]), -option[0].y, -option[0].x))
+    return best[0] if airbase_score(best[0]) > current else None
 
 
 @dataclass
@@ -128,6 +139,7 @@ class CivilizationAI:
     strategy_updates: dict[int, StrategyUpdate] = field(default_factory=dict)
     _trade_session: _TradeSession | None = field(default=None, init=False, repr=False)
     last_game: GameState | None = field(default=None, init=False, repr=False)
+    last_completed_jobs: list[JobCompletion] = field(default_factory=list, init=False, repr=False)
     last_step: str = field(default="", init=False, repr=False)
     last_unit: Unit | None = field(default=None, init=False, repr=False)
 
@@ -142,7 +154,7 @@ class CivilizationAI:
         if self._trade_session is not None:
             raise ValueError('Respond to the pending trade before starting another AI turn')
         player = game.players[owner]
-        if ((player.human and not automated_human) or player.barbarian or not player.included
+        if ((game.is_human_controlled(player) and not automated_human) or player.barbarian or not player.included
                 or player.defeated or player.has_played_current_turn):
             raise ValueError('AI turn requires an active civilization with an unfinished phase')
         player, update = reevaluate_priorities_state(game, player, rng=rng, automated_human=automated_human)
@@ -172,7 +184,7 @@ class CivilizationAI:
                 offer = propose_resource_trade(session.game, session.owner, other)
             if offer is None:
                 continue
-            if session.game.players[other].human and other != session.owner:
+            if other != session.owner and session.game.is_human_controlled(session.game.players[other]):
                 session.pending = AITradePause(offer)
                 self._trade_session = session
                 return session.pending
@@ -181,7 +193,7 @@ class CivilizationAI:
         return self._finish_turn(session.game, session.owner, session.rng,
                                  automated_human=session.automated_human)
 
-    def respond_to_trade(self, game: GameState, *, accept: bool) -> tuple[AIUnitTurn, ...] | AITradePause:
+    def _active_trade_session(self, game: GameState) -> _TradeSession:
         session = self._trade_session
         if session is None or session.pending is None:
             raise ValueError('No human trade offer is pending in the AI trade session')
@@ -191,11 +203,33 @@ class CivilizationAI:
             raise ValueError('Trade response belongs to a different game or turn')
         if game.players[session.owner].has_played_current_turn:
             raise ValueError('Trade response belongs to a different game or turn (completed civilization phase)')
+        return session
+
+    def agree_to_trade(self, game: GameState, *, counteroffer: TradeDeal | None = None) -> GameState:
+        session = self._active_trade_session(game)
+        if session.agreed:
+            raise ValueError('This trade agreement has already been accepted')
+        assert session.pending is not None
+        original = session.pending.offer
+        if counteroffer is not None:
+            if (counteroffer.proposer, counteroffer.recipient) != (original.recipient, original.proposer):
+                raise ValueError('This counteroffer does not match the pending negotiation')
+            offered, requested = proposal_values(game, counteroffer)
+            if offered < requested:
+                raise ValueError(f'They value your offer at {offered} gold and want {requested} gold in return.')
+        game = execute_deal_state(game, counteroffer if counteroffer is not None else original)
+        session.game = game
+        session.agreed = True
+        return game
+
+    def respond_to_trade(self, game: GameState, *, accept: bool) -> tuple[AIUnitTurn, ...] | AITradePause:
+        """Close negotiations, applying the pending offer when requested."""
         if accept:
-            game = execute_deal_state(game, session.pending.offer)
-            session.game = game
+            game = self.agree_to_trade(game)
+        session = self._active_trade_session(game)
+        session.game = game
+        session.agreed = False
         session.pending = None
-        self._trade_session = session
         return self._continue_trading()
 
     def _clear(self, game: GameState, unit: Unit) -> None:
@@ -215,9 +249,16 @@ class CivilizationAI:
         if is_worker_prototype(kind):
             worker = plan_worker(game, unit)
             return worker if worker is not None else defend_in_place(unit)
-        if (unit.escorting is None and any((city.x, city.y) == (unit.x, unit.y) for city in game.cities)
-                and can_defend_on_land(game, unit) and not any(
-                other.id != unit.id and other.owner == unit.owner and (other.x, other.y) == (unit.x, unit.y) and can_defend_on_land(game, other) for other in game.units)):
+        if unit.escorting is not None:
+            return MissionTask.ESCORT
+        if kind.domain == UnitDomain.SEA and (naval_attack := plan_combat(game, unit)) is not None:
+            return naval_attack
+        point = unit.x, unit.y
+        if (can_defend_on_land(game, unit)
+                and any(city.owner == unit.owner and (city.x, city.y) == point for city in game.cities)
+                and not any(other.id != unit.id and other.owner == unit.owner
+                            and (other.x, other.y) == point and other.escorting is None
+                            and can_defend_on_land(game, other) for other in game.units)):
             return defend_in_place(unit)
         camp_attack = plan_camp_attack(game, unit)
         if camp_attack is not None:
@@ -227,7 +268,6 @@ class CivilizationAI:
         recruited = recruit_escort(game, unit)
         if recruited is not None:
             game = _store_unit(game, recruited)
-        if unit.escorting is not None or recruited is not None:
             return MissionTask.ESCORT
         war = any(player.included and not player.barbarian and not player.defeated
                   and game.diplomacy.at_war(unit.owner, player.civilization) for player in game.players)
@@ -276,6 +316,8 @@ class CivilizationAI:
         if isinstance(plan, WorkerPlan):
             worker = advance_worker_plan(game, unit, plan, rng=rng)
             self.last_unit = worker.unit
+            if worker.completion is not None:
+                self.last_completed_jobs.append(worker.completion)
             if worker.game is not None:
                 game = worker.game
             return game, worker.plan, () if worker.movement is None else (worker.movement,)
@@ -297,16 +339,32 @@ class CivilizationAI:
         if self._trade_session is not None:
             raise ValueError('Respond to the pending trade before movement')
         player = game.players[owner]
-        if (player.human and not automated_human) or player.barbarian or not player.included or player.defeated:
+        if ((game.is_human_controlled(player) and not automated_human) or player.barbarian
+                or not player.included or player.defeated):
             raise ValueError('Civilization movement requires an active nonhuman civilization')
         if player.has_played_current_turn:
             raise ValueError('Civilization movement phase already ended')
-        live = {unit.id for unit in game.units if unit.transported_by is None}
+        self.last_completed_jobs.clear()
+        live = {unit.id for unit in game.units if unit.transported_by is None and not is_treasure(game, unit)}
         self.plans = {index: plan for index, plan in self.plans.items() if index in live}
-        units = [unit for unit in game.units if unit.owner == owner and (
-            unit.transported_by is None or game.scenario.rules.units[unit.prototype].domain == UnitDomain.AIR)]
-        # Establish settler missions before escort selection; actually apply the
-        # intended ordering that the legacy unassigned OrderBy call did not apply.
+        treasure_moves = move_treasure_escorts(game, owner, rng)
+        for unit in game.units:
+            if unit.id in treasure_moves:
+                self._clear(game, unit)
+        units: list[Unit] = []
+        for unit in game.units:
+            if unit.owner != owner or unit.id in treasure_moves or is_treasure(game, unit):
+                continue
+            if unit.transported_by is not None and game.scenario.rules.units[unit.prototype].domain != UnitDomain.AIR:
+                continue
+            if unit.worker_job is not None:
+                # Active crews contribute at the end of movement, even if an AI plan still has a destination.
+                if can_work(game, unit, unit.worker_job):
+                    continue
+                cancel_worker_job(unit)
+            units.append(unit)
+        # Assign settler goals before choosing other units' orders. Defenders
+        # act first and can escort once their city's garrison is covered.
         for index, unit in enumerate(units):
             if (unit.transported_by is None and unit.settler_mission is None
                     and game.scenario.rules.units[unit.prototype].orders & UnitOrder.BUILD_CITY):
@@ -315,23 +373,6 @@ class CivilizationAI:
                 game = _store_unit(game, unit)
         waiting = {(unit.x, unit.y) for unit in units if unit.settler_mission is not None
                    and unit.settler_mission.goal == 'build_city' and unit.settler_mission.escort is None}
-        for settler in units:
-            if (settler.x, settler.y) not in waiting or settler.settler_mission is None:
-                continue
-            if settler.settler_mission.escort is not None:
-                continue
-            escort = next((unit for unit in units if unit.id != settler.id
-                           and (unit.x, unit.y) == (settler.x, settler.y)
-                           and unit.escorting is None and can_defend_on_land(game, unit)), None)
-            if escort is not None:
-                escort_unit = escort
-                assignment = assign_escort_state(game, settler, escort_unit)
-                settler = assignment[0]
-                escort_unit = assignment[1]
-                units = [settler if unit.id == settler.id else escort_unit if unit.id == escort_unit.id else unit
-                         for unit in units]
-                game = _store_unit(game, settler)
-                game = _store_unit(game, escort_unit)
         for index, unit in enumerate(units):
             if unit.transported_by is None and (unit.x, unit.y) in waiting:
                 unit.fortified = False
@@ -341,16 +382,26 @@ class CivilizationAI:
         def order(unit: Unit) -> int:
             kind = game.scenario.rules.units[unit.prototype]
             return 1 if kind.orders & UnitOrder.BUILD_CITY else 2 if is_worker_prototype(kind) else 0
-        reports: list[AIUnitTurn] = []
+        reports = [AIUnitTurn(unit_id, tuple(moves)) for unit_id, moves in treasure_moves.items()]
         for unit in sorted(units, key=order):
             if not any(other.id == unit.id for other in game.units):
                 continue
-            if game.scenario.rules.units[unit.prototype].domain == UnitDomain.AIR:
+            domain = game.scenario.rules.units[unit.prototype].domain
+            if domain == UnitDomain.AIR:
                 self._clear(game, unit)
                 if unit.movement_remaining > EPSILON:
                     reports.append(_play_aircraft(game, unit, rng))
                 continue
-            if unit.fortified or unit.transported_by is not None:
+            if unit.transported_by is not None:
+                continue
+            if (domain == UnitDomain.SEA and unit.movement_remaining > EPSILON
+                    and (unit.fortified or isinstance(self.plans.get(unit.id), ExplorationPlan))):
+                naval_attack = plan_combat(game, unit)
+                if naval_attack is not None:
+                    unit.fortified = False
+                    self._clear(game, unit)
+                    self.plans[unit.id] = naval_attack
+            if unit.fortified:
                 continue
             moves: list[MoveResult] = []
             for _ in range(2):
@@ -376,5 +427,6 @@ class CivilizationAI:
                     break
             reports.append(AIUnitTurn(unit.id, tuple(moves)))
         game, movement_end = end_player_movement_state(game, owner, rng=rng)
+        self.last_completed_jobs.extend(movement_end.jobs)
         self.last_game = game
         return tuple(reports)

@@ -16,22 +16,25 @@ def effective_buildings(city: City, cities: Sequence[City], players: Sequence[Pl
     target_tile = world.tile_at(city.x, city.y)
     if target_tile is None:
         raise ValueError("City is outside the map")
+    known = players[city.owner].known_technologies
     for source in cities:
         if source.owner != city.owner:
             continue
-        source_tile = world.tile_at(source.x, source.y)
-        if source_tile is None:
-            raise ValueError("Wonder city is outside the map")
         for item in source.buildings:
             building = rules.buildings[item.building]
-            if not building.effects & BuildingEffect.WONDER:
+            empire_grant = building.gain_in_every_city
+            continental_grant = building.gain_in_every_city_on_continent
+            if empire_grant < 0 and continental_grant < 0:
                 continue
-            if building.rendered_obsolete_by in players[city.owner].known_technologies:
+            if building.rendered_obsolete_by in known or not building.effects & BuildingEffect.WONDER:
                 continue
-            grants = [building.gain_in_every_city]
-            if source_tile.continent == target_tile.continent:
-                grants.append(building.gain_in_every_city_on_continent)
-            for granted in grants:
+            if continental_grant >= 0:
+                source_tile = world.tile_at(source.x, source.y)
+                if source_tile is None:
+                    raise ValueError("Wonder city is outside the map")
+                if source_tile.continent != target_tile.continent:
+                    continental_grant = -1
+            for granted in (empire_grant, continental_grant):
                 if granted < 0 or granted in constructed:
                     continue
                 if granted >= len(rules.buildings):
@@ -58,13 +61,14 @@ def spaceship_parts_built(rules: RuleCatalog, cities: Sequence[City]) -> Counter
                    if (part := rules.buildings[item.building].spaceship_part) >= 0)
 
 
+def building_culture_rate(buildings: Sequence[CityBuilding], rules: RuleCatalog, year: int) -> int:
+    """Culture per turn from a city's effective buildings, doubled per millennium."""
+    return sum(rules.buildings[item.building].culture * (1 << max(0, (year - item.year) // 1000))
+               for item in buildings)
+
+
 def culture_rates(cities: Sequence[City], players: Sequence[Player], world: WorldMap,
                   rules: RuleCatalog, year: int) -> dict[int, int]:
-    """Building culture, including wonder grants and millennial age doubling.
-
-    Wealth has no culture yield. Add custom culture inflows here when their
-    configurable behavior registration is migrated.
-    """
-    return {city.id: sum(rules.buildings[item.building].culture * (1 << max(0, (year - item.year) // 1000))
-                        for item in effective_buildings(city, cities, players, world, rules))
+    """Building culture across all cities, including wonder grants."""
+    return {city.id: building_culture_rate(effective_buildings(city, cities, players, world, rules), rules, year)
             for city in cities}

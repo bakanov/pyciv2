@@ -1,0 +1,56 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Theme" path="res://C7Theme.tres" id="1"]
+
+[sub_resource type="StyleBoxEmpty" id="panel"]
+content_margin_bottom = 15.0
+
+[node name="AdvisorConfirmation" type="ConfirmationDialog"]
+theme = ExtResource("1")
+theme_override_constants/buttons_min_height = 25
+theme_override_styles/panel = SubResource("panel")
+size = Vector2i(430, 250)
+borderless = true
+unresizable = true
+transparent_bg = true
+transient = true
+exclusive = true
+
+[node name="Contents" type="Control" parent="."]
+mouse_filter = 2
+
+[node name="Background" type="NinePatchRect" parent="Contents"]
+offset_left = 6.0
+offset_top = 92.0
+offset_right = 424.0
+offset_bottom = 245.0
+mouse_filter = 2
+patch_margin_left = 61
+patch_margin_top = 44
+patch_margin_right = 61
+patch_margin_bottom = 44
+axis_stretch_horizontal = 1
+axis_stretch_vertical = 1
+
+[node name="Portrait" type="TextureRect" parent="Contents"]
+offset_left = 254.0
+offset_top = 4.0
+offset_right = 403.0
+offset_bottom = 114.0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Title" type="Label" parent="Contents"]
+offset_left = 29.0
+offset_top = 112.0
+offset_right = 401.0
+offset_bottom = 140.0
+theme_override_font_sizes/font_size = 19
+
+[node name="Message" type="Label" parent="Contents"]
+offset_left = 29.0
+offset_top = 145.0
+offset_right = 401.0
+offset_bottom = 200.0
+autowrap_mode = 3

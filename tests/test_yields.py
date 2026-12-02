@@ -82,6 +82,8 @@ class YieldTests(unittest.TestCase):
         rules = replace(rules, governments=tuple(governments))
         self.assertEqual(tile_yield(tile, player, civilization, rules, center=center, freshwater=True, coastal=True), Yield(3, 3, 6))
         self.assertEqual(tile_yield(tile, player, civilization, rules, center=center).food, 2)
+        self.assertEqual(tile_yield(tile, player, civilization, rules, center=center, freshwater=True, coastal=True,
+                                    apply_tile_penalty=False), Yield(3, 4, 7))
 
     def test_water_buildings_obsolete_effects_and_trade_bonus(self) -> None:
         tile, player, civilization, rules = self.fixture()
@@ -102,6 +104,20 @@ class YieldTests(unittest.TestCase):
         self.assertEqual(tile_yield(replace(tile, overlays=Overlay.CRATERS), player, civilization, rules), Yield(1, 1, 0))
         polluted = replace(tile, overlays=Overlay.POLLUTION | Overlay.MINE | Overlay.RAILROAD)
         self.assertEqual(tile_yield(polluted, player, civilization, rules), Yield(0, 1, 0))
+
+    def test_colossus_adds_commerce_only_to_producing_tiles_until_obsolete(self) -> None:
+        tile, player, civilization, rules = self.fixture()
+        colossus = replace(rules.buildings[0], effects=BuildingEffect.WONDER | BuildingEffect.INCREASED_TRADE,
+                           rendered_obsolete_by=5)
+        road = replace(tile, overlays=Overlay.ROAD)
+        coast = replace(tile, base_terrain=11, overlay_terrain=11, river_connections=2)
+
+        self.assertEqual(tile_yield(tile, player, civilization, rules, city_buildings=(colossus,)).commerce, 0)
+        self.assertEqual(tile_yield(road, player, civilization, rules).commerce, 1)
+        self.assertEqual(tile_yield(road, player, civilization, rules, city_buildings=(colossus,)).commerce, 2)
+        self.assertEqual(tile_yield(coast, player, civilization, rules, city_buildings=(colossus,)).commerce, 2)
+        player.known_technologies.add(5)
+        self.assertEqual(tile_yield(road, player, civilization, rules, city_buildings=(colossus,)).commerce, 1)
 
     def test_agricultural_irrigated_desert(self) -> None:
         tile, player, civilization, rules = self.fixture()

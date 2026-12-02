@@ -11,7 +11,7 @@ import test_game_state
 class CorruptionTests(unittest.TestCase):
     def test_distance_rank_and_caps(self):
         self.assertAlmostEqual(corruption_fraction(4, 20, 1, 5, 2, 10, 0, 0), 0.3)
-        self.assertEqual(corruption_fraction(100, 20, 100, 5, 3, 10, 0, 0), 0.9)
+        self.assertAlmostEqual(corruption_fraction(100, 20, 100, 5, 3, 10, 0, 0), 0.9)
         self.assertAlmostEqual(corruption_fraction(100, 20, 100, 5, 3, 10, 1, 1), 0.1)
         self.assertAlmostEqual(corruption_fraction(100, 20, 100, 5, 3, 10, 2, 1), 0)
         self.assertLess(corruption_fraction(4, 20, 1, 5, 2, 10, 1, 0), 0.3)

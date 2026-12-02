@@ -35,16 +35,16 @@ class CodexTests(unittest.TestCase):
         self.assertEqual(entry.body, '{Heading\tValue}\n\nRow\tData')
         self.assertIsNone(Codex.parse('').entries.get('MISSING'))
 
-    def test_layer_order_and_windows_1252_text(self):
+    def test_layer_order_and_mixed_windows_code_pages(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             override = root / 'scenario.txt'
             base = root / 'base.txt'
             override.write_bytes('#GCON_Test\n^“Élan”\n'.encode('cp1252'))
-            base.write_bytes(b'#GCON_Test\n^Base text\n#PRTO_Worker\n^Worker text\n')
+            base.write_bytes('#GCON_Test\n^Основной текст\n#PRTO_Worker\n^Рабочий строит дороги\n'.encode('cp1251'))
             codex = Codex.load_layers((root / 'missing.txt', override, base))
         self.assertEqual(codex.entries['GCON_Test'].body, '“Élan”')
-        self.assertEqual(codex.entries['PRTO_Worker'].body, 'Worker text')
+        self.assertEqual(codex.entries['PRTO_Worker'].body, 'Рабочий строит дороги')
 
     @unittest.skipUnless(os.environ.get('OPENCIV3_TEST_MEDIA'), 'Local Civ III media is required')
     def test_real_civilopedia_and_scenario_keys(self):

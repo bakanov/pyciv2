@@ -18,10 +18,12 @@ from openciv3.human_cities import CityRequest, HumanCities
 from openciv3.human_economy import HumanEconomy
 from openciv3.human_research import HumanResearch
 from openciv3.human_units import HumanUnits
+from openciv3.scenario_model import CITY_ELIMINATION
 from openciv3.turn_controller import HumanTurn, RoundAdvanced, TurnController
 from openciv3.unit_movement import MoveResult
 from openciv3.units import Unit
-from openciv3.victory import victory_name, victory_statuses
+from openciv3.victory import victory_name
+from openciv3.victory_report import visible_victory_statuses
 
 
 HELP = """Commands:
@@ -153,9 +155,12 @@ class ConsoleSession:
             if isinstance(event, RoundAdvanced):
                 messages.append(f"Round complete: turn {event.turn}, year {event.year}")
                 for report in event.players:
-                    if report.owner == self.game.human_player and report.discovery is not None:
+                    if report.owner != self.game.human_player:
+                        continue
+                    if report.discovery is not None:
                         name = self.game.scenario.rules.technologies[report.discovery].name
                         messages.append(f"Discovered {name}")
+                    messages.extend(loss.message() for loss in report.wonder_race_losses)
                 if event.victory is not None:
                     winner = self.game.scenario.civilizations[event.victory.owner].name
                     messages.append(f"Game over: {winner} wins")
@@ -335,16 +340,15 @@ class ConsoleSession:
 
     def hurry_cost_info(self, identifier: int) -> str:
         quote = self._city_controls().hurry_cost(CityRequest(identifier, self.game.turn))
-        if quote.gold:
-            return f"Hurry cost: {quote.gold} gold"
-        return f"Hurry cost: {quote.population} population"
+        cost = f"{quote.gold} gold" if quote.gold else f"{quote.population} population"
+        return "\n".join(filter(None, (f"Hurry cost: {cost}", quote.completion_warning())))
 
     def hurry(self, identifier: int) -> str:
         request = CityRequest(identifier, self.game.turn)
         quote = self._city_controls().hurry_cost(request)
         self.controller = self._city_controls().hurry_state(request, quote)
         cost = f"{quote.gold} gold" if quote.gold else f"{quote.population} population"
-        return f"Hurried production for {cost}"
+        return "\n".join(filter(None, (f"Hurried production for {cost}", quote.completion_warning())))
 
     def citizen_choices(self, identifier: int, resident_index: int) -> str:
         city = self.game.cities[identifier]
@@ -446,11 +450,20 @@ class ConsoleSession:
             winner = victory_name(self.game, self.game.winner.owner)
             kind = self.game.winner.kind.value if self.game.winner.kind is not None else "score"
             return f"Game over: {winner} wins by {kind} on turn {self.game.winner.turn}"
+        game = self.game
+        owner = game.human_player
+        contacts = game.players[owner].contacts
+        limit = game.scenario.city_elimination_limit if game.scenario.options.victory_flags & CITY_ELIMINATION else None
         rows = []
-        for status in victory_statuses(self.game):
-            name = victory_name(self.game, status.owner)
+        for status in visible_victory_statuses(game, owner):
+            name = victory_name(game, status.owner)
             rows.append(f"{name}: area {status.area_percent}%, population {status.population_percent}%, "
                         f"score {status.score}, culture {status.culture}, VP {status.victory_points}, rivals {status.rivals_alive}")
+            if limit is not None:
+                for member in status.members:
+                    if member == owner or member in contacts:
+                        civilization = game.scenario.civilizations[member].name
+                        rows.append(f"  {civilization} city losses: {game.players[member].cities_lost}/{limit}")
         return "\n".join(rows) if rows else "No living civilizations"
 
     def autoplay(self, turns: int, interactive_trade: bool = False) -> str:

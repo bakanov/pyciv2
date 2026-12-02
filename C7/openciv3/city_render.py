@@ -1,4 +1,5 @@
 """City atlas selection and map placement, independent of Godot."""
+from collections.abc import Set
 from dataclasses import dataclass
 
 from .building_effects import effective_buildings
@@ -28,7 +29,8 @@ class CityDraw:
     y: float
 
 
-def city_draws(game: GameState, camera: MapCamera) -> list[CityDraw]:
+def city_draws(game: GameState, camera: MapCamera, *, observer: bool = False,
+               covered: Set[tuple[int, int]] = frozenset()) -> list[CityDraw]:
     cities = {(city.x, city.y): city for city in game.cities if city.size > 0}
     known = game.visibility[game.human_player].known
     rules = game.scenario.rules
@@ -38,7 +40,7 @@ def city_draws(game: GameState, camera: MapCamera) -> list[CityDraw]:
     for tile, x, y in camera.visible_tiles(game.world):
         point = (tile.x, tile.y)
         city = cities.get(point)
-        if city is None or point not in known:
+        if city is None or (not observer and point not in known) or (x, y) in covered:
             continue
         if city.id not in graphics:
             walls = city.walls or any(rules.buildings[item.building].is_wall

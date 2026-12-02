@@ -2,6 +2,7 @@ from dataclasses import replace
 import unittest
 
 from openciv3.hurry_production import hurry_quote, hurry_production
+from openciv3.city_production import advance_unit_production
 from openciv3.inflows import Inflow
 import test_city_production
 
@@ -21,6 +22,7 @@ class HurryProductionTests(unittest.TestCase):
         city.shields_stored = 0
         quote = hurry_quote(game,city)
         self.assertEqual(quote.gold,80)
+        self.assertIsNone(quote.population_needed)
         before = len(game.units)
         hurry_production(game,city,quote)
         self.assertEqual(game.players[city.owner].gold,920)
@@ -48,6 +50,22 @@ class HurryProductionTests(unittest.TestCase):
         self.assertEqual(city.pop_rush_unhappiness_turns,20)
         self.assertEqual(city.shields_stored,10)
         game.validate()
+
+    def test_population_cost_is_evaluated_after_forced_labor(self):
+        game, city = self.fixture(1)
+        rules = game.scenario.rules
+        game.scenario.rules = replace(rules, units=(replace(rules.units[0], population_cost=2),))
+        city.shields_stored = 9
+        self.assertEqual(city.size, 3)
+
+        quote = hurry_quote(game, city)
+        self.assertEqual((quote.population, quote.population_needed), (1, 3))
+        self.assertIn('population 3', quote.completion_warning())
+        hurry_production(game, city, quote)
+
+        self.assertEqual(city.size, 2)
+        self.assertIsNone(advance_unit_production(game, city, 0))
+        self.assertEqual(city.shields_stored, 10)
 
     def test_unavailable_cases_do_not_mutate(self):
         for reason in ('disorder','gold','wealth','government','population'):

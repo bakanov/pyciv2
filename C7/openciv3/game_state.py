@@ -9,11 +9,18 @@ from .city_roads import connect_city_roads
 from .diplomacy import Diplomacy, initialize_diplomacy
 from .players import Player, initialize_players
 from .scenario_model import ScenarioDefinition
+from .trade_network import TradeRouteCache
 from .units import Unit, initialize_units
 from .visibility import TileKnowledge, update_visibility
 from .world import WorldMap
 from .history import HistoryRecord
 from .victory import VictoryResult
+
+
+@dataclass(frozen=True)
+class CivilizationDefeat:
+    owner: int
+    was_at_war_with_human: bool
 
 
 @dataclass
@@ -40,6 +47,16 @@ class GameState:
     game_over: bool = False
     winner: VictoryResult | None = None
     player_order: tuple[int, ...] = ()
+    # Turn notifications describe current play and are not part of a saved position.
+    civilization_defeats: list[CivilizationDefeat] = field(default_factory=list, init=False, repr=False, compare=False)
+    unit_sound_cues: list[tuple[Unit, str]] | None = field(default=None, init=False, repr=False, compare=False)
+    # Derive trade routes from the current game after loading.
+    trade_route_cache: TradeRouteCache = field(default_factory=TradeRouteCache, init=False, repr=False, compare=False)
+    # Saved games resume with their designated human player in control.
+    observer_mode: bool = field(default=False, init=False, repr=False, compare=False)
+
+    def is_human_controlled(self, player: Player) -> bool:
+        return player.human and not self.observer_mode
 
     def players_in_order(self) -> list[Player]:
         if not self.player_order:
@@ -99,10 +116,17 @@ class GameState:
         state.validate()
         # Import after the state type is defined: economy helpers consume it.
         from .citizen_moods import recalculate_all_moods
+        from .naval_risk import movement_allowance
+        from .unit_turns import skip_initial_unit_turns
+        for unit in state.units:
+            unit.movement_remaining = float(movement_allowance(state, unit))
+        skip_initial_unit_turns(state)
         recalculate_all_moods(state)
         return state
 
     def validate(self) -> None:
+        from .treasure import is_treasure
+
         if len(set(self.player_order)) != len(self.player_order) or any(
                 not 0 <= owner < len(self.players) for owner in self.player_order):
             raise ValueError('Invalid saved player order')
@@ -130,6 +154,8 @@ class GameState:
         worked: set[tuple[int, int]] = set()
         for city in self.cities:
             city.validate_production(len(self.scenario.rules.units), len(self.scenario.rules.buildings))
+            if any(item.unit_production_progress < 0 for item in city.buildings):
+                raise ValueError('Building unit production progress cannot be negative')
             if city.size and self.ownership.get((city.x, city.y)) != city.id:
                 raise ValueError(f"City {city.id} does not own its center")
             for resident in city.residents:
@@ -163,17 +189,22 @@ class GameState:
                     if parent is None:
                         raise ValueError("Unit has invalid transport reference")
                     ancestor = parent
-            passengers = sum(other.transported_by == unit.id for other in self.units)
+            passengers = sum(other.transported_by == unit.id and not is_treasure(self, other) for other in self.units)
             if passengers > self.scenario.rules.units[unit.prototype].capacity:
                 raise ValueError("Transport capacity exceeded")
             if unit.escorting is not None:
                 settler = units_by_id.get(unit.escorting)
                 if settler is None or settler.owner != unit.owner or settler.settler_mission is None or settler.settler_mission.escort != unit.id:
                     raise ValueError("Invalid reciprocal escort assignment")
-            if unit.settler_mission is not None and unit.settler_mission.escort is not None:
-                escort = units_by_id.get(unit.settler_mission.escort)
-                if escort is None or escort.owner != unit.owner or escort.escorting != unit.id:
-                    raise ValueError("Invalid reciprocal escort assignment")
+            mission = unit.settler_mission
+            if mission is not None:
+                if mission.remaining_steps and (
+                        mission.goal != 'build_city' or mission.remaining_steps[-1] != mission.destination):
+                    raise ValueError("Settler route does not lead to its founding site")
+                if mission.escort is not None:
+                    escort = units_by_id.get(mission.escort)
+                    if escort is None or escort.owner != unit.owner or escort.escorting != unit.id:
+                        raise ValueError("Invalid reciprocal escort assignment")
             if not 0 <= unit.owner < len(self.players) or self.world.tile_at(unit.x, unit.y) is None:
                 raise ValueError("Unit has invalid ownership or position")
             if (unit.x, unit.y) not in self.visibility[unit.owner].visible:
