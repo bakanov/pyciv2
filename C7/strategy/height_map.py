@@ -42,7 +42,8 @@ class HeightMap:
                wrap_x: bool, wrap_y: bool, force_low_poles: bool) -> float:
         x_radius, y_radius = NOISE_WIDTH / (pi * 2), NOISE_HEIGHT / (pi * 2)
         theta_x, theta_y = x / NOISE_WIDTH * (pi * 2), y / NOISE_HEIGHT * (pi * 2)
-        amplitude = frequency = 1.0
+        amplitude = 1.0
+        frequency = 1.0
         value = 0.0
         for octave in range(8):
             octave_scale = scale * frequency

@@ -1,90 +1,233 @@
 extends Node
 
+const MENU_FRAME = preload("res://native/menu_frame.gd")
+
 var shell: Node
+var scenario_dialog: FileDialog
+var media_dialog: FileDialog
+var scenario_setup: Control
 
 
 func _ready() -> void:
-    for node in find_children("*", "", true, false):
-        if node is Button:
-            var custom_text = node.get("Text")
-            if custom_text != null and not str(custom_text).is_empty():
-                node.text = str(custom_text)
-        node.set_script(null)
-    get_node("%NoCiv3Options").visible = false
-    get_node("%MainMenuContainer").visible = true
-    var labels = {
-        "NewGame": "New Game", "QuickStart": "Quick Start", "LoadGame": "Load Game",
-        "LoadScenario": "Load Scenario", "Preferences": "Preferences", "Credits": "Credits", "Exit": "Exit",
-    }
-    for name in labels:
-        var original = get_node("%MainMenuContainer/" + name)
-        var parent = original.get_parent()
-        var position = original.get_index()
-        original.free()
-        var button = Button.new()
-        button.name = name
-        button.text = labels[name]
-        button.custom_minimum_size = Vector2(200, 36)
-        button.add_theme_color_override("font_color", Color.BLACK)
-        button.add_theme_font_size_override("font_size", 14)
-        parent.add_child(button)
-        parent.move_child(button, position)
-        var action = {
-            "NewGame": "new_game", "QuickStart": "quick_start", "LoadGame": "open_saves",
-            "LoadScenario": "open_scenarios", "Preferences": "preferences", "Credits": "credits", "Exit": "quit_game",
-        }[name]
-        button.pressed.connect(Callable(self, action))
-    get_node("%MainMenuContainer/ToggleGraphics").visible = false
-    var scenario_dialog = FileDialog.new()
-    scenario_dialog.title = "Load Scenario"
-    scenario_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-    scenario_dialog.access = FileDialog.ACCESS_FILESYSTEM
-    scenario_dialog.filters = PackedStringArray(["*.biq ; Civilization III scenarios"])
-    scenario_dialog.size = Vector2i(700, 500)
-    add_child(scenario_dialog)
+    var installed: bool = not shell.classic_media_directory.is_empty()
+    for name in ["NewGame", "QuickStart", "LoadGame", "LoadScenario"]:
+        get_node("%MainMenuContainer/" + name).visible = installed
+    %MissingMedia.visible = not installed
+    media_dialog = file_dialog("Locate Civilization III Files", [])
+    media_dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+    media_dialog.dir_selected.connect(select_media)
+    scenario_dialog = file_dialog("Load Scenario", ["*.biq ; Civilization III scenarios"])
+    if installed:
+        var directory: String = shell.classic_media_directory.path_join("Conquests/Scenarios")
+        scenario_dialog.current_dir = directory if DirAccess.dir_exists_absolute(directory) else shell.classic_media_directory
     scenario_dialog.file_selected.connect(func(path: String):
-        shell.start_scenario(path)
         scenario_dialog.hide()
+        var error: String = shell.start_scenario(path)
+        if not error.is_empty():
+            show_error("Could not open scenario", error)
     )
 
 
+func locate_media() -> void:
+    if not shell.classic_media_directory.is_empty():
+        media_dialog.current_dir = shell.classic_media_directory
+    media_dialog.popup_centered_clamped(Vector2i(700, 500))
+
+
+func select_media(directory: String) -> void:
+    media_dialog.hide()
+    var error: String = shell.remember_classic_media(directory)
+    if error.is_empty():
+        get_tree().reload_current_scene.call_deferred()
+    else:
+        show_error("Could not use this installation", error)
+
+
+func file_dialog(title: String, formats: PackedStringArray) -> FileDialog:
+    var dialog := FileDialog.new()
+    dialog.title = title
+    dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+    dialog.access = FileDialog.ACCESS_FILESYSTEM
+    dialog.filters = formats
+    dialog.transient = true
+    dialog.exclusive = true
+    add_child(dialog)
+    return dialog
+
+
 func new_game() -> void:
-    shell.start_menu_game()
+    open_world_setup(false)
 
 
 func quick_start() -> void:
-    shell.start_menu_game()
+    open_world_setup(true)
+
+
+func open_world_setup(quick: bool) -> void:
+    if has_node("WorldSetup"):
+        return
+    var options: Variant = JSON.parse_string(shell.game.new_world_options())
+    if not options is Array or options[0].is_empty() or options[1].is_empty() or options[2].is_empty():
+        var message := str(options.get("error", "Could not read world options")) if options is Dictionary else "No world options"
+        show_error("Could not start game", message)
+        return
+    var setup := preload("res://native/world_setup.gd").new()
+    setup.name = "WorldSetup"
+    setup.shell = shell
+    setup.options = options
+    setup.quick_start = quick
+    add_child(setup)
 
 
 func open_saves() -> void:
-    shell.load_menu_game()
+    shell.open_load_dialog()
 
 
 func open_scenarios() -> void:
-    for node in find_children("*", "FileDialog", true, false):
-        node.current_dir = "/home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development"
-        node.popup_centered()
+    scenario_dialog.popup_centered_clamped(Vector2i(700, 500))
+
+
+func show_error(title: String, message: String) -> void:
+    var dialog := AcceptDialog.new()
+    dialog.title = title
+    dialog.dialog_text = message
+    dialog.dialog_autowrap = true
+    dialog.min_size = Vector2i(360, 120)
+    add_child(dialog)
+    dialog.confirmed.connect(dialog.queue_free)
+    dialog.canceled.connect(dialog.queue_free)
+    dialog.popup_centered()
+
+
+func show_scenario_options(path: String) -> void:
+    if is_instance_valid(scenario_setup):
+        return
+    var response: String
+    if shell.game.has_method("prepare_scenario"):
+        response = shell.game.prepare_scenario(path)
+    else:
+        response = shell.game.reference_biq_options(path)
+    var data: Variant = JSON.parse_string(response)
+    if not data is Dictionary or data.has("error"):
+        var error := str(data.get("error", "Could not read the scenario")) if data is Dictionary else "Could not read the scenario"
+        show_error("Could not open scenario", error)
+        return
+    if data.civilizations.is_empty() or data.difficulties.is_empty():
+        shell.game.discard_prepared_scenario()
+        show_error("Could not open scenario", "The scenario needs a playable civilization and a difficulty level.")
+        return
+    show_setup(path.get_file().get_basename(), data)
+
+
+func show_setup(title: String, data: Dictionary) -> void:
+    scenario_setup = Control.new()
+    scenario_setup.name = "ScenarioSetup"
+    add_child(scenario_setup)
+    scenario_setup.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    %MainMenuContainer.hide()
+    var shade := ColorRect.new()
+    shade.color = Color(0.06, 0.05, 0.03, 0.75)
+    scenario_setup.add_child(shade)
+    shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    var frame := MENU_FRAME.new()
+    scenario_setup.add_child(frame)
+    frame.build(title, 460.0)
+
+    var civilization := setup_field(frame, "Civilization", data.civilizations, "Rome")
+    var profile := HBoxContainer.new()
+    profile.add_theme_constant_override("separation", 14)
+    frame.body.add_child(profile)
+    var portrait := TextureRect.new()
+    portrait.name = "ScenarioPortrait"
+    portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    portrait.custom_minimum_size = Vector2(115, 115)
+    profile.add_child(portrait)
+    var identity := frame.label("", 17)
+    identity.name = "ScenarioLeader"
+    identity.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    profile.add_child(identity)
+    civilization.item_selected.connect(show_profile.bind(data.profiles, portrait, identity))
+    show_profile(civilization.selected, data.profiles, portrait, identity)
+    var difficulty := setup_field(frame, "Difficulty", data.difficulties, "Regent")
+    var error: Label = frame.label("")
+    error.hide()
+    frame.body.add_child(error)
+    var cancel: Button = frame.action(frame.footer, "Cancel", close_scenario_setup)
+    cancel.name = "CancelScenario"
+    var escape := InputEventAction.new()
+    escape.action = &"ui_cancel"
+    cancel.shortcut = Shortcut.new()
+    cancel.shortcut.events = [escape]
+    var start: Button = frame.action(frame.footer, "Start Scenario", func():
+        var result: String = shell.game.start_reference_biq(
+            civilization.get_item_text(civilization.selected), difficulty.get_item_text(difficulty.selected))
+        var failure: String = shell.finish_scenario_start(result)
+        if not failure.is_empty():
+            error.text = failure
+            error.show()
+    )
+    start.name = "StartScenario"
+    start.grab_focus.call_deferred()
+
+
+func close_scenario_setup() -> void:
+    shell.game.discard_prepared_scenario()
+    remove_child(scenario_setup)
+    scenario_setup.queue_free()
+    scenario_setup = null
+    %MainMenuContainer.show()
+    %MainMenuContainer.get_node("LoadScenario").grab_focus.call_deferred()
+
+
+func show_profile(index: int, choices: Array, portrait: TextureRect, identity: Label) -> void:
+    var profile: Dictionary = choices[index]
+    identity.text = "%s of the %s" % [profile.leader, profile.noun]
+    if not profile.traits.is_empty():
+        identity.text += "\n" + ", ".join(PackedStringArray(profile.traits))
+    var path: String = profile.portrait
+    portrait.texture = null if path.is_empty() else shell.hud_atlas.load_classic(path, Rect2(0, 115, 115, 115), false, false)
+    portrait.visible = portrait.texture != null
+
+
+func setup_field(frame: CenterContainer, title: String, choices: Array, preferred: String) -> OptionButton:
+    var row := HBoxContainer.new()
+    var label: Label = frame.label(title)
+    label.custom_minimum_size.x = 115.0
+    row.add_child(label)
+    var options := OptionButton.new()
+    options.name = title
+    options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    options.fit_to_longest_item = false
+    options.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+    frame.style_button(options)
+    for choice in choices:
+        options.add_item(choice)
+        if choice == preferred:
+            options.select(options.item_count - 1)
+    row.add_child(options)
+    frame.body.add_child(row)
+    return options
 
 
 func preferences() -> void:
-    var dialog = AcceptDialog.new()
-    dialog.title = "Preferences"
-    dialog.dialog_text = "Use the mouse wheel to zoom the map. F1 opens help, F fortifies, S skips, and E ends the turn."
-    add_child(dialog)
-    dialog.confirmed.connect(dialog.queue_free)
-    dialog.canceled.connect(dialog.queue_free)
-    dialog.popup_centered()
+    shell.show_preferences(self)
 
 
 func credits() -> void:
-    var dialog = AcceptDialog.new()
-    dialog.title = "OpenCiv3"
-    dialog.dialog_text = "OpenCiv3 is an open-source, moddable reimagining of Civilization III.\n\nNative Rust engine generated by py2rust."
-    add_child(dialog)
-    dialog.confirmed.connect(dialog.queue_free)
-    dialog.canceled.connect(dialog.queue_free)
-    dialog.popup_centered()
+    if has_node("CreditsScreen"):
+        return
+    var screen := preload("res://native/credits_screen.tscn").instantiate()
+    if not shell.classic_media_directory.is_empty():
+        screen.background = shell.hud_atlas.load_classic("Art/Credits/credits_background.pcx", Rect2(), false, false)
+    screen.closed.connect(func():
+        $Control.show()
+        %MainMenuContainer.get_node("Credits").grab_focus()
+    )
+    $Control.hide()
+    add_child(screen)
 
 
 func quit_game() -> void:
-    get_tree().quit()
+    shell.quit_game()

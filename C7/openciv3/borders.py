@@ -2,7 +2,8 @@
 from collections.abc import Iterator, Mapping
 
 from .cities import City
-from strategy.grid import distance, rank_distance, ring, within_rank
+from strategy.grid_geometry import distance, rank_distance
+from .world_grid import ring, within_rank
 from .world import Tile, WorldMap
 
 

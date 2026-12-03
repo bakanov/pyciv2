@@ -94,6 +94,16 @@ class MapCamera:
         return result
 
 
+def tile_info_coverage(
+    camera: MapCamera, screen_x: float, screen_y: float,
+) -> tuple[frozenset[tuple[int, int]], frozenset[tuple[int, int]]]:
+    """World-image copies obscured by the panel and by the edge of its cutout."""
+    x, y = camera.pick(screen_x, screen_y)
+    covered = frozenset(((x, y), (x - 1, y + 1), (x, y + 2), (x + 1, y + 1)))
+    labels = frozenset(((x - 1, y - 1), (x, y - 2), (x + 1, y - 1)))
+    return covered, labels
+
+
 @dataclass(frozen=True)
 class TerrainDraw:
     sheet: int

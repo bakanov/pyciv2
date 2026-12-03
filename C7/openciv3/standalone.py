@@ -1,4 +1,5 @@
 """Standalone unit rules and art replacements, formerly a Lua modifier."""
+from collections.abc import Mapping
 from copy import deepcopy
 from functools import cache
 from pathlib import Path
@@ -6,8 +7,10 @@ from pathlib import Path
 from .json_io import Json, read_object
 
 @cache
-def _load_unit_art() -> dict[str, str]:
-    path = Path(__file__).resolve().parents[1] / 'GameModes/standalone/unit-art.json'
+def _load_unit_art() -> Mapping[str, str]:
+    path = Path('GameModes/standalone/unit-art.json')
+    if not path.is_file():
+        path = Path('C7') / path
     result: dict[str, str] = {}
     for unit, art in read_object(path).items():
         if not isinstance(art, str):

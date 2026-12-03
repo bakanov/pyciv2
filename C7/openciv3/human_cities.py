@@ -2,8 +2,6 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from civ.interfaces import city_at
-
 from .cities import City, Resident
 from .city_lifecycle import CityDestruction, destroy_city
 from .city_economy import city_production, production_forecast
@@ -49,10 +47,16 @@ class ProductionDetails:
 class HumanCities:
     controller: TurnController
 
-    def owned_city_at(self, x: int, y: int) -> City | None:
+    def _city_at(self, x: int, y: int) -> City | None:
         game = self.controller.game
         tile = game.world.tile_at(x, y)
-        city = city_at(game.cities, tile.x, tile.y) if tile is not None else None
+        if tile is None:
+            return None
+        return next((city for city in game.cities if (city.x, city.y) == (tile.x, tile.y)), None)
+
+    def owned_city_at(self, x: int, y: int) -> City | None:
+        game = self.controller.game
+        city = self._city_at(x, y)
         return city if city is not None and city.owner == game.human_player and city.size > 0 else None
 
     def city(self, request: CityRequest) -> City:
@@ -67,8 +71,7 @@ class HumanCities:
 
     def open(self, x: int, y: int) -> CityRequest:
         game = self.controller.game
-        tile = game.world.tile_at(x, y)
-        city = city_at(game.cities, tile.x, tile.y) if tile is not None else None
+        city = self._city_at(x, y)
         if city is None:
             raise ValueError('No city on this tile')
         request = CityRequest(city.id, game.turn)
@@ -103,6 +106,8 @@ class HumanCities:
         details: list[ProductionDetails] = []
         for option in options:
             name = option.name
+            cost = 0
+            population_cost = 0
             if option.kind == 'unit':
                 unit = rules.units[option.index]
                 attack = f'{unit.attack} ({unit.bombard_strength})' if unit.bombard_strength else str(unit.attack)
@@ -118,10 +123,8 @@ class HumanCities:
                 details.append(ProductionDetails(name, None, estimate))
                 continue
             turns, population_needed = production_forecast(city, cost, population_cost, useful)
-            if population_needed is not None:
-                estimate = f'Pop. {population_needed}+'
-            else:
-                estimate = 'stalled' if turns is None else '1 turn' if turns == 1 else f'{turns} turns'
+            estimate = (f'Pop. {population_needed}+' if population_needed is not None
+                        else 'stalled' if turns is None else '1 turn' if turns == 1 else f'{turns} turns')
             details.append(ProductionDetails(name, cost, estimate, population_needed))
         return tuple(details)
 
@@ -155,11 +158,7 @@ class HumanCities:
 
     def hurry_state(self, request: CityRequest, quote: HurryQuote) -> TurnController:
         city = self.city(request)
-        city = hurry_production_state(self.controller.game, city, quote)
-        game = self.controller.game
-        city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
-        game.cities[city_index] = city
-        self.controller.game = game
+        self.controller.game = hurry_production_state(self.controller.game, city, quote)
         return self.controller
 
     def citizen_choices(self, request: CityRequest, resident: Resident) -> tuple[CitizenAssignment, ...]:
@@ -174,11 +173,7 @@ class HumanCities:
     def assign_resident_at_state(self, request: CityRequest, resident_index: int,
                                  choice: CitizenAssignment) -> TurnController:
         city = self.city(request)
-        city = assign_citizen_at_state(self.controller.game, city, resident_index, choice)
-        game = self.controller.game
-        city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
-        game.cities[city_index] = city
-        self.controller.game = game
+        self.controller.game = assign_citizen_at_state(self.controller.game, city, resident_index, choice)
         return self.controller
 
     def assign_resident(self, request: CityRequest, resident: Resident, choice: CitizenAssignment) -> None:
@@ -187,9 +182,5 @@ class HumanCities:
     def assign_resident_state(self, request: CityRequest, resident: Resident,
                               choice: CitizenAssignment) -> TurnController:
         city = self.city(request)
-        city = assign_citizen_state(self.controller.game, city, resident, choice)
-        game = self.controller.game
-        city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
-        game.cities[city_index] = city
-        self.controller.game = game
+        self.controller.game = assign_citizen_state(self.controller.game, city, resident, choice)
         return self.controller

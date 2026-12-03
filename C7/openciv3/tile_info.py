@@ -53,7 +53,10 @@ def tile_information(game: GameState, x: int, y: int, *, observer: bool = False)
         if observer or resource.prerequisite < 0 or resource.prerequisite in player.known_technologies:
             resource_name = resource.name
     overlays = tile.active_overlays
-    improvements = [label for flag, label in _IMPROVEMENT_LABELS if overlays & flag]
+    improvements: list[str] = []
+    for flag, label in _IMPROVEMENT_LABELS:
+        if overlays & flag:
+            improvements.append(label)
     if (tile.ruin > 0 if observer else point in knowledge.known_ruins):
         improvements.append('Ruins')
     if improvements:

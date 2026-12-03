@@ -4,11 +4,11 @@ from random import Random
 
 from .movement import repair_path
 from openciv3.game_state import GameState
-from strategy.grid import distance
+from strategy.grid_geometry import distance
 from openciv3.pathfinding import UnitPath, find_path
 from openciv3.unit_movement import MoveResult, MoveStatus, apply_move_result, move_unit
 from openciv3.unit_entry import can_defend_on_land
-from openciv3.unit_turns import fortify_unit_state
+from openciv3.unit_turns import fortify_on_map_state
 from openciv3.units import Unit
 
 
@@ -23,6 +23,7 @@ class DefenseStep:
     plan: DefensePlan | None
     movement: MoveResult | None = None
     unit: Unit | None = None
+    game: GameState | None = None
 
 
 def defense_scores(game: GameState, unit: Unit, min_defenders: int) -> dict[int, int]:
@@ -78,7 +79,8 @@ def advance_defense_plan(game: GameState, unit: Unit, plan: DefensePlan, *, rng:
         unit.defender_destination = None
         return DefenseStep(None, unit=unit)
     if (unit.x, unit.y) == plan.path.destination:
-        return DefenseStep(None, unit=fortify_unit_state(unit, game=game))
+        game, unit = fortify_on_map_state(game, unit)
+        return DefenseStep(None, unit=unit, game=game)
     path = repair_path(game, unit, plan.path)
     if path is None:
         unit.defender_destination = None

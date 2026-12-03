@@ -74,4 +74,215 @@ mod tests {
         assert!(decode_pcx_rle(&[0xc3], 3).is_err());
         assert!(checked_image_bytes(usize::MAX, 2, 4).is_err());
     }
+
+    #[test]
+    fn amb_reads_timed_samples_and_rejects_truncation() {
+        let mut data = b"prgm".to_vec();
+        data.extend(32_u32.to_le_bytes());
+        let mut program = [0; 32];
+        program[4] = 3;
+        program[8..12].copy_from_slice(&200_i32.to_le_bytes());
+        program[12..16].copy_from_slice(&(-200_i32).to_le_bytes());
+        program[16..20].copy_from_slice(&127_i32.to_le_bytes());
+        program[20..24].copy_from_slice(&75_i32.to_le_bytes());
+        data.extend(program);
+        let mut keymap = vec![0; 12];
+        keymap.extend(b"sound\0");
+        keymap.extend(1_u32.to_le_bytes());
+        keymap.extend([0; 16]);
+        keymap.extend(b"Bow.wav\0");
+        keymap.extend([0; 4]);
+        data.extend(b"kmap");
+        // The layout defines the boundary even when the size in the header is wrong.
+        data.extend(0_u32.to_le_bytes());
+        data.extend(keymap);
+        data.extend(b"MThd\0\0\0\x06\0\x01\0\x02\0\x60");
+        let info = [
+            0, 0xff, 0x54, 5, 0, 0, 0, 0, 0, 0, 0xff, 0x51, 3, 0x07, 0xa1, 0x20, 0, 0xff, 0x2f, 0,
+        ];
+        let note = [48, 0x90, 60, 100, 0, 0x80, 60, 0, 0, 0xff, 0x2f, 0];
+        for track in [&info[..], &note[..]] {
+            data.extend(b"MTrk");
+            data.extend((track.len() as u32).to_be_bytes());
+            data.extend(track);
+        }
+
+        let cues = decode_amb(&data, "Bow.amb").unwrap();
+        assert_eq!(cues.len(), 1);
+        assert_eq!(cues[0].sample, "Bow.wav");
+        assert_eq!(cues[0].delay, 0.25);
+        assert_eq!(cues[0].pitch, (0.88, 1.12));
+        assert_eq!(cues[0].volume, (0.59, 1.0));
+        assert!(decode_amb(&data[..data.len() - 1], "Bow.amb").is_none());
+    }
+}
+#[derive(Debug)]
+pub struct AmbCue {
+    pub sample: String,
+    pub delay: f64,
+    pub pitch: (f64, f64),
+    pub volume: (f64, f64),
+}
+
+#[derive(Default)]
+struct AmbTrack {
+    tempo: Option<u32>,
+    info: bool,
+    note_on: Option<u64>,
+    note_off: bool,
+}
+
+fn midi_number(data: &mut &[u8]) -> Option<u32> {
+    let mut value = 0;
+    for _ in 0..4 {
+        let (&byte, rest) = data.split_first()?;
+        *data = rest;
+        value = (value << 7) | u32::from(byte & 0x7f);
+        if byte & 0x80 == 0 {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn amb_track(mut data: &[u8]) -> Option<AmbTrack> {
+    let mut track = AmbTrack::default();
+    let mut ticks = 0u64;
+    while !data.is_empty() {
+        ticks += u64::from(midi_number(&mut data)?);
+        let (&status, rest) = data.split_first()?;
+        data = rest;
+        match status {
+            0xff => {
+                let (&kind, rest) = data.split_first()?;
+                data = rest;
+                let size = midi_number(&mut data)? as usize;
+                let payload = data.get(..size)?;
+                data = data.get(size..)?;
+                match kind {
+                    0x2f => break,
+                    0x51 => {
+                        track.tempo = Some(u32::from_be_bytes([
+                            0,
+                            *payload.first()?,
+                            *payload.get(1)?,
+                            *payload.get(2)?,
+                        ]))
+                    }
+                    0x54 => track.info = true,
+                    _ => {}
+                }
+            }
+            0x80..=0xbf => {
+                if status < 0x90 {
+                    track.note_off = true;
+                } else if status < 0xa0 {
+                    track.note_on = Some(ticks);
+                }
+                data = data.get(2..)?;
+            }
+            0xc0..=0xdf => data = data.get(1..)?,
+            _ => return None,
+        }
+    }
+    Some(track)
+}
+
+fn amb_u32(bytes: &[u8], offset: usize, big_endian: bool) -> Option<u32> {
+    let value = bytes.get(offset..)?.get(..4)?.try_into().ok()?;
+    Some(if big_endian {
+        u32::from_be_bytes(value)
+    } else {
+        u32::from_le_bytes(value)
+    })
+}
+
+fn amb_text(bytes: &[u8], offset: usize) -> Option<&[u8]> {
+    let rest = bytes.get(offset..)?;
+    rest.get(..rest.iter().position(|&byte| byte == 0)?)
+}
+
+/// Decode the sample names and MIDI note times of a Civ III AMB file.
+pub fn decode_amb(mut data: &[u8], name: &str) -> Option<Vec<AmbCue>> {
+    let mut programs = Vec::new();
+    let mut samples = Vec::new();
+    let mut tracks = Vec::new();
+    let mut ticks_per_quarter = None;
+    while !data.is_empty() {
+        let tag = data.get(..4)?;
+        let size = amb_u32(data, 4, matches!(tag, b"MThd" | b"MTrk"))? as usize;
+        let next = match tag {
+            b"prgm" => {
+                let program = data.get(..size.checked_add(8)?)?;
+                let flags = *program.get(12)?;
+                let signed = |offset| amb_u32(program, offset, false).map(|value| value as i32);
+                let pitch = if flags & 1 == 0 {
+                    (1.0, 1.0)
+                } else {
+                    let scale = |value| 1.0 + (f64::from(value) * 0.06).trunc() / 100.0;
+                    (scale(signed(20)?), scale(signed(16)?))
+                };
+                let volume = if flags & 2 == 0 {
+                    (1.0, 1.0)
+                } else {
+                    let scale = |value| (f64::from(value) * (100.0 / 127.0)).trunc() / 100.0;
+                    (scale(signed(28)?), scale(signed(24)?))
+                };
+                programs.push((pitch, volume));
+                program.len()
+            }
+            b"kmap" => {
+                let base = 21 + amb_text(data, 20)?.len();
+                let count = usize::try_from(amb_u32(data, base, false)?).ok()?;
+                let sample = amb_text(data, base + 20)?;
+                samples.push(sample);
+                // Some original KMAP chunk sizes are inaccurate. The item layout gives the boundary.
+                (base + 12).checked_add(count.checked_mul(13 + sample.len())?)?
+            }
+            b"glbl" => size.checked_add(8)?,
+            b"MThd" => {
+                let bytes: [u8; 2] = data.get(12..14)?.try_into().ok()?;
+                ticks_per_quarter = Some(i16::from_be_bytes(bytes));
+                size.checked_add(8)?.max(14)
+            }
+            b"MTrk" => {
+                let end = size.checked_add(8)?;
+                tracks.push(amb_track(data.get(8..end)?)?);
+                end
+            }
+            _ => return None,
+        };
+        data = data.get(next..)?;
+    }
+    let quarter = ticks_per_quarter?;
+    let tempo = tracks.iter().find(|track| track.info)?.tempo?;
+    let tick = if quarter > 0 {
+        f64::from(tempo) / 1_000_000.0 / f64::from(quarter)
+    } else {
+        0.0
+    };
+    let archer_run = name.eq_ignore_ascii_case("ArcherRun.amb");
+    let mut cues = Vec::new();
+    for (index, track) in tracks.into_iter().skip(1).enumerate() {
+        let Some(onset) = track.note_on.filter(|_| track.note_off) else {
+            continue;
+        };
+        let Some(&(pitch, volume)) = programs.get(index) else {
+            continue;
+        };
+        let sample = match samples.get(index).copied().filter(|name| !name.is_empty()) {
+            Some(sample) => sample,
+            None if archer_run && index == 2 => b"ArchRunBreath1.wav",
+            None if archer_run && index == 3 => b"ArchRunBreath2.wav",
+            None => continue,
+        };
+        cues.push(AmbCue {
+            sample: String::from_utf8_lossy(sample).into_owned(),
+            delay: onset as f64 * tick,
+            pitch,
+            volume,
+        });
+    }
+    cues.sort_by(|first, second| first.delay.total_cmp(&second.delay));
+    Some(cues)
 }

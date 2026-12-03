@@ -1,42 +1,41 @@
 """Immutable advisor snapshots over the typed engine; no UI or script runtime."""
 from collections import Counter
 from dataclasses import dataclass
-from .building_effects import culture_rates, spaceship_parts_built, spaceship_requirements
+from .building_effects import culture_rates
 from .building_rules import BuildingEffect
 from .game_state import GameState
 from .player_economy import UnitSupport, unit_support
 from .rules import ResourceKind
 from .trade_network import TradeNetwork
+from .victory_report import spaceship_progress
 
 
 def world_report(game: GameState, owner: int, view: str) -> tuple[str, ...]:
     """Build current report rows while respecting the player's map visibility."""
     rules = game.scenario.rules
-    own_cities = [city for city in game.cities if city.owner == owner]
     visible = game.visibility[owner].visible
     observed = [city for city in game.cities if city.owner == owner or (city.x, city.y) in visible]
     if view == 'WondersView':
         locations = {entry.building: city.name for city in observed for entry in city.buildings}
-        completed = game.great_wonders_built | locations.keys()
-        return tuple(f'{building.name} · {locations.get(index, "Location undisclosed")}'
-                     for index, building in enumerate(rules.buildings)
-                     if index in completed and building.effects & BuildingEffect.WONDER) or ('No great wonders completed.',)
+        completed = game.great_wonders_built | set(locations)
+        rows = [f'{building.name} · {locations.get(index, "Location undisclosed")}'
+                for index, building in enumerate(rules.buildings)
+                if index in completed and building.effects & BuildingEffect.WONDER]
+        return tuple(rows) if rows else ('No great wonders completed.',)
     if view == 'SpaceRaceView':
-        names = {building.spaceship_part: building.name for building in rules.buildings if building.spaceship_part >= 0}
-        owned = spaceship_parts_built(rules, own_cities)
-        rows = tuple(f'{names[index]} · {owned[index]} / {count}'
-                     for index, count in sorted(spaceship_requirements(rules).items()) if index in names)
-        return rows or ('No spaceship components available in this scenario.',)
+        return tuple(spaceship_progress(game, owner))
     raise ValueError(f'Unknown world report: {view}')
 
 
 def demographics_report(game: GameState, owner: int) -> tuple[tuple[str, ...], tuple[str, ...]]:
     own_cities = [city for city in game.cities if city.owner == owner]
     visible = game.visibility[owner].visible
-    observed = (city for city in game.cities if city.owner == owner or (city.x, city.y) in visible)
+    observed = [city for city in game.cities if city.owner == owner or (city.x, city.y) in visible]
     ranked = sorted(observed, key=lambda city: (-city.size, -sum(city.culture.values()), city.id))[:5]
-    cities = tuple(f'{city.name} · {city.size} residents' for city in ranked)
-    return (('Largest visible cities', *(cities or ('No cities visible.',))),
+    cities = [f'{city.name} · {city.size} residents' for city in ranked]
+    if not cities:
+        cities.append('No cities visible.')
+    return (tuple(['Largest visible cities', *cities]),
             ('Your civilization', f'Cities · {len(own_cities)}',
              f'Residents · {sum(city.size for city in own_cities)}',
              f'Culture · {sum(city.culture.get(owner, 0) for city in own_cities)}',
@@ -107,7 +106,7 @@ def resource_report(game: GameState, owner: int) -> tuple[ResourceRow, ...]:
                          if tile.resource >= 0 and (game.ownership.get((tile.x, tile.y)) in city_ids
                            or ((tile.x, tile.y) not in game.ownership and colonies.get((tile.x, tile.y)) == owner)))
     return tuple(ResourceRow(index, resource.name, resource.kind == ResourceKind.LUXURY,
-                             controlled[index], connected.get(index, 0))
+                             controlled.get(index, 0), connected.get(index, 0))
                  for index, resource in enumerate(game.scenario.rules.resources)
                  if resource.kind != ResourceKind.BONUS
                  and (resource.prerequisite < 0 or resource.prerequisite in player.known_technologies))
@@ -148,10 +147,10 @@ def foreign_deals_report(game: GameState, owner: int) -> tuple[ForeignDealRow, .
             continue
         for deal in relationship.deals:
             status = ''
+            item = deal.resource
             if deal.kind == DealKind.GOLD_PER_TURN:
                 item = f'{deal.gold} gold per turn'
             elif deal.kind in (DealKind.RESOURCE_PER_TURN, DealKind.LUXURY_PER_TURN):
-                item = deal.resource
                 if network is None:
                     network = TradeNetwork(game, owner=owner)
                 status = network.delivery_status(owner, other.civilization, deal)

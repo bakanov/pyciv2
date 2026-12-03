@@ -14,7 +14,7 @@ from .settings import Settings
 from .game_state import GameState
 from .turn_controller import TurnController
 from .unit_animation import AnimationReplay, UnitMoveReplay
-from .visibility import TileKnowledge
+from .visibility import TileKnowledge, revealed_knowledge
 from .world import WorldMap
 
 
@@ -49,12 +49,7 @@ class Runtime:
         world = game.world
         if cached is not None and cached[0] is world:
             return cached[1]
-        tiles = {(tile.x, tile.y): tile for tile in world.tiles}
-        points = set(tiles)
-        knowledge = TileKnowledge(known=points, visible=points,
-            known_overlays={point: tile.overlays for point, tile in tiles.items()},
-            known_ruins={point for point, tile in tiles.items() if tile.ruin > 0},
-            known_terrain={point: tile.overlay_terrain for point, tile in tiles.items()})
+        knowledge = revealed_knowledge(world)
         self._observer_knowledge = world, knowledge
         return knowledge
 

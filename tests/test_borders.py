@@ -3,7 +3,9 @@ import unittest
 
 from openciv3.borders import expansion_level, natural_claims, resolve_claim
 from openciv3.cities import City
-from strategy.grid import axis_delta, distance, rank_distance, ring, within_rank
+from openciv3.world_grid import ring, tiles_with_rank, within_rank
+from strategy.grid import tiles_with_rank as generic_tiles_with_rank
+from strategy.grid_geometry import axis_delta, distance, rank_distance
 import test_scenarios
 
 
@@ -48,6 +50,16 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(len(tiles), 4)
         with self.assertRaises(ValueError):
             list(ring(world, world.tiles[0], -1))
+
+    def test_generic_and_game_traversal_agree_on_tiny_wrapped_map(self) -> None:
+        world = replace(test_scenarios.WorldTests().make_world(), wrap_x=True, wrap_y=True)
+        for center in world.tiles:
+            for rank in (0, 1, 3, 5):
+                with self.subTest(center=(center.x, center.y), rank=rank):
+                    game_tiles = list(tiles_with_rank(world, center, rank))
+                    self.assertEqual(game_tiles, list(generic_tiles_with_rank(world, center, rank)))
+                    self.assertEqual(game_tiles[0], (center, 0))
+                    self.assertEqual(len(game_tiles), len({(tile.x, tile.y) for tile, _ in game_tiles}))
 
 
 class BorderTests(unittest.TestCase):

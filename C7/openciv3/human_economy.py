@@ -1,7 +1,7 @@
 """Human spending changes and current economic forecasts."""
 from dataclasses import dataclass
 
-from .citizen_moods import recalculate_all_moods
+from .citizen_moods import recalculate_all_moods_state
 from .player_economy import PlayerCommerce, player_commerce
 from .players import Player
 from .turn_controller import TurnController
@@ -36,6 +36,9 @@ class HumanEconomy:
         return player_commerce(self.controller.game, self.player(request.turn))
 
     def apply(self, request: SpendingRequest, science: int, luxury: int) -> None:
+        self.controller = self.apply_state(request, science, luxury)
+
+    def apply_state(self, request: SpendingRequest, science: int, luxury: int) -> TurnController:
         player = self.player(request.turn)
         if (player.science_rate, player.luxury_rate) != (request.science, request.luxury):
             raise ValueError('Spending rates changed; reopen Economy')
@@ -45,5 +48,5 @@ class HumanEconomy:
         player.tax_rate = 10 - science - luxury
         game = self.controller.game
         game.players[player.civilization] = player
-        self.controller.game = game
-        recalculate_all_moods(self.controller.game)
+        self.controller.game = recalculate_all_moods_state(game)
+        return self.controller

@@ -17,7 +17,9 @@ Point the game to its top-level installation directory in one of these ways:
    export CIV3_HOME="/path/to/Civilization III"
    ```
 
-2. Select **Locate Civilization III files** on the startup screen.
+2. Select **Locate Civilization III Files** on the startup screen. Both
+   gameplay modes use your saved selection. The picker validates the rules,
+   terrain sheets, and other files needed to display the game.
 3. Copy `C7/C7.ini.example` to `C7/C7.ini` and set `civ3InstallDir` under
    `[locations]`. `C7.ini` is local and ignored by Git.
 
@@ -28,13 +30,28 @@ different layout. The game also checks standard Linux Steam installation paths.
 `CIV3_HOME` is used by asset-dependent tests as well. Tests that need media skip
 when it is not configured, while the synthetic suite remains self-contained.
 
-The Python graphical game reads the original media from this installation,
-including scenario search paths. Existing settings with `useStandaloneMode`
-use the configured Civilization III directory.
+The shared Rust renderer reads the original media from this installation,
+including scenario search paths. The selected location is saved in Godot's
+per-user data directory.
+
+## Save location
+
+To set the starting folder for Save Game and Load Game, add `SaveFolder` to
+the `[locations]` section of `C7/C7.ini`. For an exported Linux game, put
+`C7.ini` next to the executable. Paths are relative to the INI file that sets
+them. Spaces are supported without quotes.
+
+```ini
+[locations]
+SaveFolder = ../Saved Games
+```
+
+Both gameplay modes use the setting and write autosaves in their own
+subdirectories under `autosaves`. A recent save you opened or wrote can still
+determine where the picker opens. With no setting, the shared game uses Godot's
+per-user data directory.
 
 ## Downloaded tooling
 
-Godot, py4godot, virtual environments, exports, and runtime caches are also local
-files. Install Godot with `python3 scripts/setup_godot.py` and the binding with
-`python3 scripts/setup_py4godot.py`. These directories are ignored and can be
-recreated at any time.
+Godot, virtual environments, exports, and runtime caches are local files.
+Install the Godot editor with `python3 scripts/setup_godot.py`.

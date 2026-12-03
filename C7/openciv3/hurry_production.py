@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from .building_rules import BuildingEffect
 from .cities import City
-from .citizen_moods import recalculate_moods
+from .citizen_moods import recalculate_moods_state
 from .corruption import corruption_levels
 from .game_state import GameState
 from .production_cost import city_building_cost, city_unit_cost
@@ -32,6 +32,8 @@ def hurry_quote(game: GameState, city: City) -> HurryQuote:
         raise ValueError('City no longer exists')
     rules = game.scenario.rules
     player = game.players[city.owner]
+    cost = 0
+    population_cost = 0
     if city.producing_unit is not None:
         unit = rules.units[city.producing_unit]
         cost = city_unit_cost(game, city, unit)
@@ -54,7 +56,9 @@ def hurry_quote(game: GameState, city: City) -> HurryQuote:
     needed = cost * 2 if city.shields_stored == 0 else cost - city.shields_stored
     mode = rules.governments[player.government].hurrying
     limits = rules.global_rules[0]
-    gold = population = unhappiness = 0
+    gold = 0
+    population = 0
+    unhappiness = 0
     if mode == 1:
         if limits.citizen_value_in_shields <= 0 or limits.turn_penalty_for_each_hurry_sacrifice <= 0:
             raise ValueError('Invalid population hurry rules')
@@ -75,7 +79,7 @@ def hurry_quote(game: GameState, city: City) -> HurryQuote:
                       cost, gold, population, unhappiness, population_needed)
 
 
-def hurry_production_state(game: GameState, city: City, quote: HurryQuote) -> City:
+def hurry_production_state(game: GameState, city: City, quote: HurryQuote) -> GameState:
     if hurry_quote(game, city) != quote:
         raise ValueError('Hurry cost or production changed; request a new quote')
     game.players[city.owner].gold -= quote.gold
@@ -84,9 +88,11 @@ def hurry_production_state(game: GameState, city: City, quote: HurryQuote) -> Ci
         del residents[-quote.population:]
         city.residents = residents
         city.pop_rush_unhappiness_turns += quote.unhappiness
-        recalculate_moods(game, city, corruption_levels(game)[city.id], enter_disorder=None)
+        city, _ = recalculate_moods_state(game, city, corruption_levels(game)[city.id])
     city.shields_stored = quote.shields
-    return city
+    city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
+    game.cities[city_index] = city
+    return game
 
 
 def hurry_production(game: GameState, city: City, quote: HurryQuote) -> None:

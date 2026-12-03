@@ -13,7 +13,7 @@ from .calendar import TimeUnit
 from .cities import City, CityBuilding, Resident, built_great_wonders, restore_biq_wealth
 from .building_effects import culture_rates
 from .citizen_allocation import allocate_citizens
-from .citizen_moods import recalculate_all_moods
+from .citizen_moods import recalculate_all_moods_state
 from .city_roads import connect_city_roads
 from .civ3_paths import case_insensitive_path
 from .diplomacy import Relationship, initialize_diplomacy
@@ -636,7 +636,7 @@ def decode_legacy_game(root: dict[str, Json], source: Path, *, encoding: str = '
                      year, turn, cleared_forests=set(saved.cleared_forests),
                      barbarian_activity=activities[activity], history=history, game_over=game_over,
                      winner=winner, player_order=tuple(owners.values()))
-    recalculate_all_moods(game)
+    game = recalculate_all_moods_state(game)
     game.validate()
     return game
 

@@ -4,7 +4,7 @@ from dataclasses import replace
 from .borders import calculate_ownership, expansion_level
 from .building_effects import building_culture_rate, culture_rates, effective_buildings
 from .cities import City
-from .citizen_allocation import allocate_citizens
+from .citizen_allocation import allocate_citizens_result
 from .game_state import GameState
 from .visibility import update_visibility
 from .world import Overlay
@@ -15,7 +15,7 @@ def refresh_ownership(game: GameState) -> None:
     return
 
 
-def refresh_ownership_state(game: GameState) -> GameState:
+def refresh_ownership_state(game: GameState, *, allocate_unassigned: bool = False) -> GameState:
     rates = culture_rates(game.cities, game.players, game.world, game.scenario.rules, game.year)
     game.ownership = calculate_ownership(game.world, game.cities, 13, rates)
     owners = {city.id: city.owner for city in game.cities}
@@ -40,19 +40,23 @@ def refresh_ownership_state(game: GameState) -> GameState:
         game.world = replace(game.world, tiles=tuple(
             changed.get((tile.x, tile.y), tile) for tile in game.world.tiles))
         game.scenario.world = game.world
-    # A contested tile can change owners when a neighboring city expands.
-    # Release assignments before assigning citizens to the remaining tiles.
+    # Release plots claimed by a rival or occupied by a new city center.
+    centers = {(city.x, city.y) for city in game.cities}
     displaced = False
-    for city in game.cities:
-        for resident in city.residents:
+    for city_index in range(len(game.cities)):
+        city = game.cities[city_index]
+        for resident_index in range(len(city.residents)):
+            resident = city.residents[resident_index]
             if resident.tile_worked is None:
                 continue
             owner_city = game.ownership.get(resident.tile_worked)
-            if owner_city is None or owners[owner_city] != city.owner:
+            if resident.tile_worked in centers or owner_city is None or owners[owner_city] != city.owner:
                 resident.tile_worked = None
+                city.residents[resident_index] = resident
                 displaced = True
-    if displaced:
-        allocate_citizens(game.scenario, game.cities, game.players, game.ownership)
+        game.cities[city_index] = city
+    if displaced or allocate_unassigned:
+        game.cities = allocate_citizens_result(game.scenario, game.cities, game.players, game.ownership)
     game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules,
                                         game.ownership, game.visibility)
     return game
@@ -68,10 +72,12 @@ def advance_city_culture_state(game: GameState, city: City) -> tuple[City, bool]
     rules = game.scenario.rules
     buildings = effective_buildings(city, game.cities, game.players, game.world, rules)
     rate = building_culture_rate(buildings, rules, game.year)
-    for item in city.buildings:
+    for building_index in range(len(city.buildings)):
         # Building history uses base culture, while the city's culture includes
         # age multipliers. Virtual wonder grants have no persistent history.
+        item = city.buildings[building_index]
         item.total_culture += rules.buildings[item.building].culture
+        city.buildings[building_index] = item
     city.culture[city.owner] = city.culture.get(city.owner, 0) + rate
     expanded = before != expansion_level(city)
     return city, expanded

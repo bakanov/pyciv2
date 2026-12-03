@@ -34,17 +34,26 @@ def seizable_treasure(game: GameState, escort: Unit, *, hostile_only: bool = Fal
 
 
 def seize_treasure(game: GameState, escort: Unit, *, hostile_only: bool = False) -> Unit | None:
+    _, prize = seize_treasure_state(game, escort, hostile_only=hostile_only)
+    return prize
+
+
+def seize_treasure_state(
+    game: GameState, escort: Unit, *, hostile_only: bool = False,
+) -> tuple[GameState, Unit | None]:
     prize = seizable_treasure(game, escort, hostile_only=hostile_only)
     if prize is None:
-        return None
+        return game, None
     previous_owner = prize.owner
     prize.owner = escort.owner
     prize.transported_by = escort.id
     prize.fortified = True
+    index = next(index for index, unit in enumerate(game.units) if unit.id == prize.id)
+    game.units[index] = prize
     if previous_owner != prize.owner:
         game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules,
                                             game.ownership, game.visibility, only_owner=previous_owner)
-    return prize
+    return game, prize
 
 
 @dataclass(frozen=True)
@@ -62,43 +71,51 @@ class TreasureDelivery:
 
 
 def deliver_treasure(game: GameState, carrier: Unit, passengers: Sequence[Unit]) -> TreasureDelivery | None:
+    _, delivery = deliver_treasure_state(game, carrier, passengers)
+    return delivery
+
+
+def deliver_treasure_state(
+    game: GameState, carrier: Unit, passengers: Sequence[Unit],
+) -> tuple[GameState, TreasureDelivery | None]:
     if not passengers:
-        return None
+        return game, None
     rules = game.scenario.flag_capture_rules
     if rules is None:
-        return None
+        return game, None
     point = carrier.x, carrier.y
     capital = next((city for city in game.cities if city.owner == carrier.owner and city.capital and city.size > 0), None)
+    destination = 'the capital'
     if rules.deliver_to_location:
         site = game.world.tile_at(*point)
         if site is None or not site.victory_point:
-            return None
+            return game, None
         city = next((city for city in game.cities if (city.x, city.y) == point), None)
         destination = city.name if city is not None else game.scenario.rules.terrains[site.overlay_terrain].name
-    else:
-        if capital is None or (capital.x, capital.y) != point:
-            return None
-        destination = 'the capital'
+    elif capital is None or (capital.x, capital.y) != point:
+        return game, None
     if game.players[carrier.owner].barbarian:
-        return None
+        return game, None
     prizes = [unit for unit in passengers if is_treasure(game, unit) and unit.owner == carrier.owner]
     if not prizes:
-        return None
-    from .unit_lifecycle import remove_units
+        return game, None
+    from .unit_lifecycle import remove_units_state
 
     points = 0 if game.game_over else rules.points * len(prizes)
     gold = rules.gold * len(prizes)
+    game, _ = remove_units_state(game, prizes)
     player = game.players[carrier.owner]
-    remove_units(game, prizes)
     player.gold += gold
     player.victory_points += points
+    game.players[carrier.owner] = player
     if rules.respawn_flag_units:
-        from .city_lifecycle import relocate_capital
-        from .city_production import create_city_unit
+        from .city_lifecycle import relocate_capital_state
+        from .city_production import create_city_unit_state
 
         # Some authored starts have a city and a prize but no Palace flag.
-        capital = capital if capital is not None else relocate_capital(game, carrier.owner)
+        if capital is None:
+            game, capital = relocate_capital_state(game, carrier.owner)
         if capital is not None:
             for prize in prizes:
-                create_city_unit(game, capital, prize.prototype)
-    return TreasureDelivery(len(prizes), gold, points, destination, prizes[0].name)
+                game, _ = create_city_unit_state(game, capital, prize.prototype)
+    return game, TreasureDelivery(len(prizes), gold, points, destination, prizes[0].name)

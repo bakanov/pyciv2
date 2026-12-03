@@ -451,7 +451,8 @@ class HumanUnitTests(unittest.TestCase):
                 game.visibility[unit.owner].known.discard(destination)
                 moves = []
                 if action == 'explore':
-                    with patch('openciv3.human_units.plan_exploration', return_value=ExplorationPlan(path, 1)):
+                    with patch('openciv3.human_units.plan_exploration_state',
+                               return_value=(game, ExplorationPlan(path, 1))):
                         controls.toggle_exploration(report_move=moves.append)
                 else:
                     with patch('openciv3.human_units.plan_worker', return_value=WorkerPlan(path, 0)):

@@ -28,19 +28,33 @@ impl MapCamera {
     }
 }
 
-const CLASSIC_ROOT: &str =
-    "/home/dima/experimental/OpenCiv3-Development/Civ3-Evolution-assets/Conquests";
+fn classic_install_root() -> Option<&'static std::path::Path> {
+    static ROOT: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    ROOT.get_or_init(|| {
+        let project = godot::classes::ProjectSettings::singleton().globalize_path("res://");
+        crate::config_native::civ3_install_root(std::path::Path::new(&project.to_string()))
+    })
+    .as_deref()
+}
+
+fn classic_asset_file(relative: &str) -> Option<std::path::PathBuf> {
+    let root = classic_install_root()?;
+    [
+        format!("Conquests/{relative}"),
+        format!("civ3PTW/{relative}"),
+        relative.to_owned(),
+    ]
+    .iter()
+    .find_map(|path| crate::config_native::case_insensitive_file(root, path))
+}
 
 fn classic_asset_path(relative: &str) -> String {
-    let root = std::path::Path::new(CLASSIC_ROOT);
-    if let Some(path) = crate::config_native::case_insensitive_file(root, relative) {
-        return path.to_string_lossy().to_string();
+    if std::path::Path::new(relative).is_absolute() || relative.starts_with("res://") {
+        return relative.to_owned();
     }
-    let parent = root.parent().expect("classic asset root parent");
-    crate::config_native::case_insensitive_file(parent, relative)
-        .unwrap_or_else(|| parent.join(relative))
-        .to_string_lossy()
-        .to_string()
+    classic_asset_file(relative)
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|| format!("res://Assets/{relative}"))
 }
 struct FlicReader<'a> {
     data: &'a [u8],
@@ -100,10 +114,12 @@ fn flic_pixels(
                     if count == 0 {
                         return None;
                     }
+                    let repeated;
                     let values = if count < 0 {
                         reader.take((-count as i16) as usize)?
                     } else {
-                        reader.take(1)?.repeat(count as usize).leak()
+                        repeated = reader.take(1)?.repeat(count as usize);
+                        &repeated
                     };
                     write(x, y, values)?;
                     x += values.len();
@@ -131,10 +147,12 @@ fn flic_pixels(
                     packets -= 1;
                     x += reader.u8()? as usize;
                     let count = reader.i8()?;
+                    let repeated;
                     let values = if count >= 0 {
                         reader.take(count as usize * 2)?
                     } else {
-                        reader.take(2)?.repeat((-count as i16) as usize).leak()
+                        repeated = reader.take(2)?.repeat((-count as i16) as usize);
+                        &repeated
                     };
                     write(x, y, values)?;
                     x += values.len();
@@ -154,12 +172,21 @@ fn load_pcx_texture(
     border_transparent: bool,
     border_color: Option<(u8, u8, u8)>,
 ) -> Option<Gd<Texture2D>> {
-    let requested = std::path::Path::new(path);
-    let path = crate::config_native::case_insensitive_file(
-        requested.parent()?,
-        requested.file_name()?.to_str()?,
-    )?;
-    let bytes = FileAccess::get_file_as_bytes(&path.to_string_lossy().to_string()).to_vec();
+    let resolved = if path.starts_with("res://") {
+        path.to_owned()
+    } else {
+        let requested = std::path::Path::new(path);
+        crate::config_native::case_insensitive_file(
+            requested.parent()?,
+            requested.file_name()?.to_str()?,
+        )?
+        .to_string_lossy()
+        .into_owned()
+    };
+    if !FileAccess::file_exists(&resolved) {
+        return None;
+    }
+    let bytes = FileAccess::get_file_as_bytes(&resolved).to_vec();
     if bytes.len() < 128 + 769 || bytes[2] != 1 || bytes[3] != 8 || bytes[65] != 1 {
         return None;
     }
@@ -224,6 +251,7 @@ fn load_pcx_texture(
     ImageTexture::create_from_image(&image).map(|texture| texture.upcast::<Texture2D>())
 }
 
+#[derive(Clone)]
 struct UnitFrame {
     base: Gd<Texture2D>,
     clothing: Gd<Texture2D>,
@@ -233,37 +261,141 @@ struct UnitFrame {
     height: f32,
 }
 
-fn load_unit_frame(name: &str, action: &str, requested_direction: i64) -> Option<UnitFrame> {
-    let ini_path = crate::config_native::case_insensitive_file(
-        std::path::Path::new(CLASSIC_ROOT),
-        &format!("Art/Units/{name}/{name}.ini"),
-    )?;
-    let ini = FileAccess::get_file_as_string(&ini_path.to_string_lossy().to_string()).to_string();
-    let default = ini
-        .lines()
-        .find_map(|line| {
-            let (key, value) = line.split_once('=')?;
-            (key.trim().eq_ignore_ascii_case("default")).then(|| value.trim().to_string())
-        })
-        .unwrap_or_else(|| "Default.flc".into());
-    let filename = ini
-        .lines()
-        .find_map(|line| {
-            let (key, value) = line.split_once('=')?;
-            (key.trim().eq_ignore_ascii_case(action)).then(|| value.trim().to_string())
-        })
-        .unwrap_or_else(|| default.clone());
-    let path = crate::config_native::case_insensitive_file(
-        std::path::Path::new(CLASSIC_ROOT),
-        &format!("Art/Units/{name}/{filename}"),
-    )
-    .or_else(|| {
-        crate::config_native::case_insensitive_file(
-            std::path::Path::new(CLASSIC_ROOT),
-            &format!("Art/Units/{name}/{default}"),
-        )
+fn resolve_unit_clip(name: &str, action: &str) -> Option<std::path::PathBuf> {
+    let packaged = godot::classes::ProjectSettings::singleton()
+        .globalize_path("res://Assets")
+        .to_string();
+    let relative = format!("Art/Units/{name}/{name}.ini");
+    for ini_path in [
+        classic_asset_file(&relative),
+        crate::config_native::case_insensitive_file(std::path::Path::new(&packaged), &relative),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let ini =
+            FileAccess::get_file_as_string(&ini_path.to_string_lossy().to_string()).to_string();
+        let animation = |key: &str| {
+            ini.lines().find_map(|line| {
+                let (name, value) = line.split_once('=')?;
+                let value = value.trim();
+                (name.trim().eq_ignore_ascii_case(key) && !value.is_empty())
+                    .then(|| value.replace('\\', "/"))
+            })
+        };
+        let default = animation("DEFAULT").unwrap_or_else(|| "Default.flc".into());
+        let Some(directory) = ini_path.parent() else {
+            continue;
+        };
+        for file in [animation(action), Some(default)].into_iter().flatten() {
+            if let Some(path) = crate::config_native::case_insensitive_file(directory, &file) {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+#[derive(Clone)]
+struct UnitSound {
+    path: String,
+    delay: f64,
+    pitch: (f64, f64),
+    volume: (f64, f64),
+}
+
+fn related_unit_file(directory: &std::path::Path, relative: &str) -> Option<std::path::PathBuf> {
+    use std::path::{Component, PathBuf};
+
+    let mut path = PathBuf::new();
+    for part in directory.join(relative).components() {
+        if part == Component::ParentDir {
+            path.pop();
+        } else {
+            path.push(part);
+        }
+    }
+    let file = path.file_name()?.to_str()?;
+    let parent = path.parent()?;
+    if let Some(local) = crate::config_native::case_insensitive_file(parent, file) {
+        return Some(local);
+    }
+
+    // Packaged replacement units reference samples in the external Civ III installation.
+    let units = parent.parent()?;
+    if !units.file_name()?.to_str()?.eq_ignore_ascii_case("units") {
+        return None;
+    }
+    let relative = format!("Art/Units/{}/{file}", parent.file_name()?.to_str()?);
+    classic_asset_file(&relative)
+}
+
+fn unit_sound_cues(clip: &std::path::Path, action: &str) -> Option<Vec<UnitSound>> {
+    let directory = clip.parent()?;
+    let unit = directory.file_name()?.to_str()?;
+    let ini = crate::config_native::case_insensitive_file(directory, &format!("{unit}.ini"))?;
+    let source = FileAccess::get_file_as_string(ini.to_string_lossy().as_ref());
+    let values = crate::config_native::parse_ini(&source.to_string());
+    let (_, relative) = values.iter().find(|((section, key), _)| {
+        section.eq_ignore_ascii_case("sound effects") && key.eq_ignore_ascii_case(action)
     })?;
+    let sound = related_unit_file(directory, &relative.replace('\\', "/"))?;
+    match sound.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "wav" => Some(vec![UnitSound {
+            path: sound.to_string_lossy().into(),
+            delay: 0.0,
+            pitch: (1.0, 1.0),
+            volume: (1.0, 1.0),
+        }]),
+        "amb" => {
+            let bytes = std::fs::read(&sound).ok()?;
+            let parent = sound.parent()?;
+            let cues = crate::media_native::decode_amb(&bytes, sound.file_name()?.to_str()?)?;
+            Some(
+                cues.into_iter()
+                    .filter_map(|cue| {
+                        let path = related_unit_file(parent, &cue.sample.replace('\\', "/"))?;
+                        if !path.extension()?.to_str()?.eq_ignore_ascii_case("wav") {
+                            return None;
+                        }
+                        Some(UnitSound {
+                            path: path.to_string_lossy().into(),
+                            delay: cue.delay,
+                            pitch: cue.pitch,
+                            volume: cue.volume,
+                        })
+                    })
+                    .collect(),
+            )
+        }
+        _ => None,
+    }
+}
+
+fn load_unit_frame(name: &str, action: &str, requested_direction: i64) -> Option<UnitFrame> {
+    let absolute = std::path::Path::new(name);
+    let path = if absolute.is_absolute() {
+        absolute.to_path_buf()
+    } else {
+        resolve_unit_clip(name, action)?
+    };
+    load_flic_frame(&path, requested_direction, None)
+}
+
+fn load_flic_frame(
+    path: &std::path::Path,
+    requested_direction: i64,
+    requested_frame: Option<usize>,
+) -> Option<UnitFrame> {
     let bytes = FileAccess::get_file_as_bytes(&path.to_string_lossy().to_string()).to_vec();
+    decode_flic_frame(&bytes, requested_direction, requested_frame)
+}
+
+fn decode_flic_frame(
+    bytes: &[u8],
+    requested_direction: i64,
+    requested_frame: Option<usize>,
+) -> Option<UnitFrame> {
     let header = bytes.get(..128)?;
     let width = u16::from_le_bytes(header[8..10].try_into().ok()?) as usize;
     let height = u16::from_le_bytes(header[10..12].try_into().ok()?) as usize;
@@ -276,12 +408,17 @@ fn load_unit_frame(name: &str, action: &str, requested_direction: i64) -> Option
     if width == 0 || height == 0 || width * height > 1_000_000 || directions == 0 || frames == 0 {
         return None;
     }
+    let requested_direction = usize::try_from(requested_direction)
+        .ok()
+        .filter(|direction| *direction < directions)
+        .unwrap_or(0);
+    let requested_frame = requested_frame.map(|frame| frame.min(frames - 1));
     let mut offset = u32::from_le_bytes(header[80..84].try_into().ok()?) as usize;
     if offset == 0 {
         offset = 128;
     }
     let mut stream = FlicReader {
-        data: &bytes,
+        data: bytes,
         position: offset,
     };
     let mut palette = [0u8; 768];
@@ -310,7 +447,7 @@ fn load_unit_frame(name: &str, action: &str, requested_direction: i64) -> Option
                 if size == 0xcdcdcdcd && kind == 4 && chunk_index == chunks - 1 {
                     size = content.data.len() - content.position + 6;
                 }
-                let chunk = content.take(size - 6)?;
+                let chunk = content.take(size.checked_sub(6)?)?;
                 if kind == 4 {
                     let mut colors = FlicReader {
                         data: chunk,
@@ -336,8 +473,11 @@ fn load_unit_frame(name: &str, action: &str, requested_direction: i64) -> Option
                     flic_pixels(kind, chunk, &mut pixels, width, height)?;
                 }
             }
+            if direction == requested_direction && requested_frame == Some(frame) {
+                break;
+            }
         }
-        if direction == requested_direction as usize {
+        if direction == requested_direction {
             let mut base_rgba = Vec::with_capacity(width * height * 4);
             let mut clothing_rgba = Vec::with_capacity(width * height * 4);
             for index in pixels {
@@ -401,6 +541,141 @@ fn load_unit_frame(name: &str, action: &str, requested_direction: i64) -> Option
     None
 }
 
+type TilePoint = (i64, i64);
+type TileStep = (TilePoint, TilePoint);
+pub(crate) type RoutePreview = (TilePoint, Vec<TilePoint>, i64, Vec<TilePoint>, bool);
+pub(crate) type MoveReplay = (i64, i64, String, Vec<TileStep>);
+type MeleeFigure = (i64, TilePoint, i64, i64, i64, Vec<String>, bool);
+type DefensiveBombard = (MeleeFigure, bool);
+pub(crate) type MeleePlayback = (
+    i64, MeleeFigure, MeleeFigure, Vec<(i64, i64)>, i64, Option<DefensiveBombard>, Option<TilePoint>, bool,
+);
+pub(crate) type TurnBattle = (Option<MeleePlayback>, Option<BombardPlayback>);
+pub(crate) type BombardPlayback = (
+    MeleeFigure,
+    Option<MeleeFigure>,
+    TilePoint,
+    i64,
+    i64,
+    bool,
+    bool,
+);
+
+pub(crate) type UnitMotion = (i64, TilePoint, Option<TilePoint>, String);
+
+const MOVE_STEP_SECONDS: f64 = 0.30;
+
+#[derive(Clone)]
+struct MovingUnit {
+    unit: i64,
+    tint: Color,
+    clip: std::rc::Rc<[u8]>,
+    steps: Vec<TileStep>,
+    step: usize,
+    elapsed: f64,
+    speed_ms: f64,
+    step_seconds: f64,
+    frames: std::collections::BTreeMap<(i64, usize), UnitFrame>,
+    last_frame: UnitFrame,
+    facing_override: Option<i64>,
+    health: Option<(i64, i64)>,
+    sounds: std::rc::Rc<[UnitSound]>,
+}
+
+impl MovingUnit {
+    fn duration(&self) -> f64 {
+        self.step_seconds * self.steps.len() as f64
+    }
+
+    fn seek(&mut self, time: f64) -> bool {
+        if time >= self.duration() {
+            return false;
+        }
+        self.step = (time / self.step_seconds) as usize;
+        self.elapsed = time % self.step_seconds;
+        true
+    }
+}
+
+struct MeleeStage {
+    units: Vec<MovingUnit>,
+    duration: f64,
+    round: i64,
+    focus: Option<TilePoint>,
+}
+
+struct MeleeSequence {
+    stages: std::collections::VecDeque<MeleeStage>,
+    offset: f64,
+    sounds: std::collections::VecDeque<UnitSound>,
+}
+
+impl MeleeSequence {
+    fn seek(&mut self, time: f64) -> bool {
+        while let Some(stage) = self.stages.front_mut() {
+            if time < self.offset + stage.duration {
+                for unit in &mut stage.units {
+                    unit.seek((time - self.offset).min(unit.duration() - f64::EPSILON));
+                }
+                return true;
+            }
+            self.offset += stage.duration;
+            self.stages.pop_front();
+        }
+        false
+    }
+}
+
+// Keep the city display list and tile picking on the same camera.
+pub fn city_camera(center: Vector2i) -> [f32; 6] {
+    let (width, height, zoom) = (1024.0, 419.0, 0.85);
+    [
+        (center.x + 1) as f32 * 64.0 * zoom - width / 2.0,
+        (center.y + 1) as f32 * 32.0 * zoom - height / 2.0,
+        zoom,
+        width,
+        height,
+        -1.0,
+    ]
+}
+
+#[derive(Clone)]
+struct CityPlot {
+    blocked: bool,
+    polluted: bool,
+    yields: Vec<i64>,
+}
+
+#[derive(Clone)]
+struct CityPlots {
+    width: i64,
+    height: i64,
+    wrap_x: bool,
+    wrap_y: bool,
+    plots: std::collections::BTreeMap<(i64, i64), CityPlot>,
+}
+
+impl CityPlots {
+    fn tile(&self, x: i64, y: i64) -> (i64, i64) {
+        (
+            if self.wrap_x {
+                x.rem_euclid(self.width)
+            } else {
+                x
+            },
+            if self.wrap_y {
+                y.rem_euclid(self.height)
+            } else {
+                y
+            },
+        )
+    }
+
+    fn get(&self, x: i64, y: i64) -> Option<&CityPlot> {
+        self.plots.get(&self.tile(x, y))
+    }
+}
+
 #[derive(GodotClass)]
 #[class(base=Node2D)]
 pub struct PythonMapView {
@@ -422,7 +697,20 @@ pub struct PythonMapView {
     font: Option<Gd<Font>>,
     dragging: bool,
     drag_moved: bool,
+    context_pressed: bool,
     drag_position: Vector2,
+    route_active: bool,
+    bombard_active: bool,
+    route_pointer: Option<(i64, i64)>,
+    route: Option<RoutePreview>,
+    route_wrap: (bool, bool),
+    route_cursor: Option<Gd<Texture2D>>,
+    moving_unit: Option<MovingUnit>,
+    melee: Option<MeleeSequence>,
+    turn_movements: Vec<MovingUnit>,
+    movement_tween: Option<Gd<godot::classes::Tween>>,
+    turn_tween: Option<Gd<godot::classes::Tween>>,
+    city_plots: Option<CityPlots>,
 }
 
 impl PythonMapView {
@@ -470,6 +758,43 @@ impl PythonMapView {
         self.textures.get(&key).cloned()
     }
 
+    fn portrait_key(commands: &[f64], strings: &[String], unit: i64) -> Option<(String, i64, i64)> {
+        let draw = commands
+            .chunks_exact(16)
+            .find(|draw| draw[0] == 1.0 && draw[12] as i64 == unit)?;
+        Some((
+            strings.get(draw[9] as usize)?.clone(),
+            draw[10] as i64,
+            draw[11] as i64,
+        ))
+    }
+
+    fn unit_portrait(&mut self, key: Option<(String, i64, i64)>) -> Dictionary {
+        let mut portrait = Dictionary::new();
+        if let Some((art, direction, player)) = key {
+            if let Some((base, clothing, _, _, _, _)) = self.unit_for(&art, direction) {
+                portrait.set("base", base);
+                portrait.set("clothing", clothing);
+                portrait.set("tint", self.player_color(player));
+            }
+        }
+        portrait
+    }
+
+    pub fn portrait_for_visible_unit(&mut self, unit: i64) -> Dictionary {
+        let key = Self::portrait_key(&self.commands, &self.strings, unit);
+        self.unit_portrait(key)
+    }
+
+    pub fn portrait_from_frame(
+        &mut self,
+        commands: &[f64],
+        strings: &[String],
+        unit: i64,
+    ) -> Dictionary {
+        self.unit_portrait(Self::portrait_key(commands, strings, unit))
+    }
+
     fn unit_for(
         &mut self,
         key: &str,
@@ -477,7 +802,11 @@ impl PythonMapView {
     ) -> Option<(Gd<Texture2D>, Gd<Texture2D>, f32, f32, f32, f32)> {
         let cache_key = format!("{key}|{direction}");
         if !self.unit_frames.contains_key(&cache_key) {
-            let (name, action) = key.split_once('|')?;
+            let (name, action) = if std::path::Path::new(key).is_absolute() {
+                (key, "DEFAULT")
+            } else {
+                key.split_once('|')?
+            };
             let frame = load_unit_frame(name, action, direction)?;
             self.unit_frames.insert(cache_key.clone(), frame);
         }
@@ -491,6 +820,793 @@ impl PythonMapView {
                 frame.height,
             )
         })
+    }
+
+    fn tile_at_pointer(&self, point: Vector2) -> (i64, i64) {
+        self.tile_at_local(self.base().to_local(point))
+    }
+
+    fn tile_at_local(&self, point: Vector2) -> (i64, i64) {
+        let tile_x = (point.x + self.camera_x) / (64.0 * self.zoom);
+        let tile_y = (point.y + self.camera_y) / (32.0 * self.zoom);
+        let mut x = tile_x.floor() as i64;
+        let mut y = tile_y.floor() as i64;
+        let fraction_x = tile_x - x as f32;
+        let fraction_y = tile_y - y as f32;
+        if x.rem_euclid(2) != y.rem_euclid(2) {
+            if fraction_y > fraction_x {
+                x -= 1;
+            } else {
+                y -= 1;
+            }
+        } else if fraction_y < 1.0 - fraction_x {
+            x -= 1;
+            y -= 1;
+        }
+        (x, y)
+    }
+
+    fn draw_city_plots(&mut self) {
+        let Some(plots) = self.city_plots.clone() else {
+            return;
+        };
+        let zoom = self.zoom;
+        let size = Vector2::new(64.0 * zoom, 32.0 * zoom);
+        let x_min = (self.camera_x / size.x).floor() as i64 - 2;
+        let y_min = (self.camera_y / size.y).floor() as i64 - 2;
+        let x_max = ((self.camera_x + self.viewport_width) / size.x).ceil() as i64 + 1;
+        let y_max = ((self.camera_y + self.viewport_height) / size.y).ceil() as i64 + 1;
+        for y in y_min..=y_max {
+            for x in x_min..=x_max {
+                if (x + y).rem_euclid(2) != 0 {
+                    continue;
+                }
+                let center = Vector2::new(
+                    (x + 1) as f32 * size.x - self.camera_x,
+                    (y + 1) as f32 * size.y - self.camera_y,
+                );
+                let Some(plot) = plots.get(x, y) else {
+                    let points = PackedVector2Array::from(&[
+                        center - Vector2::new(size.x, 0.0),
+                        center - Vector2::new(0.0, size.y),
+                        center + Vector2::new(size.x, 0.0),
+                        center + Vector2::new(0.0, size.y),
+                    ]);
+                    self.base_mut()
+                        .draw_colored_polygon(&points, Color::from_rgba(0.055, 0.045, 0.025, 0.32));
+                    continue;
+                };
+                for (dx, dy) in [(-1, -1), (1, -1), (-1, 1), (1, 1)] {
+                    let edge_x = Vector2::new(dx as f32 * size.x, 0.0);
+                    let edge_y = Vector2::new(0.0, dy as f32 * size.y);
+                    if plots.get(x + dx, y + dy).is_none() {
+                        self.base_mut()
+                            .draw_line_ex(center + edge_x, center + edge_y, Color::WHITE)
+                            .width(1.5)
+                            .antialiased(true)
+                            .done();
+                    }
+                    if plot.blocked {
+                        self.base_mut()
+                            .draw_line_ex(
+                                center + edge_x * 0.89,
+                                center + edge_y * 0.89,
+                                Color::from_rgb(0.65, 0.46, 0.34),
+                            )
+                            .width(3.0)
+                            .antialiased(true)
+                            .done();
+                    }
+                }
+                self.draw_city_plot_yields(center, plot);
+            }
+        }
+    }
+
+    fn draw_city_plot_yields(&mut self, center: Vector2, plot: &CityPlot) {
+        let [food, shields, commerce, lost_food, lost_shields, lost_commerce] =
+            plot.yields.as_slice()
+        else {
+            return;
+        };
+        let crops = [
+            Rect2::new(Vector2::new(195.0, 1.0), Vector2::new(21.0, 30.0)),
+            Rect2::new(Vector2::new(133.0, 1.0), Vector2::new(16.0, 30.0)),
+            Rect2::new(Vector2::new(67.0, 1.0), Vector2::new(21.0, 30.0)),
+            Rect2::new(Vector2::new(160.0, 5.0), Vector2::new(22.0, 22.0)),
+        ];
+        let groups = if plot.polluted {
+            [(3, 1, 0), (0, 0, 0), (0, 0, 0)]
+        } else {
+            [
+                (0, *food, *lost_food),
+                (1, *shields, *lost_shields),
+                (2, *commerce, *lost_commerce),
+            ]
+        };
+        let total: f32 = groups
+            .iter()
+            .map(|&(icon, good, lost)| {
+                crops[icon].size.x * (good.clamp(0, 40) + lost.clamp(0, 40)) as f32
+            })
+            .sum();
+        if total <= 0.0 {
+            return;
+        }
+        let mut flags = [0.0; 16];
+        flags[10] = 1.0;
+        let Some(texture) = self.texture_for("Art/city screen/CityIcons.pcx", &flags) else {
+            return;
+        };
+        let scale = self.zoom * (110.0 / total).min(1.0);
+        let mut left = center.x - total * scale / 2.0;
+        for (icon, good, lost) in groups {
+            let crop = crops[icon];
+            let size = crop.size * scale;
+            let good = good.clamp(0, 40);
+            for index in 0..good + lost.clamp(0, 40) {
+                let position = Vector2::new(left, center.y - size.y / 2.0);
+                self.base_mut().draw_texture_rect_region(
+                    &texture,
+                    Rect2::new(position, size),
+                    crop,
+                );
+                if index >= good {
+                    let red = Color::from_rgb(0.90, 0.12, 0.12);
+                    self.base_mut().draw_line(position, position + size, red);
+                    self.base_mut().draw_line(
+                        position + Vector2::new(0.0, size.y),
+                        position + Vector2::new(size.x, 0.0),
+                        red,
+                    );
+                }
+                left += size.x;
+            }
+        }
+    }
+
+    fn update_route_pointer(&mut self, point: (i64, i64)) {
+        if self.route_pointer == Some(point) {
+            return;
+        }
+        self.route_pointer = Some(point);
+        if let Some(mut parent) = self.base().get_parent() {
+            parent.call_deferred(
+                "preview_route",
+                &[point.0.to_variant(), point.1.to_variant()],
+            );
+        }
+    }
+
+    fn screen_tile(&self, x: i64, y: i64) -> Vector2 {
+        Vector2::new(
+            (x + 1) as f32 * 64.0 * self.zoom - self.camera_x,
+            (y + 1) as f32 * 32.0 * self.zoom - self.camera_y,
+        )
+    }
+
+    fn visible_route_copies(&self, point: (i64, i64)) -> Vec<Vector2> {
+        fn offsets(distance: f32, period: f32, viewport: f32, wrap: bool) -> (i64, i64) {
+            if !wrap || period <= 0.0 {
+                return (0, 0);
+            }
+            (
+                ((-128.0 - distance) / period).ceil() as i64,
+                ((viewport + 128.0 - distance) / period).floor() as i64,
+            )
+        }
+        let center = self.screen_tile(point.0, point.1);
+        let width = self.width as f32 * 64.0 * self.zoom;
+        let height = self.height as f32 * 32.0 * self.zoom;
+        let (left, right) = offsets(center.x, width, self.viewport_width, self.route_wrap.0);
+        let (top, bottom) = offsets(center.y, height, self.viewport_height, self.route_wrap.1);
+        let mut copies = Vec::new();
+        for x in left..=right {
+            for y in top..=bottom {
+                copies.push(center + Vector2::new(x as f32 * width, y as f32 * height));
+            }
+        }
+        copies
+    }
+
+    fn tile_delta(&self, start: TilePoint, end: TilePoint) -> TilePoint {
+        fn axis(start: i64, end: i64, period: i64, wrap: bool) -> i64 {
+            let distance = end - start;
+            if wrap && period > 0 {
+                (distance + period / 2).rem_euclid(period) - period / 2
+            } else {
+                distance
+            }
+        }
+        (
+            axis(start.0, end.0, self.width, self.route_wrap.0),
+            axis(start.1, end.1, self.height, self.route_wrap.1),
+        )
+    }
+
+    fn direction(step: TilePoint) -> i64 {
+        match (step.0.signum(), step.1.signum()) {
+            (-1, 1) => 0,
+            (0, 1) => 1,
+            (1, 1) => 2,
+            (1, 0) => 3,
+            (1, -1) => 4,
+            (0, -1) => 5,
+            (-1, -1) => 6,
+            (-1, 0) => 7,
+            _ => 2,
+        }
+    }
+
+    fn in_melee(&self, unit: i64) -> bool {
+        self.melee
+            .as_ref()
+            .and_then(|battle| battle.stages.front())
+            .is_some_and(|stage| stage.units.iter().any(|figure| figure.unit == unit))
+    }
+
+    fn draw_moving_unit(&mut self, movement: &mut MovingUnit) {
+        let (origin, destination) = movement.steps[movement.step];
+        let delta = self.tile_delta(origin, destination);
+        let direction = movement
+            .facing_override
+            .unwrap_or_else(|| Self::direction(delta));
+        let positions = self.visible_route_copies(origin);
+        let zoom = self.zoom;
+        let index = (movement.elapsed * 1000.0 / movement.speed_ms) as usize;
+        let key = (direction, index);
+        if !movement.frames.contains_key(&key) {
+            let frame = decode_flic_frame(&movement.clip, direction, Some(index))
+                .unwrap_or_else(|| movement.last_frame.clone());
+            movement.frames.insert(key, frame);
+        }
+        let frame = movement.frames[&key].clone();
+        movement.last_frame = frame.clone();
+        let tint = movement.tint;
+        let elapsed = (movement.elapsed / movement.step_seconds) as f32;
+        let offset = Vector2::new(delta.0 as f32 * 64.0, delta.1 as f32 * 32.0) * (zoom * elapsed);
+        for position in positions {
+            let rect = Rect2::new(
+                position + offset + Vector2::new(frame.left, frame.top) * zoom,
+                Vector2::new(frame.width, frame.height) * zoom,
+            );
+            self.base_mut().draw_texture_rect(&frame.base, rect, false);
+            self.base_mut()
+                .draw_texture_rect_ex(&frame.clothing, rect, false)
+                .modulate(tint)
+                .done();
+            if let Some((hp, maximum)) = movement.health {
+                let top = position + offset + Vector2::new(-16.0, -31.0) * zoom;
+                let width = 32.0 * zoom;
+                self.base_mut().draw_rect(
+                    Rect2::new(top, Vector2::new(width, 5.0 * zoom)),
+                    Color::BLACK,
+                );
+                let ratio = (hp as f32 / maximum.max(1) as f32).clamp(0.0, 1.0);
+                let color = if ratio <= 0.33 {
+                    Color::from_rgb(0.9, 0.23, 0.17)
+                } else {
+                    Color::from_rgb(0.32, 0.84, 0.27)
+                };
+                self.base_mut().draw_rect(
+                    Rect2::new(top, Vector2::new(width * ratio, 4.0 * zoom)),
+                    color,
+                );
+            }
+        }
+    }
+
+    pub fn play_move(&mut self, replay: MoveReplay) {
+        Self::stop_tween(&mut self.movement_tween);
+        self.melee = None;
+        self.moving_unit = self.load_movement(replay, false);
+        if let Some(duration) = self.moving_unit.as_ref().map(MovingUnit::duration) {
+            self.movement_tween = self.movement_timeline("seek_movement", duration);
+            if self.movement_tween.is_none() {
+                self.moving_unit = None;
+            }
+        }
+        self.base_mut().queue_redraw();
+    }
+
+    pub(crate) fn play_order(&mut self, movement: MoveReplay, battle: Option<MeleePlayback>) {
+        if let Some(stages) = battle.and_then(|battle| self.melee_stages(&movement, battle)) {
+            self.start_combat_sequence(stages);
+        } else {
+            self.play_move(movement);
+        }
+    }
+
+    pub(crate) fn play_turn_battles(&mut self, battles: Vec<TurnBattle>) {
+        let mut stages = std::collections::VecDeque::new();
+        for (melee, bombard) in battles {
+            let (mut battle_stages, target) = if let Some(battle) = melee {
+                let (_, attacker, defender, _, _, _, _, advances) = &battle;
+                let steps = if *advances { vec![(attacker.1, defender.1)] } else { Vec::new() };
+                let run = attacker.5.get(4).cloned().unwrap_or_default();
+                let movement = (attacker.0, attacker.2, run, steps);
+                let target = if attacker.0 >= 0 { attacker.1 } else { defender.1 };
+                (self.melee_stages(&movement, battle).unwrap_or_default(), target)
+            } else if let Some(battle) = bombard {
+                let target = if battle.0.0 >= 0 { battle.0.1 } else { battle.2 };
+                (self.bombard_stages(battle), target)
+            } else {
+                continue;
+            };
+            if let Some(first) = battle_stages.front_mut() {
+                first.focus = Some(target);
+            }
+            stages.extend(battle_stages);
+        }
+        if !stages.is_empty() {
+            self.start_combat_sequence(stages);
+        }
+    }
+
+    fn melee_stages(
+        &mut self,
+        movement: &MoveReplay,
+        (prefix, attacker, defender, rounds, promoted, defensive_bombard, retreat, _): MeleePlayback,
+    ) -> Option<std::collections::VecDeque<MeleeStage>> {
+        let direction = Self::direction(self.tile_delta(attacker.1, defender.1));
+        let opposite = (direction + 4) % 8;
+        let attack_direction = (direction + 4 * i64::from(attacker.6)) % 8;
+        let defense_direction = (opposite + 4 * i64::from(defender.6)) % 8;
+        let mut stages = std::collections::VecDeque::new();
+        let mut enqueue = |units: Vec<MovingUnit>, round, primary_duration: Option<f64>| {
+            let duration = primary_duration.unwrap_or_else(|| {
+                units.iter().map(MovingUnit::duration).fold(0.0, f64::max)
+            });
+            if duration > 0.0 {
+                stages.push_back(MeleeStage {
+                    units,
+                    duration,
+                    round,
+                    focus: None,
+                });
+            }
+        };
+        let (unit, tint, clip, steps) = movement;
+        let split = (prefix.max(0) as usize).min(steps.len());
+        let attacking = self.load_pose(&attacker, 0, attack_direction);
+        let defending = self.load_pose(&defender, 0, defense_direction);
+        if let Some(approach) =
+            self.load_movement((*unit, *tint, clip.clone(), steps[..split].to_vec()), false)
+        {
+            enqueue(vec![approach], 0, None);
+        }
+        let mut health = (attacker.3, defender.3);
+        if let Some((bombarder, hit)) = defensive_bombard {
+            let facing = (opposite + 4 * i64::from(bombarder.6)) % 8;
+            if let Some(mut shell) = self.load_pose(&bombarder, 0, facing) {
+                shell.health = Some((bombarder.3, bombarder.4));
+                let duration = shell.duration();
+                let mut poses = vec![shell];
+                if let Some(mut waiting) = self.load_pose(&attacker, 3, direction) {
+                    waiting.health = Some((health.0, attacker.4));
+                    poses.push(waiting);
+                }
+                // The defensive shot plays before the attacker loses health.
+                enqueue(poses, -3, Some(duration));
+            }
+            health.0 -= i64::from(hit);
+        }
+        for (index, after) in rounds.into_iter().enumerate() {
+            let mut poses = Vec::new();
+            for (pose, hp, maximum) in [(&attacking, health.0, attacker.4), (&defending, health.1, defender.4)] {
+                if let Some(mut pose) = pose.clone() {
+                    pose.health = Some((hp, maximum));
+                    poses.push(pose);
+                }
+            }
+            enqueue(poses, index as i64 + 1, None);
+            health = after;
+        }
+        let ending = |id, hp| {
+            if hp <= 0 {
+                1
+            } else if id >= 0 && id == promoted {
+                2
+            } else {
+                3
+            }
+        };
+        let retreating = retreat.and_then(|tile| {
+            let clip = defender.5.get(4)?.clone();
+            let movement = (defender.0, defender.2, clip, vec![(defender.1, tile)]);
+            self.load_motion_clip(movement, false, None, Some("run"))
+        });
+        let mut ending_units = Vec::new();
+        let mut animated_ending = retreating.is_some();
+        for (fighter, hp, facing) in [
+            (&attacker, health.0, attack_direction),
+            (&defender, health.1, defense_direction),
+        ] {
+            let action = ending(fighter.0, hp);
+            let pose = if fighter.0 == defender.0 && retreating.is_some() {
+                retreating.clone()
+            } else {
+                self.load_pose(fighter, action, facing)
+            };
+            if let Some(mut pose) = pose {
+                pose.health = Some((hp, fighter.4));
+                ending_units.push(pose);
+                animated_ending |= action != 3;
+            }
+        }
+        let retreat_duration = retreating.as_ref().map(MovingUnit::duration);
+        if animated_ending {
+            enqueue(ending_units, if retreat_duration.is_some() { -4 } else { -1 }, retreat_duration);
+        }
+        if let Some(advance) = self.load_motion_clip(
+            (*unit, *tint, clip.clone(), steps[split..].to_vec()), false, None, Some("run"),
+        ) {
+            enqueue(vec![advance], 0, None);
+        }
+
+        (!stages.is_empty()).then_some(stages)
+    }
+
+    pub(crate) fn play_bombardment(&mut self, battle: BombardPlayback) {
+        let stages = self.bombard_stages(battle);
+        if !stages.is_empty() {
+            self.start_combat_sequence(stages);
+        }
+    }
+
+    fn bombard_stages(&mut self, battle: BombardPlayback) -> std::collections::VecDeque<MeleeStage> {
+        let (attacker, defender, target, hits, final_hp, water, promoted) = battle;
+        let direction = Self::direction(self.tile_delta(attacker.1, target));
+        let opposite = (direction + 4) % 8;
+        let mut stages = std::collections::VecDeque::new();
+        let mut enqueue = |units: Vec<MovingUnit>, duration, round| {
+            if duration > 0.0 {
+                stages.push_back(MeleeStage {
+                    units,
+                    duration,
+                    round,
+                    focus: None,
+                });
+            }
+        };
+        let mut waiting = defender
+            .as_ref()
+            .and_then(|unit| self.load_pose(unit, 3, opposite));
+        if let (Some(unit), Some(pose)) = (&defender, &mut waiting) {
+            pose.health = Some((unit.3, unit.4));
+        }
+        if let Some(mut firing) = self.load_pose(&attacker, 0, direction) {
+            firing.health = Some((attacker.3, attacker.4));
+            let duration = firing.duration();
+            let mut firing_stage = vec![firing];
+            firing_stage.extend(waiting.clone());
+            enqueue(firing_stage, duration, 1);
+        }
+
+        let resting = self.load_pose(&attacker, 3, direction);
+        let hit_names = ["hit", "hit2", "hit3", "hit5"];
+        if hits >= 0 {
+            for index in 0..hits.max(1) {
+                let name = if hits > 0 {
+                    hit_names[(attacker.0 + index).rem_euclid(hit_names.len() as i64) as usize]
+                } else if water {
+                    "water miss"
+                } else {
+                    "miss"
+                };
+                if let Some(impact) = self.load_trajectory(target, name) {
+                    let duration = impact.duration();
+                    let mut units = vec![impact];
+                    units.extend(resting.clone());
+                    if let (Some(unit), Some(mut pose)) = (&defender, waiting.clone()) {
+                        pose.health =
+                            Some((unit.3.saturating_sub(index + 1).max(final_hp), unit.4));
+                        units.push(pose);
+                    }
+                    enqueue(units, duration, -2);
+                }
+            }
+        }
+        let mut ending = Vec::new();
+        if promoted {
+            ending.extend(self.load_pose(&attacker, 2, direction));
+        }
+        if let Some(unit) = &defender {
+            if final_hp <= 0 {
+                ending.extend(self.load_pose(unit, 1, opposite));
+            }
+        }
+        let duration = ending.iter().map(MovingUnit::duration).fold(0.0, f64::max);
+        enqueue(ending, duration, -1);
+
+        stages
+    }
+
+    fn load_trajectory(&mut self, tile: TilePoint, name: &str) -> Option<MovingUnit> {
+        let ini = classic_asset_path(&format!("Art/Animations/Trajectory/{name}.ini"));
+        let path = std::path::Path::new(&ini);
+        let source = FileAccess::get_file_as_string(&ini);
+        let values = crate::config_native::parse_ini(&source.to_string());
+        let property = |section: &str, action: &str| {
+            values
+                .iter()
+                .find(|((group, key), value)| {
+                    group.eq_ignore_ascii_case(section)
+                        && key.eq_ignore_ascii_case(action)
+                        && !value.is_empty()
+                })
+                .map(|(_, value)| value)
+        };
+        let directory = path.parent()?;
+        let clip = property("Animations", "Death").or_else(|| property("Animations", "Default"))?;
+        let clip = crate::config_native::case_insensitive_file(directory, clip)?;
+        let mut pose = self.load_motion_clip(
+            (-1, 0, clip.to_string_lossy().into(), vec![(tile, tile)]),
+            true,
+            Some(0),
+            None,
+        )?;
+        if let Some(sound) = property("Sound Effects", "Death")
+            .and_then(|file| crate::config_native::case_insensitive_file(directory, file))
+            .filter(|file| {
+                file.extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
+            })
+        {
+            pose.sounds = vec![UnitSound {
+                path: sound.to_string_lossy().into(),
+                delay: 0.0,
+                pitch: (1.0, 1.0),
+                volume: (1.0, 1.0),
+            }]
+            .into();
+        }
+        Some(pose)
+    }
+
+    fn start_combat_sequence(&mut self, stages: std::collections::VecDeque<MeleeStage>) {
+        Self::stop_tween(&mut self.movement_tween);
+        self.moving_unit = None;
+        let mut sounds = Vec::new();
+        let mut duration = 0.0;
+        for stage in &stages {
+            sounds.extend(
+                stage
+                    .units
+                    .iter()
+                    .flat_map(|unit| unit.sounds.iter())
+                    .cloned()
+                    .map(|mut sound| {
+                        sound.delay += duration;
+                        sound
+                    }),
+            );
+            duration += stage.duration;
+        }
+        sounds.sort_by(|first, second| first.delay.total_cmp(&second.delay));
+        if let Some(last) = sounds.last() {
+            duration = duration.max(last.delay);
+        }
+        self.melee = Some(MeleeSequence {
+            stages,
+            offset: 0.0,
+            sounds: sounds.into(),
+        });
+        self.movement_tween = self.movement_timeline("seek_melee", duration);
+        if self.movement_tween.is_none() {
+            self.melee = None;
+        }
+        self.base_mut().queue_redraw();
+    }
+
+    fn load_pose(
+        &mut self,
+        figure: &MeleeFigure,
+        action: usize,
+        direction: i64,
+    ) -> Option<MovingUnit> {
+        let clip = figure.5.get(action)?.clone();
+        self.load_motion_clip(
+            (figure.0, figure.2, clip, vec![(figure.1, figure.1)]),
+            true,
+            Some(direction),
+            ["attack1", "death", "victory"].get(action).copied(),
+        )
+    }
+
+    pub(crate) fn play_turn_movements(&mut self, before: Vec<UnitMotion>, after: Vec<UnitMotion>) {
+        Self::stop_tween(&mut self.turn_tween);
+        self.turn_movements.clear();
+        let before: std::collections::BTreeMap<_, _> = before
+            .into_iter()
+            .map(|(id, point, _, _)| (id, point))
+            .collect();
+        let palettes: std::collections::BTreeMap<_, _> = self
+            .commands
+            .chunks_exact(16)
+            .filter(|command| command[0] == 1.0)
+            .map(|command| (command[12] as i64, command[11] as i64))
+            .collect();
+        for (id, destination, origin, clip) in after {
+            let Some(origin) = origin else { continue };
+            let Some(palette) = palettes.get(&id) else {
+                continue;
+            };
+            if origin == destination || !before.get(&id).is_some_and(|point| *point != destination)
+            {
+                continue;
+            }
+            let delta = self.tile_delta(origin, destination);
+            if !matches!(delta, (0, -2 | 2) | (-2 | 2, 0) | (-1 | 1, -1 | 1)) {
+                continue;
+            }
+            if let Some(movement) =
+                self.load_movement((id, *palette, clip, vec![(origin, destination)]), true)
+            {
+                self.turn_movements.push(movement);
+            }
+        }
+        let duration = self
+            .turn_movements
+            .iter()
+            .map(MovingUnit::duration)
+            .fold(0.0, f64::max);
+        if duration > 0.0 {
+            self.turn_tween = self.movement_timeline("seek_turn_movements", duration);
+            if self.turn_tween.is_none() {
+                self.turn_movements.clear();
+            }
+        }
+        self.base_mut().queue_redraw();
+    }
+
+    fn movement_timeline(
+        &mut self,
+        callback: &str,
+        duration: f64,
+    ) -> Option<Gd<godot::classes::Tween>> {
+        let seek = self.base().callable(callback);
+        let mut tween = self.base_mut().create_tween()?;
+        tween.tween_method(
+            &seek,
+            &0.0f64.to_variant(),
+            &duration.to_variant(),
+            duration,
+        )?;
+        Some(tween)
+    }
+
+    fn stop_tween(tween: &mut Option<Gd<godot::classes::Tween>>) {
+        if let Some(mut tween) = tween.take() {
+            tween.kill();
+        }
+    }
+
+    fn load_movement(&mut self, replay: MoveReplay, full_clip: bool) -> Option<MovingUnit> {
+        self.load_motion_clip(replay, full_clip, None, None)
+    }
+
+    fn load_motion_clip(
+        &mut self,
+        replay: MoveReplay,
+        full_clip: bool,
+        facing_override: Option<i64>,
+        sound_action: Option<&str>,
+    ) -> Option<MovingUnit> {
+        let (unit, palette, key, steps) = replay;
+        let (origin, destination) = steps.first().copied()?;
+        let path = std::path::Path::new(&key);
+        let clip = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            let (asset, action) = key.split_once('|')?;
+            resolve_unit_clip(asset, action)?
+        };
+        let direction = facing_override
+            .unwrap_or_else(|| Self::direction(self.tile_delta(origin, destination)));
+        let sounds = sound_action
+            .and_then(|action| unit_sound_cues(&clip, action))
+            .unwrap_or_default();
+        let clip = FileAccess::get_file_as_bytes(&clip.to_string_lossy().to_string()).to_vec();
+        let frame = decode_flic_frame(&clip, direction, Some(0))?;
+        let mut frames = std::collections::BTreeMap::new();
+        frames.insert((direction, 0), frame.clone());
+        let speed_ms = clip
+            .get(16..20)
+            .map(|speed| u32::from_le_bytes(speed.try_into().expect("FLIC speed field")) as f64)
+            .filter(|speed| (10.0..=1000.0).contains(speed))
+            .unwrap_or(67.0);
+        let step_seconds = if full_clip {
+            let frame_count = u16::from_le_bytes(clip[98..100].try_into().ok()?);
+            f64::from(frame_count) * speed_ms / 1000.0
+        } else {
+            MOVE_STEP_SECONDS
+        };
+        Some(MovingUnit {
+            unit,
+            tint: self.player_color(palette),
+            clip: clip.into(),
+            steps,
+            step: 0,
+            elapsed: 0.0,
+            speed_ms,
+            step_seconds,
+            frames,
+            last_frame: frame,
+            facing_override,
+            health: None,
+            sounds: sounds.into(),
+        })
+    }
+
+    fn draw_route(&mut self) {
+        let Some((target, steps, turns, hazards, encounter)) = self.route.clone() else {
+            return;
+        };
+        let zoom = self.zoom;
+        let adjacent_encounter = encounter && steps.len() <= 2;
+        let red = Color::from_rgb(1.0, 0.0, 0.0);
+        if !adjacent_encounter {
+            for pair in steps.windows(2) {
+                let (start, end) = (pair[0], pair[1]);
+                let step = self.tile_delta(start, end);
+                let distance =
+                    Vector2::new(step.0 as f32 * 64.0 * zoom, step.1 as f32 * 32.0 * zoom);
+                for position in self.visible_route_copies(start) {
+                    self.base_mut()
+                        .draw_line_ex(position, position + distance, red)
+                        .width(zoom.max(1.0))
+                        .antialiased(true)
+                        .done();
+                }
+            }
+        }
+        for point in hazards {
+            for position in self.visible_route_copies(point) {
+                self.base_mut()
+                    .draw_circle(position, (5.0 * zoom).max(2.0), red);
+            }
+        }
+        for position in self.visible_route_copies(target) {
+            if let Some(cursor) = self.route_cursor.clone() {
+                let size = cursor.get_size() * zoom;
+                self.base_mut().draw_texture_rect(
+                    &cursor,
+                    Rect2::new(position - size / 2.0, size),
+                    false,
+                );
+            } else {
+                self.base_mut()
+                    .draw_arc_ex(
+                        position,
+                        (14.0 * zoom).max(5.0),
+                        0.0,
+                        std::f32::consts::TAU,
+                        24,
+                        red,
+                    )
+                    .width(2.0)
+                    .antialiased(true)
+                    .done();
+            }
+            if turns >= 0 && !adjacent_encounter {
+                if let Some(font) = self.font.clone() {
+                    let text = turns.to_string();
+                    let size = (20.0 * zoom).round().max(10.0) as i32;
+                    let width = font.get_string_size_ex(&text).font_size(size).done().x;
+                    let at = position + Vector2::new(-width / 2.0, size as f32 * 0.3);
+                    self.base_mut()
+                        .draw_string_ex(&font, at + Vector2::new(1.0, 1.0), &text)
+                        .font_size(size)
+                        .modulate(Color::BLACK)
+                        .done();
+                    self.base_mut()
+                        .draw_string_ex(&font, at, &text)
+                        .font_size(size)
+                        .done();
+                }
+            }
+        }
     }
 
     fn draw_city_label(&mut self, command: &[f64], strings: &[String]) {
@@ -560,7 +1676,7 @@ impl PythonMapView {
             );
             if !self.textures.contains_key("capital-star") {
                 let texture = load_pcx_texture(
-                    &format!("{CLASSIC_ROOT}/Art/Cities/city icons.pcx"),
+                    &classic_asset_path("Art/Cities/city icons.pcx"),
                     true,
                     false,
                     false,
@@ -609,7 +1725,20 @@ impl INode2D for PythonMapView {
             font: None,
             dragging: false,
             drag_moved: false,
+            context_pressed: false,
             drag_position: Vector2::new(0.0, 0.0),
+            route_active: false,
+            bombard_active: false,
+            route_pointer: None,
+            route: None,
+            route_wrap: (false, false),
+            route_cursor: None,
+            moving_unit: None,
+            melee: None,
+            turn_movements: Vec::new(),
+            movement_tween: None,
+            turn_tween: None,
+            city_plots: None,
         }
     }
 
@@ -622,28 +1751,60 @@ impl INode2D for PythonMapView {
     }
 
     fn input(&mut self, event: Gd<InputEvent>) {
+        if let Ok(mouse) = event.try_cast::<InputEventMouseButton>() {
+            if mouse.get_button_index() == MouseButton::LEFT && !mouse.is_pressed() && self.dragging
+            {
+                // A GUI control can consume the release. Clear the drag after input dispatch either way.
+                self.base_mut().call_deferred("reset_drag", &[]);
+            }
+        }
+    }
+
+    fn process(&mut self, _delta: f64) {
+        if (self.moving_unit.is_some() || self.melee.is_some() || !self.turn_movements.is_empty())
+            && godot::classes::Input::singleton().is_physical_key_pressed(Key::SHIFT)
+        {
+            self.finish_movement();
+        }
+    }
+
+    fn unhandled_input(&mut self, event: Gd<InputEvent>) {
         if let Ok(mouse) = event.clone().try_cast::<InputEventMouseButton>() {
+            if self.movement_playing() {
+                return;
+            }
             let button = match mouse.get_button_index() {
                 MouseButton::LEFT => 1i64,
                 MouseButton::RIGHT => 2i64,
                 _ => return,
             };
             let point = self.base().to_local(mouse.get_position());
-            let tile_x = (point.x + self.camera_x) / (64.0 * self.zoom);
-            let tile_y = (point.y + self.camera_y) / (32.0 * self.zoom);
-            let mut x = tile_x.floor() as i64;
-            let mut y = tile_y.floor() as i64;
-            let fraction_x = tile_x - x as f32;
-            let fraction_y = tile_y - y as f32;
-            if x % 2 != y % 2 {
-                if fraction_y > fraction_x {
-                    x -= 1;
-                } else {
-                    y -= 1;
+            let (x, y) = self.tile_at_pointer(mouse.get_position());
+            if self.bombard_active {
+                if !mouse.is_pressed() {
+                    self.set_bombard_mode(false);
+                    if button == 1 {
+                        if let Some(mut parent) = self.base().get_parent() {
+                            parent.call_deferred("bombard_tile", &[x.to_variant(), y.to_variant()]);
+                        }
+                    }
                 }
-            } else if fraction_y < 1.0 - fraction_x {
-                x -= 1;
-                y -= 1;
+                self.base_mut().queue_redraw();
+                self.base_mut()
+                    .get_viewport()
+                    .map(|mut viewport| viewport.set_input_as_handled());
+                return;
+            }
+            if self.route_active {
+                if button == 2 && mouse.is_pressed() {
+                    self.context_pressed = false;
+                    self.set_route_mode(false);
+                } else if button == 1 && !mouse.is_pressed() {
+                    if let Some(mut parent) = self.base().get_parent() {
+                        parent.call_deferred("commit_route", &[x.to_variant(), y.to_variant()]);
+                    }
+                }
+                return;
             }
             if button == 1 && mouse.is_double_click() {
                 self.dragging = false;
@@ -666,7 +1827,7 @@ impl INode2D for PythonMapView {
                     self.dragging = true;
                     self.drag_moved = false;
                     self.drag_position = mouse.get_position();
-                } else {
+                } else if self.dragging {
                     self.dragging = false;
                     if !self.drag_moved {
                         if let Some(mut parent) = self.base().get_parent() {
@@ -679,22 +1840,35 @@ impl INode2D for PythonMapView {
                     self.drag_moved = false;
                 }
             } else if mouse.is_pressed() {
+                self.context_pressed = true;
+            } else if std::mem::take(&mut self.context_pressed) {
                 if let Some(mut parent) = self.base().get_parent() {
                     parent.call_deferred(
-                        "map_clicked",
-                        &[x.to_variant(), y.to_variant(), button.to_variant()],
+                        "map_context_clicked",
+                        &[
+                            x.to_variant(),
+                            y.to_variant(),
+                            mouse.get_position().to_variant(),
+                            mouse.is_shift_pressed().to_variant(),
+                            mouse.is_alt_pressed().to_variant(),
+                        ],
                     );
                 }
             }
             return;
         }
         if let Ok(motion) = event.clone().try_cast::<InputEventMouseMotion>() {
-            if self.dragging {
+            if self.bombard_active {
+                self.route_pointer = Some(self.tile_at_pointer(motion.get_position()));
+                self.base_mut().queue_redraw();
+            } else if self.route_active {
+                self.update_route_pointer(self.tile_at_pointer(motion.get_position()));
+            } else if self.dragging {
                 let current = motion.get_position();
                 let delta = current - self.drag_position;
                 if delta.length() > 0.5 {
-                    self.camera_x -= delta.x / self.zoom;
-                    self.camera_y -= delta.y / self.zoom;
+                    self.camera_x -= delta.x;
+                    self.camera_y -= delta.y;
                     self.drag_position = current;
                     self.drag_moved = true;
                     self.camera_changed();
@@ -728,7 +1902,12 @@ impl INode2D for PythonMapView {
         let commands = self.commands.clone();
         let strings = self.strings.clone();
         for command in commands.chunks_exact(16) {
-            match command[0] as i64 {
+            let opcode = command[0] as i64;
+            if matches!(opcode, 0 | 3) && command[15] > 0.0 && self.in_melee(command[15] as i64 - 1)
+            {
+                continue;
+            }
+            match opcode {
                 0 => {
                     let Some(path) = strings.get(command[9] as usize).cloned() else {
                         continue;
@@ -748,6 +1927,19 @@ impl INode2D for PythonMapView {
                     }
                 }
                 1 => {
+                    let unit = command[12] as i64;
+                    if self
+                        .moving_unit
+                        .as_ref()
+                        .is_some_and(|movement| movement.unit == unit)
+                        || self
+                            .turn_movements
+                            .iter()
+                            .any(|movement| movement.unit == unit)
+                        || self.in_melee(unit)
+                    {
+                        continue;
+                    }
                     let Some(key) = strings.get(command[9] as usize).cloned() else {
                         continue;
                     };
@@ -784,7 +1976,17 @@ impl INode2D for PythonMapView {
                             .done();
                     }
                 }
-                2 => self.draw_city_label(command, &strings),
+                2 => {
+                    let is_city_view_center = self.city_plots.is_some()
+                        && (command[1] as f32 - self.viewport_width / 2.0).abs() < 1.0
+                        && (command[2] as f32 - self.viewport_height / 2.0 - 24.0 * self.zoom)
+                            .abs()
+                            < 1.0;
+                    // The city header already shows these details. Leave its center yields unobstructed.
+                    if !is_city_view_center {
+                        self.draw_city_label(command, &strings);
+                    }
+                }
                 4 => {
                     let zoom = command[15] as f32;
                     let x = command[1] as f32;
@@ -832,11 +2034,232 @@ impl INode2D for PythonMapView {
                 _ => {}
             }
         }
+        self.draw_city_plots();
+        let mut turn_movements = std::mem::take(&mut self.turn_movements);
+        for movement in &mut turn_movements {
+            self.draw_moving_unit(movement);
+        }
+        self.turn_movements = turn_movements;
+        if let Some(mut movement) = self.moving_unit.take() {
+            self.draw_moving_unit(&mut movement);
+            self.moving_unit = Some(movement);
+        }
+        if let Some(mut battle) = self.melee.take() {
+            if let Some(stage) = battle.stages.front_mut() {
+                for figure in &mut stage.units {
+                    self.draw_moving_unit(figure);
+                }
+            }
+            self.melee = Some(battle);
+        }
+        self.draw_route();
+        if self.bombard_active {
+            if let Some((x, y)) = self.route_pointer {
+                let center = self.screen_tile(x, y);
+                let color = Color::from_rgb(0.98, 0.30, 0.22);
+                self.base_mut()
+                    .draw_arc_ex(center, 16.0, 0.0, std::f32::consts::TAU, 28, color)
+                    .width(2.0)
+                    .antialiased(true)
+                    .done();
+                for axis in [Vector2::RIGHT, Vector2::DOWN] {
+                    self.base_mut()
+                        .draw_line_ex(center - axis * 21.0, center - axis * 7.0, color)
+                        .width(2.0)
+                        .done();
+                    self.base_mut()
+                        .draw_line_ex(center + axis * 7.0, center + axis * 21.0, color)
+                        .width(2.0)
+                        .done();
+                }
+            }
+        }
     }
 }
 
 #[godot_api]
 impl PythonMapView {
+    #[func]
+    fn set_bombard_mode(&mut self, active: bool) {
+        if active {
+            self.set_route_mode(false);
+        }
+        self.bombard_active = active;
+        self.route_pointer = None;
+        self.base_mut().queue_redraw();
+    }
+
+    #[func]
+    fn bombard_active(&self) -> bool {
+        self.bombard_active
+    }
+
+    #[func]
+    pub fn set_route_mode(&mut self, active: bool) {
+        if active {
+            self.bombard_active = false;
+        }
+        self.route_active = active;
+        self.route_pointer = None;
+        self.route = None;
+        self.reset_drag();
+        if active && self.route_cursor.is_none() {
+            let path = classic_asset_path("Art/Animations/Cursor/Cursor.flc");
+            self.route_cursor =
+                load_flic_frame(std::path::Path::new(&path), 0, Some(1)).map(|cursor| cursor.base);
+        }
+        self.base_mut().queue_redraw();
+    }
+
+    #[func]
+    pub fn movement_playing(&self) -> bool {
+        self.moving_unit.is_some()
+            || self
+                .melee
+                .as_ref()
+                .is_some_and(|battle| !battle.stages.is_empty())
+    }
+
+    #[func]
+    fn melee_round(&self) -> i64 {
+        self.melee
+            .as_ref()
+            .and_then(|battle| battle.stages.front())
+            .map_or(0, |stage| stage.round)
+    }
+
+    #[signal]
+    fn melee_sounds(cues: VariantArray);
+
+    #[signal]
+    fn stop_melee_sounds();
+
+    #[func]
+    fn seek_melee(&mut self, time: f64) {
+        let mut cues = VariantArray::new();
+        let mut focus = None;
+        if let Some(battle) = &mut self.melee {
+            let drawing = battle.seek(time);
+            focus = battle.stages.front_mut().and_then(|stage| stage.focus.take());
+            while battle
+                .sounds
+                .front()
+                .is_some_and(|sound| sound.delay <= time)
+            {
+                let Some(sound) = battle.sounds.pop_front() else {
+                    break;
+                };
+                let cue = varray![
+                    GString::from(sound.path),
+                    sound.pitch.0,
+                    sound.pitch.1,
+                    sound.volume.0,
+                    sound.volume.1
+                ];
+                cues.push(&cue.to_variant());
+            }
+            if !drawing && battle.sounds.is_empty() {
+                self.melee = None;
+            }
+        }
+        if let Some(tile) = focus {
+            let viewport = Rect2::new(
+                Vector2::ZERO,
+                Vector2::new(self.viewport_width, self.viewport_height),
+            );
+            if !self.visible_route_copies(tile).iter().any(|point| viewport.contains_point(*point)) {
+                self.position_camera(tile.0, tile.1);
+                self.camera_changed();
+            }
+        }
+        if !cues.is_empty() {
+            self.base_mut()
+                .emit_signal("melee_sounds", &[cues.to_variant()]);
+        }
+        self.base_mut().queue_redraw();
+    }
+
+    #[func]
+    pub fn turn_movements_playing(&self) -> i64 {
+        self.turn_movements.len() as i64
+    }
+
+    #[func]
+    fn seek_movement(&mut self, time: f64) {
+        if self
+            .moving_unit
+            .as_mut()
+            .is_some_and(|movement| !movement.seek(time))
+        {
+            self.moving_unit = None;
+        }
+        self.base_mut().queue_redraw();
+    }
+
+    #[func]
+    fn seek_turn_movements(&mut self, time: f64) {
+        self.turn_movements
+            .retain_mut(|movement| movement.seek(time));
+        self.base_mut().queue_redraw();
+    }
+
+    #[func]
+    pub fn finish_movement(&mut self) {
+        Self::stop_tween(&mut self.movement_tween);
+        Self::stop_tween(&mut self.turn_tween);
+        self.moving_unit = None;
+        self.melee = None;
+        self.turn_movements.clear();
+        self.base_mut().emit_signal("stop_melee_sounds", &[]);
+        self.base_mut().queue_redraw();
+    }
+
+    #[func]
+    pub fn movement_progress(&self) -> f64 {
+        self.moving_unit
+            .as_ref()
+            .map_or(-1.0, |movement| movement.elapsed / movement.step_seconds)
+    }
+
+    #[func]
+    pub fn route_active(&self) -> bool {
+        self.route_active
+    }
+
+    #[func]
+    pub fn route_hint(&self) -> GString {
+        match self.route.as_ref() {
+            Some((_, steps, turns, hazards, _)) if !steps.is_empty() => {
+                let unit = if *turns == 1 { "turn" } else { "turns" };
+                let risk = if hazards.is_empty() {
+                    ""
+                } else {
+                    " · Shipwreck risk at marked stops"
+                };
+                format!("Go To: {turns} {unit}{risk} · Click to move").into()
+            }
+            _ => "Go To: point at a reachable tile · Esc cancels".into(),
+        }
+    }
+
+    pub fn wants_route(&self, x: i64, y: i64) -> bool {
+        self.route_active && self.route_pointer == Some((x, y))
+    }
+
+    pub fn set_route_wrap(&mut self, x: bool, y: bool) {
+        self.route_wrap = (x, y);
+    }
+
+    pub fn set_route_preview(&mut self, route: Option<RoutePreview>) {
+        self.route = route;
+        self.base_mut().queue_redraw();
+    }
+    #[func]
+    fn reset_drag(&mut self) {
+        self.dragging = false;
+        self.drag_moved = false;
+    }
+
     fn camera_changed(&mut self) {
         if let Some(mut parent) = self.base().get_parent() {
             parent.call_deferred("refresh_display", &[]);
@@ -856,6 +2279,9 @@ impl PythonMapView {
 
     #[func]
     pub fn reset_camera(&mut self) {
+        self.finish_movement();
+        self.set_bombard_mode(false);
+        self.set_route_mode(false);
         self.width = 0;
         self.selected = -1;
         self.zoom = 1.0;
@@ -866,6 +2292,14 @@ impl PythonMapView {
     }
 
     pub fn sync_selected(&mut self, identifier: i64) {
+        if identifier != self.selected {
+            if self.route_active {
+                self.set_route_mode(false);
+            }
+            if self.bombard_active {
+                self.set_bombard_mode(false);
+            }
+        }
         self.selected = identifier;
     }
 
@@ -877,13 +2311,27 @@ impl PythonMapView {
 
     #[func]
     pub fn zoom_by(&mut self, factor: f32) {
-        let zoom = (self.zoom * factor).clamp(0.1, 4.0);
+        let center = Vector2::new(self.viewport_width, self.viewport_height) * 0.5;
+        self.set_zoom_at(self.zoom * factor, center);
+    }
+
+    #[func]
+    pub fn zoom_at(&mut self, zoom: f32, position: Vector2) {
+        self.set_zoom_at(zoom, self.base().to_local(position));
+    }
+
+    fn set_zoom_at(&mut self, zoom: f32, anchor: Vector2) {
+        if !zoom.is_finite() {
+            return;
+        }
+        let zoom = zoom.clamp(0.1, 4.0);
+        if zoom == self.zoom {
+            return;
+        }
         let ratio = zoom / self.zoom;
         self.zoom = zoom;
-        self.camera_x =
-            (self.camera_x + self.viewport_width / 2.0) * ratio - self.viewport_width / 2.0;
-        self.camera_y =
-            (self.camera_y + self.viewport_height / 2.0) * ratio - self.viewport_height / 2.0;
+        self.camera_x = (self.camera_x + anchor.x) * ratio - anchor.x;
+        self.camera_y = (self.camera_y + anchor.y) * ratio - anchor.y;
         self.camera_changed();
     }
 
@@ -894,10 +2342,14 @@ impl PythonMapView {
         self.camera_changed();
     }
 
-    #[func]
-    pub fn center_tile(&mut self, x: i64, y: i64) {
+    pub fn position_camera(&mut self, x: i64, y: i64) {
         self.camera_x = (x + 1) as f32 * 64.0 * self.zoom - self.viewport_width / 2.0;
         self.camera_y = (y + 1) as f32 * 32.0 * self.zoom - self.viewport_height / 2.0;
+    }
+
+    #[func]
+    pub fn center_tile(&mut self, x: i64, y: i64) {
+        self.position_camera(x, y);
         self.camera_changed();
     }
 
@@ -923,6 +2375,69 @@ impl PythonMapView {
             }
         }
         self.base_mut().queue_redraw();
+    }
+
+    #[func]
+    pub fn city_tile_at_screen(&self, point: Vector2) -> Variant {
+        let Some(plots) = self.city_plots.as_ref() else {
+            return Variant::nil();
+        };
+        let (x, y) = self.tile_at_local(point);
+        if !plots.get(x, y).is_some_and(|plot| !plot.blocked) {
+            return Variant::nil();
+        }
+        let (x, y) = plots.tile(x, y);
+        Vector2i::new(x as i32, y as i32).to_variant()
+    }
+
+    #[func]
+    pub fn tile_screen_position(&self, x: i64, y: i64) -> Vector2 {
+        self.screen_tile(x, y)
+    }
+
+    #[func]
+    pub fn camera_zoom(&self) -> f32 {
+        self.zoom
+    }
+
+    #[func]
+    pub fn set_city_view(&mut self, center: Vector2i, data: GString) -> bool {
+        type PlotRow = (i64, i64, bool, bool, Vec<i64>);
+        let Ok((width, height, wrap_x, wrap_y, rows)) =
+            serde_json::from_str::<(i64, i64, bool, bool, Vec<PlotRow>)>(&data.to_string())
+        else {
+            return false;
+        };
+        if width <= 0 || height <= 0 {
+            return false;
+        }
+        let [x, y, zoom, view_width, view_height, _] = city_camera(center);
+        self.camera_x = x;
+        self.camera_y = y;
+        self.zoom = zoom;
+        self.viewport_width = view_width;
+        self.viewport_height = view_height;
+        self.city_plots = Some(CityPlots {
+            width,
+            height,
+            wrap_x,
+            wrap_y,
+            plots: rows
+                .into_iter()
+                .map(|(x, y, blocked, polluted, yields)| {
+                    (
+                        (x, y),
+                        CityPlot {
+                            blocked,
+                            polluted,
+                            yields,
+                        },
+                    )
+                })
+                .collect(),
+        });
+        self.base_mut().queue_redraw();
+        true
     }
 
     #[func]
@@ -957,8 +2472,45 @@ pub struct PythonMiniMap {
     color_indices: std::collections::BTreeMap<i64, i64>,
     player_colors: std::collections::BTreeMap<i64, Color>,
     view: [f32; 4],
+    frame: Option<Gd<Texture2D>>,
     wrap_x: bool,
     wrap_y: bool,
+}
+
+const MINIMAP_SIZE: Vector2 = Vector2::new(229.0, 105.0);
+
+fn load_masked_pcx(color: &str, alpha: &str, crop: Rect2) -> Option<Gd<Texture2D>> {
+    let color =
+        load_pcx_texture(&classic_asset_path(color), false, false, false, None)?.get_image()?;
+    let alpha =
+        load_pcx_texture(&classic_asset_path(alpha), false, false, false, None)?.get_image()?;
+    if color.get_size() != alpha.get_size() {
+        return None;
+    }
+    let mut pixels = color.get_data().to_vec();
+    let mask = alpha.get_data();
+    for (pixel, value) in pixels
+        .chunks_exact_mut(4)
+        .zip(mask.as_slice().chunks_exact(4))
+    {
+        pixel[3] = value[0];
+    }
+    let image = Image::create_from_data(
+        color.get_width(),
+        color.get_height(),
+        false,
+        Format::RGBA8,
+        &PackedByteArray::from(pixels),
+    )?;
+    let image = if crop.size.x > 0.0 && crop.size.y > 0.0 {
+        image.get_region(Rect2i::new(
+            Vector2i::new(crop.position.x as i32, crop.position.y as i32),
+            Vector2i::new(crop.size.x as i32, crop.size.y as i32),
+        ))?
+    } else {
+        image
+    };
+    ImageTexture::create_from_image(&image).map(|texture| texture.upcast())
 }
 
 fn minimap_terrain_color(terrain: i64) -> Color {
@@ -1014,12 +2566,22 @@ impl IControl for PythonMiniMap {
             color_indices: std::collections::BTreeMap::new(),
             player_colors: std::collections::BTreeMap::new(),
             view: [0.0, 0.0, 0.0, 0.0],
+            frame: None,
             wrap_x: false,
             wrap_y: false,
         }
     }
 
     fn ready(&mut self) {
+        self.frame = load_masked_pcx(
+            "Art/interface/box left color.pcx",
+            "Art/interface/box left alpha.pcx",
+            Rect2::default(),
+        );
+        self.position_in_hud();
+        if let Some(mut viewport) = self.base().get_viewport() {
+            viewport.connect("size_changed", &self.base().callable("position_in_hud"));
+        }
         godot_print!("Native minimap ready");
     }
 
@@ -1038,6 +2600,9 @@ impl IControl for PythonMiniMap {
         let Some(point) = point else {
             return;
         };
+        if self.width < 2 || self.height <= 0 {
+            return;
+        }
         let size = self.base().get_size();
         let y = ((point.y * self.height as f32 / size.y) as i64).clamp(0, self.height - 1);
         let column =
@@ -1053,8 +2618,15 @@ impl IControl for PythonMiniMap {
         if self.width <= 0 || self.height <= 0 {
             return;
         }
-        let size = Vector2::new(198.0, 113.0);
+        let size = MINIMAP_SIZE;
         let area = Rect2::new(Vector2::new(0.0, 0.0), size);
+        if let Some(frame) = self.frame.clone() {
+            self.base_mut().draw_texture_rect(
+                &frame,
+                Rect2::new(Vector2::new(-25.0, -12.0), Vector2::new(280.0, 130.0)),
+                false,
+            );
+        }
         self.base_mut()
             .draw_rect(area, Color::from_rgb(0.0, 0.0, 0.0));
         let terrain = self.terrain.clone();
@@ -1099,7 +2671,7 @@ impl IControl for PythonMiniMap {
             );
             self.base_mut().draw_rect(destination, color);
         }
-        let gold = Color::from_rgb(1.0, 0.85, 0.45);
+        let outline = Color::WHITE;
         for dx in if self.wrap_x {
             [-1, 0, 1].as_slice()
         } else {
@@ -1120,12 +2692,32 @@ impl IControl for PythonMiniMap {
                         self.view[3].min(1.0) * size.y,
                     ),
                 );
-                if rect.intersects(area) {
-                    self.base_mut()
-                        .draw_rect_ex(rect, gold)
-                        .filled(false)
-                        .width(1.0)
-                        .done();
+                if !rect.intersects(area) {
+                    continue;
+                }
+                let left = rect.position.x;
+                let top = rect.position.y;
+                let right = left + rect.size.x;
+                let bottom = top + rect.size.y;
+                for x in [left, right] {
+                    if (0.0..=size.x).contains(&x) {
+                        let x = x.clamp(0.5, size.x - 0.5);
+                        self.base_mut().draw_line(
+                            Vector2::new(x, top.max(0.0)),
+                            Vector2::new(x, bottom.min(size.y)),
+                            outline,
+                        );
+                    }
+                }
+                for y in [top, bottom] {
+                    if (0.0..=size.y).contains(&y) {
+                        let y = y.clamp(0.5, size.y - 0.5);
+                        self.base_mut().draw_line(
+                            Vector2::new(left.max(0.0), y),
+                            Vector2::new(right.min(size.x), y),
+                            outline,
+                        );
+                    }
                 }
             }
         }
@@ -1134,6 +2726,14 @@ impl IControl for PythonMiniMap {
 
 #[godot_api]
 impl PythonMiniMap {
+    #[func]
+    fn position_in_hud(&mut self) {
+        let height = self.base().get_viewport_rect().size.y;
+        self.base_mut()
+            .set_position(Vector2::new(33.0, (height - 182.0).max(12.0)));
+        self.base_mut().set_size(MINIMAP_SIZE);
+    }
+
     #[func]
     pub fn set_map_data(
         &mut self,
@@ -1160,7 +2760,6 @@ impl PythonMiniMap {
             .chunks_exact(2)
             .map(|pair| (pair[0], pair[1]))
             .collect();
-        self.base_mut().set_size(Vector2::new(198.0, 113.0));
         self.base_mut().queue_redraw();
     }
 
@@ -1235,6 +2834,23 @@ impl SpriteAtlas {
     }
 
     #[func]
+    pub fn load_masked(
+        &mut self,
+        color: GString,
+        alpha: GString,
+        crop: Rect2,
+    ) -> Option<Gd<Texture2D>> {
+        let color = color.to_string();
+        let alpha = alpha.to_string();
+        let key = format!("{color}|{alpha}|{crop:?}");
+        if !self.textures.contains_key(&key) {
+            self.textures
+                .insert(key.clone(), load_masked_pcx(&color, &alpha, crop)?);
+        }
+        self.textures.get(&key).cloned()
+    }
+
+    #[func]
     pub fn load_unit(&mut self, name: GString) -> Dictionary {
         let mut result = Dictionary::new();
         let name = name.to_string();
@@ -1253,9 +2869,14 @@ impl SpriteAtlas {
     #[func]
     pub fn load_leader(&mut self, race: GString, _era: i64) -> Option<Gd<Texture2D>> {
         let race = race.to_string();
+        let race = race.trim().trim_start_matches('#').to_ascii_uppercase();
         let pedia_path = classic_asset_path("Text/PediaIcons.txt");
         let pedia = FileAccess::get_file_as_string(&pedia_path).to_string();
-        let marker = format!("#RACE_{race}");
+        let marker = if race.starts_with("RACE_") {
+            format!("#{race}")
+        } else {
+            format!("#RACE_{race}")
+        };
         let index = pedia
             .lines()
             .position(|line| line.trim().eq_ignore_ascii_case(&marker))?;

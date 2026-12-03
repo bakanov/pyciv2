@@ -1,5 +1,7 @@
 extends Control
 
+signal turn_indicator_flashed
+
 @onready var _next_turn: TextureButton = $NextTurn
 @onready var _blink: Timer = $Blink
 var _turn_off: Texture2D
@@ -30,7 +32,11 @@ func set_turn_state(can_end: bool, ready: bool, unit_selected: bool) -> void:
 
 
 func toggle_turn_light() -> void:
-    _next_turn.texture_normal = _turn_blink if _next_turn.texture_normal == _turn_on else _turn_on
+    if _next_turn.texture_normal == _turn_on:
+        _next_turn.texture_normal = _turn_blink
+        turn_indicator_flashed.emit()
+    else:
+        _next_turn.texture_normal = _turn_on
 
 
 func show_unit(summary: String, base: Texture2D, clothing: Texture2D, tint: Color) -> void:

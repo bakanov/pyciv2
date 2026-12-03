@@ -135,4 +135,5 @@ def decompress(data: bytes) -> bytes:
             output.extend(pattern * repeats + pattern[:remainder])
         if bits.position == len(data):
             return bytes(output)
-        bits.buffer = bits.count = 0
+        bits.buffer = 0
+        bits.count = 0

@@ -3,7 +3,7 @@ from dataclasses import dataclass, replace
 
 from .building_effects import effective_buildings
 from .cities import City, Resident
-from .citizen_moods import recalculate_all_moods, recalculate_moods
+from .citizen_moods import recalculate_all_moods_state, recalculate_moods, recalculate_moods_state
 from .city_economy import city_tile_yields
 from .corruption import corruption_levels
 from .game_state import GameState
@@ -11,7 +11,7 @@ from .hydrology import Hydrology, river_edges
 from .trade_network import TradeNetwork
 from .world import Tile
 from .yields import tile_assignment_score, tile_yield
-from strategy.grid import within_rank
+from .world_grid import within_rank
 
 
 @dataclass(frozen=True)
@@ -38,73 +38,71 @@ def workable_tiles(game: GameState, city: City) -> tuple[Tile, ...]:
                  and owners.get(game.ownership.get(point, -1)) == city.owner)
 
 
-def _assignment_choices(game: GameState, city: City, resident: Resident) -> tuple[CitizenAssignment, ...]:
-    choices = tuple(CitizenAssignment(index, None) for index in known_specialists(game, city))
-    default = next((index for index, kind in enumerate(game.scenario.rules.citizens) if kind.default_citizen), None)
-    if default is None:
-        return choices
-    occupied = {other.tile_worked for other_city in game.cities for other in other_city.residents if other is not resident}
-    return (*choices, *(CitizenAssignment(default, (tile.x, tile.y)) for tile in workable_tiles(game, city)
-                        if (tile.x, tile.y) not in occupied))
-
-
 def assignments(game: GameState, city: City, resident: Resident) -> tuple[CitizenAssignment, ...]:
-    if not any(other.id == city.id for other in game.cities) or not any(other is resident for other in city.residents):
-        raise ValueError('City or resident no longer exists')
-    return _assignment_choices(game, city, resident)
+    index = next((index for index, other in enumerate(city.residents) if other is resident), -1)
+    return assignments_at(game, city, index)
 
 
 def assignments_at(game: GameState, city: City, resident_index: int) -> tuple[CitizenAssignment, ...]:
     if not any(other.id == city.id for other in game.cities) or not 0 <= resident_index < len(city.residents):
         raise ValueError('City or resident no longer exists')
-    return _assignment_choices(game, city, city.residents[resident_index])
+    choices = tuple(CitizenAssignment(index, None) for index in known_specialists(game, city))
+    default = next((index for index, kind in enumerate(game.scenario.rules.citizens) if kind.default_citizen), None)
+    if default is None:
+        return choices
+    occupied: set[tuple[int, int]] = set()
+    for other_city in game.cities:
+        for index, resident in enumerate(other_city.residents):
+            if other_city.id == city.id and index == resident_index:
+                continue
+            if resident.tile_worked is not None:
+                occupied.add(resident.tile_worked)
+    return (*choices, *(CitizenAssignment(default, (tile.x, tile.y)) for tile in workable_tiles(game, city)
+                        if (tile.x, tile.y) not in occupied))
 
 
-def assign_citizen_at_state(game: GameState, city: City, resident_index: int, choice: CitizenAssignment) -> City:
+def assign_citizen_at_state(game: GameState, city: City, resident_index: int, choice: CitizenAssignment) -> GameState:
     if choice not in assignments_at(game, city, resident_index):
         raise ValueError('This resident assignment is no longer available')
-    resident = city.residents[resident_index]
-    resident.citizen_type = choice.citizen_type
-    resident.tile_worked = choice.tile
-    recalculate_all_moods(game)
-    return city
+    city.residents[resident_index].citizen_type = choice.citizen_type
+    city.residents[resident_index].tile_worked = choice.tile
+    city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
+    game.cities[city_index] = city
+    return recalculate_all_moods_state(game)
 
 
-def assign_citizen_state(game: GameState, city: City, resident: Resident, choice: CitizenAssignment) -> City:
-    if choice not in assignments(game, city, resident):
-        raise ValueError('This resident assignment is no longer available')
-    resident.citizen_type = choice.citizen_type
-    resident.tile_worked = choice.tile
-    recalculate_all_moods(game)
-    return city
+def assign_citizen_state(game: GameState, city: City, resident: Resident, choice: CitizenAssignment) -> GameState:
+    index = next((index for index, other in enumerate(city.residents) if other is resident), -1)
+    return assign_citizen_at_state(game, city, index, choice)
 
 
 def assign_citizen(game: GameState, city: City, resident: Resident, choice: CitizenAssignment) -> None:
     assign_citizen_state(game, city, resident, choice)
 
 
-def assign_city_tile(game: GameState, city: City, point: tuple[int, int]) -> None:
+def assign_city_tile_state(game: GameState, city: City, point: tuple[int, int]) -> GameState:
     tile = game.world.tile_at(*point)
     if tile is None:
-        return
+        return game
     point = tile.x, tile.y
     if point == (city.x, city.y):
         hydro = Hydrology.from_world(game.world)
         corruption = corruption_levels(game)[city.id]
         luxuries = TradeNetwork(game, owner=city.owner).luxury_count(city)
-        reassign_city_citizens(game, city, corruption=corruption, luxury_count=luxuries, hydro=hydro)
-        return
+        city = reassign_city_citizens(game, city, corruption=corruption, luxury_count=luxuries, hydro=hydro)
+        city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
+        game.cities[city_index] = city
+        return game
     available = workable_tiles(game, city)
     if tile not in available or any(other.tile_worked == point for neighbor in game.cities
                                     if neighbor.id != city.id for other in neighbor.residents):
-        return
-    for resident in city.residents:
+        return game
+    for index, resident in enumerate(city.residents):
         if resident.tile_worked == point:
             specialists = known_specialists(game, city)
             if not specialists:
                 raise ValueError('No specialist is available in this city')
-            assign_citizen(game, city, resident, CitizenAssignment(specialists[0], None))
-            return
+            return assign_citizen_at_state(game, city, index, CitizenAssignment(specialists[0], None))
 
     rules = game.scenario.rules
     default = next(index for index, kind in enumerate(rules.citizens) if kind.default_citizen)
@@ -121,12 +119,16 @@ def assign_city_tile(game: GameState, city: City, point: tuple[int, int]) -> Non
                            river=bool(river_edges(world, worked)))
         return value.food + value.shields + value.commerce
 
-    worst = min(city.residents, key=worked_yield)
-    assign_citizen(game, city, worst, CitizenAssignment(default, point))
+    worst = min(range(len(city.residents)), key=lambda index: worked_yield(city.residents[index]))
+    return assign_citizen_at_state(game, city, worst, CitizenAssignment(default, point))
+
+
+def assign_city_tile(game: GameState, city: City, point: tuple[int, int]) -> None:
+    assign_city_tile_state(game, city, point)
 
 
 def reassign_city_citizens(game: GameState, city: City, *, corruption: float,
-                           luxury_count: int, hydro: Hydrology) -> None:
+                           luxury_count: int, hydro: Hydrology) -> City:
     """Rebuild assignments one citizen at a time, retaining nationalities."""
     world, rules = game.world, game.scenario.rules
     player = game.players[city.owner]
@@ -152,11 +154,14 @@ def reassign_city_citizens(game: GameState, city: City, *, corruption: float,
             resident.citizen_type = specialists[0]
         else:
             raise ValueError('No workable tile or specialist is available in this city')
+        draft.residents[-1] = resident
         unhappy = recalculate_moods(game, draft, corruption, luxury_count, hydro)
         if unhappy and entertainer is not None:
             resident.citizen_type = entertainer
             resident.tile_worked = None
         if resident.tile_worked is not None:
             del candidates[resident.tile_worked]
-    city.residents[:] = draft.residents
-    recalculate_moods(game, city, corruption, luxury_count, hydro)
+        draft.residents[-1] = resident
+    city.residents = draft.residents
+    city, _ = recalculate_moods_state(game, city, corruption, luxury_count, hydro)
+    return city

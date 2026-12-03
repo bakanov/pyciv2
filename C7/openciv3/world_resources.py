@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
-from strategy.grid import within_rank
+from .world_grid import within_rank
 from .hydrology import is_water
 from strategy.random import MapRandom, seed32, shuffled_indices
 from .rules import Resource, ResourceKind

@@ -1,4 +1,4 @@
-"""Godot texture creation over the typed PCX decoder and JSON catalogs."""
+"""Texture adapter for the legacy Python frontend."""
 import base64
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -11,28 +11,13 @@ from py4godot.classes.Marshalls import Marshalls
 from py4godot.classes.Texture2D import Texture2D
 from py4godot.classes.TextureButton import TextureButton
 
-from .atlas import crop_region
-from .flic import Flic
-from .media import MediaCatalog, TextureSpec
-from .pcx import Pcx
-from .runtime import services
-from .unit_media import UnitMedia, frame_layers
-
-WORKER_BUTTONS = {
-    'BuildRoad': 'unit_build_road',
-    'BuildRailroad': 'unit_build_railroad',
-    'BuildMine': 'unit_build_mine',
-    'Irrigate': 'unit_irrigate',
-    'ClearForest': 'unit_clear_forest',
-    'ClearWetlands': 'unit_clear_wetlands',
-    'BuildFortress': 'unit_build_fortress',
-    'BuildBarricade': 'unit_build_barricade',
-    'PlantForest': 'unit_plant_forest',
-    'ClearDamage': 'unit_clear_damage',
-    'BuildAirfield': 'unit_build_airfield',
-    'BuildRadarTower': 'unit_build_radar_tower',
-    'BuildOutpost': 'unit_build_outpost',
-}
+from openciv3.atlas import crop_region
+from openciv3.flic import Flic
+from openciv3.media import MediaCatalog, TextureSpec
+from openciv3.pcx import Pcx
+from openciv3.runtime import services
+from openciv3.unit_media import UnitMedia, frame_layers
+from openciv3.worker_rules import WORKER_BUTTONS
 
 
 _textures: dict[str, Texture2D] = {}
@@ -235,7 +220,7 @@ def load_descriptor(spec: TextureSpec, catalog: MediaCatalog) -> Texture2D:
 
 def load_border_texture(direction: str, hilly: bool, color_index: int) -> Texture2D:
     """Recolor the original border template for a civilization."""
-    from .border_render import recolor_border
+    from openciv3.border_render import recolor_border
     key = f'_border.{direction}.{int(hilly)}.{color_index}'
     if key in _textures:
         return _textures[key]

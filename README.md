@@ -62,36 +62,64 @@ See [console commands](C7/civ3_console/README.md) and
 
 ## Run the graphical game
 
-Install the pinned standard Godot release and Python binding. Both installers
-verify release checksums and download only Linux x86-64 binaries:
+Install the pinned standard Godot release and build the native extension with
+Cargo and an interpreter that can import the current py2rust checkout. Set
+`CIV3_HOME` to your Civilization III installation. [Asset configuration](doc/assets.md)
 
 ```bash
 python3 scripts/setup_godot.py
-python3 scripts/setup_py4godot.py
+export CIV3_HOME="/path/to/Civilization III"
+PY2RUST_PYTHON=/path/to/py2rust-env/bin/python python3 scripts/build-native.py
+scripts/run-godot.sh
 ```
 
-Set `CIV3_HOME` or choose the Civilization III installation on first launch.
-See [asset configuration](doc/assets.md).
+The build stages a separate Godot project in `build/native-stages/` and points
+`build/native` to it after Cargo and Godot import succeed. Pass `--offline` to
+the build script when the Cargo dependencies are cached. Set `OPENCIV3_STAGE_DIR`
+to stage builds on another disk. The default launcher
+and the Python reference launcher use the same staged scenes and Rust
+extension. To run the Python gameplay engine behind that renderer, run:
 
 ```bash
-scripts/run-godot.sh --rendering-method gl_compatibility
+scripts/run-reference.sh
 ```
 
-The launcher uses `.tools/godot/Godot_v4.7.2-stable_linux.x86_64`. To use another
-standard Godot 4.7.2 executable:
+The native launcher runs without Python. The reference launcher starts a Python
+3.13 gameplay subprocess. Set `OPENCIV3_REFERENCE_PYTHON` to choose its interpreter.
+Set `GODOT_BIN` to use a Godot executable outside `.tools/godot`.
 
-```bash
-GODOT_BIN=/path/to/godot scripts/run-godot.sh
-```
-
-No C# or .NET build is required. Godot uses its bundled Python runtime; `.venv`
-is only for development and console use.
+**New Game** uses the rules from your Civilization III installation. Choose
+map size, seed, landform, climate, and other world settings, then choose
+your civilization, opponents, difficulty, and victory conditions.
 
 ### Saves and media
 
-**Load Game** accepts native `.c7py` saves, legacy OpenCiv3 `.json`/`.zip` saves,
-and Conquests `.sav` files when classic media is configured. A legacy ZIP must
-contain one JSON save.
+Both launchers open campaigns at the capital with the default zoom. A campaign
+without a city opens at the starting settler. The opening camera position is
+independent of which unit the checkpoint restores as selected.
+
+Use **Save Game** (Ctrl+S) to name a file and **Load Game** (Ctrl+L) to reopen
+it. Both modes can open Python gameplay saves (`.c7py`). The Rust mode
+also opens and writes its replay checkpoints (`.c7native`). The Python
+reference mode writes `.c7py` saves. Both modes honor the
+[save-folder setting](doc/assets.md#save-location).
+
+When Rust mode resumes a Python save, its new checkpoints and autosaves
+include the starting snapshot. You can reopen those checkpoints after moving
+the original `.c7py` file.
+
+Open **Preferences** (Ctrl+P) to set audio levels, choose how many recent
+autosaves to keep, and control ordinary research prompts. Autosaves keep the
+initial turn separately and rotate recent saves within each campaign.
+
+Open **Map Options** from the map toolbar or Game Menu to control the grid,
+zoom, unit animations, and undiscovered resource indicators. Ctrl+G toggles
+the grid, Z switches between 50% and 100% zoom, and H centers on your capital.
+
+Open **Diplomacy** and choose **Negotiate Trade** to exchange gold, technologies,
+and resources or propose a treaty. **Suggest Terms** prices the exchange.
+Incoming offers use the same screen and can be accepted, declined, or edited
+into a counteroffer.
 
 To convert a save from the command line:
 
@@ -112,13 +140,33 @@ PYTHONPATH=C7 .venv/bin/python -m unittest discover -s tests -v
 .venv/bin/python -m mypy
 ```
 
-Run frontend smoke tests:
+Run shared renderer smoke tests after building the native project:
 
 ```bash
-scripts/run-godot.sh --headless --script res://Tests/main_menu_smoke.gd
-scripts/run-godot.sh --rendering-method gl_compatibility \
-  --script res://Tests/scenario_gameplay_smoke.gd
+scripts/run-native.sh --headless --script res://Tests/shared_renderer_smoke.gd
+scripts/run-reference.sh --headless --script res://Tests/shared_renderer_smoke.gd
 ```
+
+To compare map draw commands, minimap state, city map and management data,
+and HUD text from the two game engines, run:
+
+```bash
+python3 scripts/check-render-parity.py
+```
+
+The check compares opening, panning and zooming, and the state after each of
+two turns. Use `--turns 0` to compare a shared save without advancing it.
+Pass `--work-plot` to add a checkpoint after removing a worker from
+the selected city's first worked plot. Pass
+`--save /path/to/campaign.c7py --city 0` to compare a campaign imported into
+both modes. The command reports the first differing field in each view.
+The test turns decline trade offers and use isolated temporary settings.
+Pass `--output-dir /path/to/captures` to retain each mode's JSON capture and
+Godot log.
+
+For the authored scenario test, set `OPENCIV3_TEST_BIQ` to your
+`2 MP Rise of Rome.biq` file and run `res://Tests/shared_scenario_smoke.gd`
+with either launcher.
 
 Asset-dependent Python tests use `CIV3_HOME` or `OPENCIV3_TEST_MEDIA` and skip
 when media is unavailable. Godot smoke tests use `CIV3_HOME` or the settings in

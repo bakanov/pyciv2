@@ -7,7 +7,7 @@ from py4godot.classes import gdclass
 from py4godot.classes.AcceptDialog import AcceptDialog
 from py4godot.classes.Control import Control
 from openciv3.game_state import GameState
-from openciv3.godot_media import set_scenario_media
+from Textures.godot_media import set_scenario_media
 from openciv3.quick_start import quick_start_game
 from openciv3.runtime import services
 from openciv3.settings import Settings

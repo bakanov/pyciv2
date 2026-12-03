@@ -22,6 +22,15 @@ class UnitDraw:
     stack_size: int
 
 
+def unit_icon_index(prototype: UnitPrototype, pedia: PediaIcons | None, *, era: str) -> int:
+    for key, index in prototype.icon_variants:
+        if key == era:
+            return index
+    if pedia is not None:
+        return pedia.unit_icon(prototype.civilopedia_entry, prototype.icon, era=era)
+    return prototype.icon
+
+
 def displayed_unit_owner(game: GameState, unit: Unit, *, observer: bool = False) -> int:
     if not observer and unit.owner != game.human_player and has_hidden_nationality(game, unit):
         return 0
@@ -37,10 +46,10 @@ def original_unit_art(game: GameState, unit: Unit, pedia: PediaIcons) -> str:
 
 def original_prototype_art(prototype: UnitPrototype, pedia: PediaIcons, era: str, *, captive: bool = False) -> str:
     variants = dict(prototype.animation_variants)
-    override = UnitArt(prototype.animation_name, variants) if prototype.animation_name else None
+    art_override = UnitArt(prototype.animation_name, variants) if prototype.animation_name else None
     return art_name(pedia, prototype.civilopedia_entry, era=era,
                     captive_worker=prototype.worker_strength > 0 and captive,
-                    art_override=override)
+                    art_override=art_override)
 
 
 def unit_draws(game: GameState, camera: MapCamera, pedia: PediaIcons, *,

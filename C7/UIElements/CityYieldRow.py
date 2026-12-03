@@ -1,5 +1,5 @@
 """Draw a city's per-turn food or production breakdown."""
-from openciv3.godot_media import load_texture
+from Textures.godot_media import load_texture
 from py4godot.classes import gdclass
 from py4godot.classes.Control import Control
 from py4godot.classes.core import Color, Rect2

@@ -35,13 +35,14 @@ def plan_settler(game: 'GameState', unit: 'Unit') -> SettlerMission:
     old = unit.settler_mission
     excluded = set() if old is None else set(old.excluded)
     origin = (unit.x, unit.y)
+    destination: Point | None = None
     steps: tuple[Point, ...] = ()
     if origin not in excluded and not any(city.owner == unit.owner for city in game.cities) and can_found_city(game, unit):
-        destination: Point | None = origin
+        destination = origin
     else:
         scores = settlement_scores(game, game.players[unit.owner], origin,
             reserved=reserved_settlements(game, unit.owner, excluding_unit=unit.id), excluded=frozenset(excluded))
-        ordered = sorted(scores, key=scores.__getitem__, reverse=True)
+        ordered = sorted(scores, key=lambda point: scores[point], reverse=True)
         candidates = [tile for point in ordered if (tile := game.world.tile_at(*point)) is not None]
         path = next((path for path in find_paths(game, unit, candidates) if path.reachable), None)
         destination, steps = (path.destination, path.steps) if path is not None else (None, ())
@@ -72,16 +73,31 @@ def assign_escort(game: 'GameState', settler: 'Unit', escort: 'Unit') -> None:
 
 
 def clear_unit_missions(game: 'GameState', unit: 'Unit') -> None:
+    clear_unit_missions_state(game, unit)
+
+
+def clear_unit_missions_state(game: 'GameState', unit: 'Unit') -> tuple['GameState', 'Unit']:
     """Detach reciprocal references before removal or reassignment."""
-    for other in game.units:
+    for index in range(len(game.units)):
+        other = game.units[index]
+        changed = False
         if other.escorting == unit.id:
             other.escorting = None
-        if other.settler_mission is not None and other.settler_mission.escort == unit.id:
-            other.settler_mission.escort = None
+            changed = True
+        mission = other.settler_mission
+        if mission is not None and mission.escort == unit.id:
+            mission.escort = None
+            other.settler_mission = mission
+            changed = True
+        if changed:
+            game.units[index] = other
     unit.settler_mission = None
     unit.escorting = None
     unit.defender_destination = None
     unit.goto_destination = None
-    game.visibility[unit.owner].exploration_targets.pop(unit.id, None)
+    knowledge = game.visibility[unit.owner]
+    knowledge.exploration_targets.pop(unit.id, None)
+    game.visibility[unit.owner] = knowledge
     if unit.exploring or unit.automating:
         unit.action = ''
+    return game, unit

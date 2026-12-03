@@ -16,8 +16,12 @@ ORDERS: dict[str, UnitOrder] = {
     'BuildAirfield': UnitOrder.BUILD_AIRFIELD, 'BuildRadarTower': UnitOrder.BUILD_RADAR_TOWER,
     'BuildOutpost': UnitOrder.BUILD_OUTPOST,
 }
-_ORDER_NAMES = {key.casefold(): key for key in ORDERS}
-_ORDER_NAMES.update(buildbarricades='BuildBarricade', clearjungle='ClearWetlands', clearpollution='ClearDamage')
+_ORDER_NAMES: dict[str, str] = {
+    **{key.casefold(): key for key in ORDERS},
+    'buildbarricades': 'BuildBarricade',
+    'clearjungle': 'ClearWetlands',
+    'clearpollution': 'ClearDamage',
+}
 _CIVILOPEDIA_ORDERS = {
     'tfrm_mine': 'BuildMine',
     'tfrm_irrigation': 'Irrigate',
@@ -47,6 +51,23 @@ DEFAULT_VALIDATORS: dict[str, tuple[WorkerValidator, ...]] = {
     'Irrigate': (WorkerValidator.IRRIGATE,),
     'ClearForest': (WorkerValidator.CLEAR_FOREST,),
     'ClearWetlands': (WorkerValidator.CLEAR_WETLANDS,),
+}
+
+
+WORKER_BUTTONS = {
+    'BuildRoad': 'unit_build_road',
+    'BuildRailroad': 'unit_build_railroad',
+    'BuildMine': 'unit_build_mine',
+    'Irrigate': 'unit_irrigate',
+    'ClearForest': 'unit_clear_forest',
+    'ClearWetlands': 'unit_clear_wetlands',
+    'BuildFortress': 'unit_build_fortress',
+    'BuildBarricade': 'unit_build_barricade',
+    'PlantForest': 'unit_plant_forest',
+    'ClearDamage': 'unit_clear_damage',
+    'BuildAirfield': 'unit_build_airfield',
+    'BuildRadarTower': 'unit_build_radar_tower',
+    'BuildOutpost': 'unit_build_outpost',
 }
 
 

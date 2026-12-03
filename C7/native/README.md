@@ -22,8 +22,9 @@ Wealth. An owned-city selector targets production away from Rome;
 same selected city and displays its gold or population quote with `hurrycost`.
 `--hurry-options` completes Barracks for one population and
 reduces Rome from 5 to 4. Citizen choices and Apply citizen use resident indices,
-preserving Python identity checks while allowing native specialist assignment;
-a resident selector handles every citizen, with refresh guards and proper resets.
+so a resident can keep their current plot while plots worked by other residents
+stay unavailable. A resident selector handles every citizen, with refresh guards
+and proper resets.
 `--citizen-options` assigns resident 1 as Tax Collector. The `--production-options`
 smoke applies Archer through this UI path.
 Warrior and Settler, Barracks, and Wealth can also be selected directly. Science, domestic, and victory buttons open
@@ -60,14 +61,20 @@ Build road remains a direct shortcut.
 End turn processes one ordinary round without enabling human autoplay. `E` ends
 the turn, `F` fortifies, `S` skips the selected unit, and `F1` opens command help. The command palette
 also accepts the full console command set, including combat and government.
+Both launchers use the Rust map for melee and bombardment, including battles
+during End Turn and after a trade response. A defensive shot plays before
+melee damage. A retreating defender runs to the tile where the engine
+moved it, and a victorious attacker can advance after the battle. The camera
+brings offscreen AI battles into view and Shift skips playback. Fighters
+hidden by fog contribute no sprites or sound.
+
 Movement persists completed non-combat route steps, and combat applies survivor
 health and unit removal to the session. Terrain uses standalone atlas images
 loaded through Godot's image API. This is not yet the complete graphical game:
 full UI, BIQ rules conversion, SAV conversion, and Python-compatible `.c7py` saves are
-still being implemented. Native mode uses GDScript autoload shims and does not load the
-Python `GlobalSingleton`, `LogManager`, or `AudioManager` scripts. Without
-`--native`, those shims synchronously activate the original Python services;
-the audio wrapper scene retains the required `MusicPlayer` child.
+still being implemented. The standalone project runs with only the native
+extension. The original launch project uses GDScript shims to activate the
+Python services for the legacy frontend.
 
 BIQ inspection honors size-prefixed records and reports validated section names,
 format version, map dimensions, and whether the scenario is embedded/compressed.
@@ -122,54 +129,35 @@ the native scenario importer before restoring gameplay. `--python-load` verifies
 empty-city, four-city, contact/peace, WorkerPlan, Settler-mission, and BIQ-sourced
 saves through another completed turn.
 
-## Verify and build
+## Build and run the shared scene
 
-From the `C7` directory:
+Follow the [graphical build instructions](../../README.md#run-the-graphical-game)
+from the repository root. The build stages the project under `build/native`
+and compiles the generated Rust GDExtension into
+`build/native/native/target/release/libopenciv3_native.so`. Open the staged
+project in the Godot editor to inspect the shared scene.
 
-```bash
-cargo test --locked --manifest-path native/Cargo.toml
-cargo build --release --locked --manifest-path native/Cargo.toml
-```
-
-The generated library is `native/target/release/libopenciv3_native.so` on Linux.
-`openciv3.gdextension` describes the Godot library entry point. The native shell
-and autoload shims use these classes without loading Python gameplay scripts;
-the original Python frontend remains available as the reference implementation.
-Shutdown can still report two `ObjectDB` warnings from Py4Godot's resource
-loader objects; native scene objects are not the reported leak source.
-
-## Run the native scene
-
-For a standalone launch that does not load Py4Godot, use:
+Run the game with the transpiled Rust engine:
 
 ```bash
 scripts/run-native.sh
 ```
 
-This uses `C7/native_standalone/project.godot` and symlinks to the shared native,
-asset, ruleset, font, theme, and icon files. The launcher imports resources on
-first use. Menu startup, campaign start, and production selection were verified
-without Python errors or shutdown warnings. `scripts/run-native.sh --screenshot`
-also captures the rendered scene and exits; the launcher mirrors that flag into
-Godot's user arguments so the scene can handle it. The standalone `--parity10`
-and `--roundtrip` smokes also pass, including checkpoint save/load.
+Use `scripts/run-reference.sh` to run the Python gameplay engine with the same
+Rust extension and scenes. To capture the native scene, run
+`scripts/run-native.sh --screenshot`. It writes `/tmp/openciv3-native.png`
+and exits.
 
-The scene was also verified in a real Godot window, not only headlessly. The map
-uses a 4× initial camera with command controls below the play area. To capture
-the same window smoke image, run `scripts/run-godot.sh --scene
-res://native/native_shell.tscn -- --screenshot`; it writes
-`/tmp/openciv3-native.png` and exits.
-
-After `cargo build --release --locked --manifest-path native/Cargo.toml`, run from the OpenCiv3 repository root:
-
-```bash
-scripts/run-godot.sh --scene res://native/native_shell.tscn
-```
-
-A normal launch opens the native main menu. Start new campaign uses the selected
-civilization and difficulty. Load checkpoint restores the native checkpoint from
-the same menu; `--menu-load` verifies that path. Smoke arguments bypass the menu
-and start directly; `--menu-smoke` presses the actual Start button.
+A normal launch opens the shared Godot menu, using the original title and
+background artwork. **New Game** lets you configure the world, civilization,
+difficulty and opponents. **Quick Start** generates a fresh map using the last
+settings saved by New Game, or the defaults on a first launch. Both open with
+the Dawn of Civilization dialog. **Load Game** opens a file picker, with the
+current backend's default save preselected when
+it exists. Python-backed mode loads `.c7py` saves. Native mode also accepts
+`.c7native` checkpoints. Failed loads return an error while the menu stays open.
+Smoke arguments bypass the menu and start directly. The `--menu-smoke` and
+`--menu-load` flags exercise the campaign start and default save paths.
 
 For the ten-turn demonstration:
 
@@ -188,22 +176,34 @@ The headless class-registration smoke is:
 scripts/run-godot.sh --headless --script res://Tests/native_shell_smoke.gd
 ```
 
-## Regenerate
+## Verify generated sources
 
-From the py2rust checkout:
+Build the shared project first. From the py2rust checkout, verify the staged
+sources against the current game and compiler source:
 
 ```bash
-PYTHONHASHSEED=0 PYTHONPATH=. python -m py2rust.godot /path/to/OpenCiv3/C7
-PYTHONHASHSEED=0 PYTHONPATH=. python -m py2rust.godot --check /path/to/OpenCiv3/C7
-cargo fmt --check --manifest-path /path/to/OpenCiv3/C7/native/Cargo.toml
+PYTHONHASHSEED=0 PYTHONPATH=. python -m py2rust.godot /path/to/OpenCiv3/C7 \
+  --output /path/to/OpenCiv3/build/native --check
 ```
-
-The generator uses Godot crate `0.2.4`, which supports the Rust 1.83 compiler used
-by py2rust. `Cargo.lock` is committed. `target/` is build output and is ignored.
 
 ## Campaign parity and resources
 
-A 50-turn headless Godot campaign completes, but does not yet match Python. The
+The shared renderer receives matching map, minimap, city, and HUD inputs
+through turn 50 in Rome, turn 28 in Age of Discovery, and turn 24 in
+Mesopotamia, Mesoamerica, and Sengoku, after removing a worker from the
+inspected city. In Mesopotamia, learning the road-building technology now
+updates the map and visible roads for both engines. The road in Dendra
+restores the beaker that had delayed Mycenae's Pottery research.
+
+To retain the exact inputs from a Rome replay:
+
+```bash
+python3 scripts/check-render-parity.py --work-plot --turns 50 --output-dir build/rome-render-parity
+```
+
+### Earlier campaign measurements
+
+An earlier 50-turn headless Godot campaign completed with divergent gameplay. The
 native run reaches Rome population 5 while retaining 7 units and 1 city; the
 identical Python session reaches 53 units, 7 cities, and Iron Working. Native
 AI/controller state propagation therefore remains a correctness blocker.
@@ -301,3 +301,425 @@ exploration increases pathfinding work. Lightweight movement contexts, cached
 position maps, and cached exploration scoring were each implemented and measured
 but did not improve these timings, so those changes were reverted. Further work
 should target generated-code and search-algorithm overhead rather than visibility.
+
+## Python rules with the same Rust renderer
+
+Run `scripts/run-reference.sh` from the repository root to try the shared Godot
+frontend with the Python simulation behind it. The launcher defaults to the
+project's `.venv/bin/python`. Set `OPENCIV3_REFERENCE_PYTHON` to an absolute
+interpreter path if needed. The Rust host starts the console engine as a separate
+process and reads its map and city draw lists through standard I/O. Both modes
+use the same Rust map and minimap nodes. This launch project has no py4godot
+extension.
+
+The map uses Godot Tweens for player movement and for the last visible step of
+foreign units after End Turn. The shared renderer reads the moving unit's RUN
+sound from its original INI and schedules its WAV or AMB samples for each
+animated step. Foreign movement plays concurrently and leaves player orders
+available. Hold Shift to finish the playback immediately. The game engine
+resolves movement costs, entry restrictions, and combat.
+
+Set `OPENCIV3_EXPECT_MOVEMENT_WAV=1` with the original Civilization III media
+to check movement audio in `shared_route_smoke.gd` and
+`shared_turn_movement_smoke.gd`.
+
+Both modes use the game engine's route solver. It shares a Dijkstra search
+across compatible destinations and applies unit movement costs, entry rules,
+and the player’s knowledge of the map. The Rust map displays the resulting
+route preview and animates the committed move.
+
+Visible melee reached through a map movement order uses the original attack,
+death, and promotion clips. The Rust map shows the health saved after each
+resolved round. Godot plays direct WAV effects and the timed samples defined in
+AMB files, including their pitch and volume variation. When a selected unit
+can bombard, press **B** or choose **Bombard**, then click a target. The shared
+map plays the attack and the original hit or miss effect. Press Escape or
+right-click to cancel targeting. The rules engine validates the target and
+applies movement and damage. Declare war through Diplomacy before bombarding
+a civilization at peace. After End Turn, the shared map also follows visible AI
+battles and plays the original combat clips and sounds. The HUD reveals the
+next human turn after playback and any queued notices.
+
+Run the shared melee check in either launcher with
+`--headless --resolution 1152x768 --script "$PWD/C7/Tests/shared_melee_smoke.gd"`.
+Set `OPENCIV3_EXPECT_COMBAT_WAV=1` when the external Civilization III audio
+assets are available to verify the delayed attack cues and the two ending effects.
+
+The reference launcher supports standalone Quick Start, map selection and
+camera refresh, city production, turn advancement, and Python `.c7py` save/load.
+Its default save slot is separate from the native checkpoint. Its Load Scenario
+flow uses the Python BIQ loader, including the Civilization III default rules,
+scenario text encoding, and civilization and difficulty choices. The renderer
+uses scenario media paths from the Python asset catalog. Both modes show the
+selected civilization's leader portrait and traits in the shared setup screen.
+The original Python frontend remains available while presentation parity is verified.
+
+To exercise New Game and the save picker in both modes:
+
+```sh
+scripts/run-reference.sh --headless --script "$PWD/C7/Tests/shared_menu_smoke.gd"
+scripts/run-native.sh --headless --script "$PWD/C7/Tests/shared_menu_smoke.gd"
+```
+
+Set `OPENCIV3_MENU_CHECK` to an absolute PNG path and run the test in a window
+to capture the menu.
+
+To exercise the shared host in both modes:
+
+```sh
+scripts/run-reference.sh --headless --script "$PWD/C7/Tests/shared_renderer_smoke.gd"
+scripts/run-native.sh --headless --script "$PWD/C7/Tests/shared_renderer_smoke.gd"
+```
+
+Drag the map to pan. Scroll or pinch to zoom around the pointer or gesture
+position. **Z** toggles the zoom between 100% and 50% around the center of the
+screen. The input and camera checks are in `C7/Tests/shared_map_options_smoke.gd`.
+
+The city screen shares the Rust map view and classic artwork in both launchers.
+Its four information panels wrap into fewer columns at smaller window sizes.
+The map and panels scroll together while city navigation stays in the header.
+The production picker opens beside its button and keeps the scrollable choices
+inside the city frame at compact sizes.
+It shows the current citizen assignment, eligible assignments, improvements,
+connected resources, garrison, city yields, building maintenance, tourism,
+storage, and production. Garrison tooltips include combat stats and identify
+the carrier of any embarked unit. The current production shows the minimum
+population when the city is too small to complete it. Active civil disorder
+appears above the city map. Hurry
+shows the quoted cost before applying it. The city map outlines workable tiles,
+marks tiles used by other cities, and draws food, shields, and commerce on
+the center and worked tiles. Crossed icons show government yield penalties.
+Click an available plot to assign a worker, a worked plot to remove its worker,
+or the city center to reset assignments. Portraits group happy, content, and
+unhappy workers, followed by specialists. Specialist portraits show yield icons
+and tooltips. Click a specialist to cycle through the city's available specialties. The storage panels show the original
+food and shield icons, granary retention, and food lost to starvation. **Abandon
+city** previews garrison losses and the risk of elimination before confirming.
+Founding on a worked plot releases that assignment and assigns the displaced
+worker to an available plot or specialty.
+Set `OPENCIV3_CITY_CHECK` to an absolute PNG path and run the renderer smoke
+test in a window to capture the city screen.
+
+Age of Discovery as Spain provides a border-expansion check. On the second
+turn, a border change displaces Lisbon's workers before the city adds its
+food for the round. Generate the same opening save for both engines and
+compare their city labels and other renderer inputs.
+
+```sh
+culture_check="$(mktemp -d)"
+printf 'save "%s"\n' "$culture_check/discovery.c7py" > "$culture_check/commands"
+PYTHONPATH=C7 .venv/bin/python -m civ3_console \
+  --scenario "$CIV3_HOME/Conquests/Conquests/6 Age of Discovery.biq" \
+  --rules "$CIV3_HOME/Conquests/conquests.biq" --civilization Spain \
+  --difficulty Monarch --seed 0 --script "$culture_check/commands" --batch
+python3 scripts/check-render-parity.py --work-plot --turns 28 --city 9 \
+  --save "$culture_check/discovery.c7py" --output-dir "$culture_check/captures"
+```
+
+Improvement tooltips show when a wonder will generate its next unit. To verify
+shield carryover, wonder completion, Golden Age expiration, and unit generation
+in both modes, generate the fixtures and run the shared smoke:
+
+```sh
+export OPENCIV3_TEST_BUILDING_PRODUCTION="$(mktemp -d)"
+(cd C7 && PYTHONPATH=. ../.venv/bin/python Tests/make_building_production_fixtures.py "$OPENCIV3_TEST_BUILDING_PRODUCTION")
+scripts/run-reference.sh --headless --script res://Tests/shared_building_production_smoke.gd
+scripts/run-native.sh --headless --script res://Tests/shared_building_production_smoke.gd
+```
+
+To verify abandonment, cancellation, and persistence with a fresh test campaign,
+run the city orders smoke. Set `OPENCIV3_TEST_STARVATION_SAVE` to a fixture
+generated by `C7/Tests/make_starvation_fixture.py` to also test the loss of a
+city to starvation and the relocation of the capital. Pass `--legacy-v40` to
+the fixture generator to exercise older saved rules through the same smoke.
+
+The legacy BIQ smoke loads Rise of Rome saves with raw unit and building
+flags and a missing source file. The saves contain their original BIQ records.
+
+```sh
+export OPENCIV3_TEST_OLD_AUTHORED="$(mktemp -d)"
+(cd C7 && PYTHONPATH=. ../.venv/bin/python Tests/make_legacy_biq_fixtures.py "$OPENCIV3_TEST_OLD_AUTHORED" "$CIV3_HOME")
+scripts/run-native.sh --headless --script "$PWD/C7/Tests/shared_legacy_biq_smoke.gd"
+scripts/run-reference.sh --headless --script "$PWD/C7/Tests/shared_legacy_biq_smoke.gd"
+```
+
+```sh
+scripts/run-reference.sh --headless --resolution 1152x768 --script "$PWD/C7/Tests/shared_city_orders_smoke.gd"
+scripts/run-native.sh --headless --resolution 1152x768 --script "$PWD/C7/Tests/shared_city_orders_smoke.gd"
+```
+
+
+To exercise the scenario picker and original unit clips with a Civilization III
+installation, set `OPENCIV3_TEST_BIQ` to the full path of
+`2 MP Rise of Rome.biq` and run:
+
+```sh
+scripts/run-reference.sh --headless --script "$PWD/C7/Tests/shared_scenario_smoke.gd"
+```
+
+With a windowed run, set `OPENCIV3_SCENARIO_CHECK` to an existing directory to
+also save map and city viewport captures.
+
+Right-click an owned city or stack for terrain information, unit activation,
+stack orders, and city actions. Unit rows show combat rank, hit points, and
+attack, bombardment, defense, and movement stats where applicable. Passengers
+appear directly beneath their own carrier. Hold **Shift** while selecting
+a unit or stack order to reopen the menu.
+Activating a worker with an assigned job offers to
+stop work. Canceling keeps the job active. A visible foreign city or unit
+offers contact when appropriate. Foreign units with hidden nationality stay
+anonymous, and a scenario can refuse the audience. **Shift+right-click** an
+owned city to change production directly on the map. **Alt+right-click** opens
+the terrain inspector with the original frame and tile details. The cutout
+clears fog shading on an already-explored tile and keeps city labels and unit
+sprites from covering it.
+In Observer Mode, double-click any tile to open the terrain inspector.
+Right-clicking an open route cancels the route.
+
+The map action smoke tests run in a game window.
+
+```sh
+scripts/run-reference.sh --resolution 1152x768 --script "$PWD/C7/Tests/shared_map_context_smoke.gd"
+scripts/run-native.sh --resolution 1152x768 --script "$PWD/C7/Tests/shared_map_context_smoke.gd"
+```
+
+Set `OPENCIV3_MAP_CONTEXT_CHECK` to an existing directory to save the menu,
+production picker, and terrain inspector captures.
+
+The shared game menu, report dialogs, Science Advisor, diplomacy, and trade
+screens use `menu_frame.gd`. Its containers place headers and actions inside
+the frame and scroll longer content when the window is short. Use
+`C7/Tests/shared_menu_layout_smoke.gd` to check the layout at several window
+sizes. Set `OPENCIV3_MENU_LAYOUT_CHECK` to an existing directory to capture
+the menus in a windowed run.
+
+Use **Go To** or **G** to preview a move on the shared map. Left-click commits
+the selected destination. Right-click or **Esc** cancels. The preview uses the
+active engine's pathfinder and shows the turn estimate and known naval hazards.
+Both modes resume unfinished routes on the next human turn. The Rust map
+plays the committed route steps after visible AI combat, using the same run
+clips as a newly issued order. Playback finishes before the HUD announces
+the next turn. The renderer can also find bundled standalone unit artwork
+when it is absent from the classic installation. Full movement and combat
+parity across longer campaigns still needs verification.
+
+To smoke test the actual map input and capture the route, run either launcher
+in a window:
+
+```sh
+scripts/run-reference.sh --resolution 1152x768 --script "$PWD/C7/Tests/shared_route_smoke.gd"
+scripts/run-native.sh --resolution 1152x768 --script "$PWD/C7/Tests/shared_route_smoke.gd"
+```
+
+Set `OPENCIV3_ROUTE_CHECK` or `OPENCIV3_MOVE_CHECK` to an absolute PNG path
+to save the preview or an intermediate animation frame, respectively. The
+movement check also saves the resumed step with the suffix `-resumed.png`.
+
+### Shared worker automation and exploration check
+
+**Automate** and **Explore** play the unit's committed movement when the order
+starts and when it runs on later turns. An automated worker keeps its assigned
+tile improvement if the player chooses **Stop Automation**. Press **E** to
+toggle exploration on a selected unit that can explore. With no unit selected,
+**E** activates **Next Turn**.
+
+Visible workers loop their assigned job's original animation. When unit
+animations are disabled, the map shows a still frame from the same job. Starting
+a job plays its original WAV or timed AMB samples in both modes, including when
+an automated worker starts the job on a later turn. Set `OPENCIV3_EXPECT_WORKER_WAV=1`
+with the original media to check those sounds in `shared_worker_orders_smoke.gd`
+and `shared_automation_smoke.gd`.
+
+```sh
+export OPENCIV3_TEST_AUTOMATION="$(mktemp -d)"
+(cd C7 && PYTHONPATH=. ../.venv/bin/python Tests/make_automation_fixtures.py "$OPENCIV3_TEST_AUTOMATION")
+scripts/run-reference.sh --headless --fixed-fps 10 --script "$PWD/C7/Tests/shared_automation_smoke.gd"
+scripts/run-native.sh --headless --fixed-fps 10 --script "$PWD/C7/Tests/shared_automation_smoke.gd"
+```
+
+The check saves and reloads the orders before advancing the turn. In the worker
+fixture, both modes must follow the same route and begin a road at (53, 53).
+Supply an existing directory in `OPENCIV3_AUTOMATION_CAPTURE` for screenshots
+of both resumed movements in a windowed run.
+
+### Shared Observer Mode check
+
+Open **Observer Mode** from the **Game Menu** or press Ctrl+Alt+Shift+O. The AI
+plays all civilizations while the full map is visible. Enter 0 for manual
+stepping with **Next Turn**, or enter a turn count for fast forward. The Game
+Menu can pause the run or return control to the player. Ctrl+Alt+Shift+G and
+**Show tile coordinates** in Map Options toggle the coordinate labels.
+Reopening a save restores manual play and the civilization's fog of war.
+
+```sh
+observer_fixtures="$(mktemp -d)"
+(cd C7 && PYTHONPATH=. ../.venv/bin/python Tests/make_victory_fixtures.py "$observer_fixtures")
+export OPENCIV3_TEST_OBSERVER_VICTORY="$observer_fixtures/time-limit.c7py"
+scripts/run-reference.sh --headless --script "$PWD/C7/Tests/shared_observer_smoke.gd"
+scripts/run-native.sh --headless --script "$PWD/C7/Tests/shared_observer_smoke.gd"
+```
+
+Set `OPENCIV3_OBSERVER_CAPTURE` to an absolute PNG path and run in a game
+window to capture the map and terrain inspector.
+
+### Shared treasure delivery check
+
+Right-click a treasure stack to see **Seize** with the prize and eligible
+escort named in the menu. The selected escort takes priority when eligible.
+
+The Age of Discovery fixtures check delivery by an AI land escort and by an
+escort aboard a Caravel. Both routes consume the treasure and apply its reward.
+The sea check also verifies that the ship docks, the escort unloads, and both
+units keep their positions after a save and reload.
+
+```sh
+export OPENCIV3_TEST_SPECIAL_ORDERS="$(mktemp -d)"
+(cd C7 && PYTHONPATH=. ../.venv/bin/python Tests/make_special_order_fixtures.py "$OPENCIV3_TEST_SPECIAL_ORDERS")
+scripts/run-reference.sh --headless --script "$PWD/C7/Tests/shared_special_orders_smoke.gd"
+scripts/run-native.sh --headless --script "$PWD/C7/Tests/shared_special_orders_smoke.gd"
+```
+
+Set `OPENCIV3_SPECIAL_ORDERS_CAPTURE` to an absolute PNG path and run in a game
+window to capture the treasure stack menu.
+
+### Shared diplomacy check
+
+The trade screen moves the leader portrait into its header in a compact
+window. Responses to a proposed agreement appear beside the action buttons,
+so they stay visible while the terms scroll.
+
+Diplomacy and trade use the civilization's original leader portrait for its
+current era, including scenario overrides. The diplomacy screen shows locked
+relationships and refused audiences. Declaring war opens the Military Advisor
+confirmation, and Escape returns to the selected civilization. The gameplay
+engine supplies available terms, prices proposals, and applies accepted agreements.
+
+Generate a Rome campaign with a known trading partner, then run the same
+negotiation check through both frontends. Configure `CIV3_HOME` so the check can
+load the original portrait.
+
+```sh
+export OPENCIV3_TEST_TRADE_SAVE="$(mktemp -d)/trade.c7py"
+(cd C7 && PYTHONPATH=. ../.venv/bin/python Tests/make_trade_fixture.py "$OPENCIV3_TEST_TRADE_SAVE")
+scripts/run-reference.sh --headless --script "$PWD/C7/Tests/shared_trade_smoke.gd"
+scripts/run-native.sh --headless --script "$PWD/C7/Tests/shared_trade_smoke.gd"
+```
+
+### Shared city disorder check
+
+End Turn opens the Domestic Advisor for the first city at risk of rioting.
+Choose **Keep Playing** or press Escape to return to the same turn. Confirming
+End Turn commits the economic round. Cities in disorder show the original Civ III
+animation on the Rust map in either gameplay mode.
+
+```sh
+export OPENCIV3_TEST_RIOT_SAVE="$(mktemp -d)/riot.c7py"
+(cd C7 && PYTHONPATH=. ../.venv/bin/python Tests/make_riot_fixture.py "$OPENCIV3_TEST_RIOT_SAVE")
+scripts/run-reference.sh --headless --script "$PWD/C7/Tests/shared_riot_smoke.gd"
+scripts/run-native.sh --headless --script "$PWD/C7/Tests/shared_riot_smoke.gd"
+```
+
+### Shared AI combat check
+
+This fixture starts with a visible barbarian attack one turn away. The check
+begins with the camera away from the battlefield and verifies the camera move,
+combat rounds, audio cues, and the return to player control in each launcher.
+
+```sh
+export OPENCIV3_TEST_TURN_COMBAT_SAVE="$(mktemp -d)/battle.c7py"
+export OPENCIV3_EXPECT_COMBAT_WAV=1
+(cd C7 && PYTHONPATH=. ../.venv/bin/python Tests/make_turn_combat_fixture.py "$OPENCIV3_TEST_TURN_COMBAT_SAVE")
+scripts/run-reference.sh --headless --script "$PWD/C7/Tests/shared_turn_combat_smoke.gd"
+scripts/run-native.sh --headless --script "$PWD/C7/Tests/shared_turn_combat_smoke.gd"
+```
+
+With the original Civilization III media configured, set
+`OPENCIV3_TURN_COMBAT_CAPTURE` to an absolute PNG path and run without
+`--headless` to capture a combat frame.
+
+### Shared Turn Report check
+
+The Game Menu's **Turn Report** lists the latest round's research, construction,
+military events, and treasury change. Military Advisor notices use the original
+portrait and appear after playback. An incoming trade can pause turn processing
+before the report is ready. Forest clearing that credits production shows the
+award above the recipient city and records it in the turn report, including when
+assigning a worker finishes the job immediately.
+The strategy fixture checks that an AI declaration changes the diplomatic
+relationship, triggers the Military Advisor notice, and temporarily closes
+negotiations.
+
+```sh
+export OPENCIV3_TEST_TURN_REPORT_SAVE="$(mktemp -d)/turn-report.c7py"
+export OPENCIV3_TEST_STRATEGY_SAVE="$(dirname "$OPENCIV3_TEST_TURN_REPORT_SAVE")/strategy.c7py"
+(cd C7 && PYTHONPATH=. ../.venv/bin/python Tests/make_turn_report_fixture.py "$OPENCIV3_TEST_TURN_REPORT_SAVE")
+(cd C7 && PYTHONPATH=. ../.venv/bin/python Tests/make_turn_report_fixture.py --strategy "$OPENCIV3_TEST_STRATEGY_SAVE")
+scripts/run-reference.sh --headless --script "$PWD/C7/Tests/shared_turn_report_smoke.gd"
+scripts/run-native.sh --headless --script "$PWD/C7/Tests/shared_turn_report_smoke.gd"
+```
+
+### Shared victory check
+
+**Victory** or F8 opens the standings. F10 opens **Space Race** directly. An
+eligible player can launch a completed spaceship from that screen. The result
+dialog lets the player leave the campaign or keep playing with the final score
+recorded.
+
+```sh
+export OPENCIV3_TEST_VICTORY_DIR="$(mktemp -d)"
+(cd C7 && PYTHONPATH=. ../.venv/bin/python Tests/make_victory_fixtures.py "$OPENCIV3_TEST_VICTORY_DIR")
+scripts/run-reference.sh --headless --script "$PWD/C7/Tests/shared_victory_smoke.gd"
+scripts/run-native.sh --headless --script "$PWD/C7/Tests/shared_victory_smoke.gd"
+```
+
+### Shared Palace check
+
+Open **Palace** from the map toolbar or press F9. Hover over the original palace
+art to preview an available piece, then click to place it. The five style
+buttons change the art for future placements. The same Rust canvas handles both
+gameplay modes and keeps the arrangement while the campaign is open.
+
+```sh
+scripts/run-reference.sh --headless --script "$PWD/C7/Tests/shared_palace_smoke.gd"
+scripts/run-native.sh --headless --script "$PWD/C7/Tests/shared_palace_smoke.gd"
+```
+
+### Shared advisor reports check
+
+Open **Game Menu → Advisors**, or use F2–F5 for Trade, Military, Foreign, and
+Culture. F7 opens Wonders and F11 opens Demographics. The Foreign Advisor
+includes treaties, recurring trade and delivery status, and leader details.
+
+The research prompt shows immediate choices and estimated turns. **Big Picture**
+opens the technology tree. When a free discovery is pending, changes in the tree
+set the research queue, and **Claim and Close** spends the discovery on the first
+queued technology. With an empty queue, it uses the choice from the prompt.
+
+```sh
+export OPENCIV3_TEST_ADVISOR_SAVE="$(mktemp -d)/advisors.c7py"
+(cd C7 && PYTHONPATH=. ../.venv/bin/python Tests/make_advisor_fixture.py "$OPENCIV3_TEST_ADVISOR_SAVE")
+scripts/run-reference.sh --headless --script "$PWD/C7/Tests/shared_advisors_smoke.gd"
+scripts/run-native.sh --headless --script "$PWD/C7/Tests/shared_advisors_smoke.gd"
+```
+
+With a unit selected, the number pad, arrow keys, Home, End, Page Up and
+Page Down move it one tile. Arrow keys pan the map in Observer Mode and
+when there is no selected unit. **Keyboard Shortcuts** in the Game Menu
+lists the shared controls.
+
+**Bombard** outlines the selected unit's firing range in red. The original
+crosshair and blocked-target cursor distinguish legal and blocked tiles.
+A legal target also gets an inner outline. Clicking a blocked tile keeps
+targeting active so you can choose another tile.
+
+Scenarios with victory-point scoring or reverse capture the flag mark explored objective tiles
+with a gold ring. Observer Mode shows objectives across the map.
+
+When a movement or bombardment order would break peace, the Foreign Advisor
+asks for confirmation before either action. The game verifies that the
+selected unit and the target still match the order when you confirm.
+
+Manual saves and loads show the selected filename in the HUD. Automatic
+checkpoints run in the background. Map orders show blocked-move explanations
+and bombardment results near the destination. Results appear when playback
+finishes.

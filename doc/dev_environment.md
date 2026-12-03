@@ -1,17 +1,22 @@
 # Development environment
 
-OpenCiv3 development targets Linux x86-64. Use standard Godot 4.7.2 and
-the pinned py4godot runtime. The setup and launch commands are in the
-[repository README](../README.md#run-the-graphical-game).
+OpenCiv3 development targets Linux x86-64. The
+[repository README](../README.md#run-the-graphical-game) shows how to build
+the shared project and start either gameplay engine with standard Godot 4.7.2.
 
-Open `C7/project.godot` in the standard Godot editor to work on scenes.
-Python gameplay modules live in `C7/openciv3`. Godot-facing scripts live
-alongside their scenes under `C7`.
+The shared graphical project starts from `C7/native/native_shell.tscn`.
+Edit its source scenes and scripts under `C7`, then rerun the build to stage
+the changes. Open `build/native/project.godot` in the editor to inspect
+the staged project. The Python gameplay modules live in `C7/openciv3` and
+the reference subprocess entry point is `C7/civ3_console/reference_host.py`.
+The historical Python frontend's texture adapter lives in `C7/Textures`.
+Its launch and export settings are archived as text in `C7/legacy-config`.
+Use the staged project when running or editing the game.
 
-Run the Python tests from the repository root with Python 3.14.
+Run the Python tests from the repository root with the reference environment.
 
 ```bash
-PYTHONPATH=C7 python3.14 -m unittest discover -s tests
+PYTHONPATH=C7 .venv/bin/python -m unittest discover -s tests
 ```
 
 Set `CIV3_HOME` to a Civilization III installation for asset-dependent

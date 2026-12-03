@@ -1,17 +1,21 @@
 extends SceneTree
 
-const UNSUPPORTED_EXTENSIONS := ["cs", "csproj", "sln", "lua", "luac", "dll", "exe", "dylib", "pyd", "ico", "icns", "bat", "cmd", "ps1"]
-const UNUSED_BINDING_FILES := ["dependencies.txt", "get_pip.py", "install_dependencies.py"]
+const RUST_EXTENSION := "res://native/openciv3.gdextension"
+const UNSUPPORTED_EXTENSIONS := [
+    "cs", "csproj", "sln", "lua", "luac", "dll", "exe", "dylib", "pyd", "ico", "icns",
+    "bat", "cmd", "ps1", "py", "pyc", "pyo", "pyw",
+]
 
 func unsupported_entry(name: String) -> bool:
     name = name.to_lower().trim_suffix(".remap")
-    if name in [".mono", "mono", "pocketpy", "godot-pocketpy"] or name.get_extension() in UNSUPPORTED_EXTENSIONS:
+    if name in [".mono", "mono", "pocketpy", "godot-pocketpy", "py4godot", "__pycache__"] \
+            or name.get_extension() in UNSUPPORTED_EXTENSIONS:
         return true
     if name.ends_with(".runtimeconfig.json") or name.ends_with(".deps.json"):
         return true
-    if name.begins_with("cpython-") and not name.ends_with("-linux64"):
+    if name.begins_with("cpython-"):
         return true
-    for prefix in ["libmono", "libpocketpy", "libcoreclr", "libhostfxr", "libhostpolicy"]:
+    for prefix in ["libmono", "libpocketpy", "libcoreclr", "libhostfxr", "libhostpolicy", "libpython"]:
         if name.begins_with(prefix):
             return true
     return false
@@ -22,10 +26,21 @@ func _initialize() -> void:
         printerr("Could not mount the Linux export resource pack")
         quit(1)
         return
-    if not FileAccess.file_exists("res://project.binary") or not FileAccess.file_exists("res://PythonGame.py"):
-        printerr("The resource pack is missing the Godot project or Python gameplay entry point")
+    var entry_point := "res://native/native_shell.tscn.remap"
+    if not FileAccess.file_exists("res://project.binary") or not FileAccess.file_exists(entry_point):
+        printerr("The resource pack is missing the Godot project or gameplay entry point: ", entry_point)
         quit(1)
         return
+    var extensions := FileAccess.get_file_as_string("res://.godot/extension_list.cfg").strip_edges()
+    if extensions != RUST_EXTENSION or not FileAccess.file_exists(RUST_EXTENSION):
+        printerr("The Linux resource pack must load the shared Rust extension")
+        quit(1)
+        return
+    for path in ["res://Text/credits.txt", "res://Text/NOTICE.md"]:
+        if FileAccess.get_file_as_string(path).strip_edges().is_empty():
+            printerr("The Linux resource pack is missing credits text: ", path)
+            quit(1)
+            return
     if DirAccess.dir_exists_absolute("res://Assets") or DirAccess.dir_exists_absolute("res://GameModes/standalone"):
         printerr("The Linux resource pack includes substitute game media")
         quit(1)
@@ -40,14 +55,11 @@ func _initialize() -> void:
                 return
             directories.append(folder.path_join(name))
         for name in DirAccess.get_files_at(folder):
-            var original := name.to_lower().trim_suffix(".remap")
-            if folder == "res://addons/py4godot" and original in UNUSED_BINDING_FILES:
-                printerr("Unused dependency installer in the Linux resource pack: ", folder.path_join(name))
+            var resource := folder.path_join(name)
+            var extension := name.to_lower().trim_suffix(".remap").get_extension()
+            if unsupported_entry(name) or (extension == "gdextension" and resource != RUST_EXTENSION):
+                printerr("Unsupported file in the Linux resource pack: ", resource)
                 quit(1)
                 return
-            if unsupported_entry(name):
-                printerr("Unsupported file in the Linux resource pack: ", folder.path_join(name))
-                quit(1)
-                return
-    print("Linux resource pack contains the Python game and passed the unsupported file check")
+    print("Linux resource pack passed the native game file check")
     quit(0)

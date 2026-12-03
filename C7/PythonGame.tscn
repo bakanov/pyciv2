@@ -22,6 +22,8 @@
 [ext_resource type="PackedScene" path="res://UIElements/civ3_file_dialog.tscn" id="load_dialog"]
 [ext_resource type="PackedScene" path="res://UIElements/Popups/advisor_confirmation.tscn" id="advisor_confirmation"]
 
+[ext_resource type="PackedScene" path="res://UIElements/production_picker.tscn" id="production_picker"]
+
 [sub_resource type="StyleBoxEmpty" id="dialog_clear"]
 
 [sub_resource type="StyleBoxEmpty" id="research_clear"]
@@ -81,21 +83,6 @@ corner_radius_top_left = 3
 corner_radius_top_right = 3
 corner_radius_bottom_left = 3
 corner_radius_bottom_right = 3
-
-[sub_resource type="StyleBoxFlat" id="city_production_picker"]
-bg_color = Color(0.984, 0.953, 0.879, 1)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.54, 0.4, 0.2, 1)
-corner_radius_top_left = 5
-corner_radius_top_right = 5
-corner_radius_bottom_left = 5
-corner_radius_bottom_right = 5
-shadow_color = Color(0.12, 0.08, 0.04, 0.4)
-shadow_size = 8
-shadow_offset = Vector2(0, 3)
 
 [sub_resource type="Theme" id="HUDTheme"]
 Label/colors/font_color = Color(1, 1, 1, 1)
@@ -1599,40 +1586,12 @@ theme_override_colors/font_outline_color = Color(0.37, 0.12, 0.06, 1)
 theme_override_constants/outline_size = 9
 autowrap_mode = 2
 
-[node name="ProductionPicker" type="Panel" parent="City/Contents"]
+[node name="ProductionPicker" parent="City/Contents" instance=ExtResource("production_picker")]
+visible = false
 offset_left = 630.0
 offset_top = 96.0
 offset_right = 1005.0
 offset_bottom = 453.0
-visible = false
-mouse_filter = 0
-theme_override_styles/panel = SubResource("city_production_picker")
-
-[node name="Heading" type="Label" parent="City/Contents/ProductionPicker"]
-offset_left = 14.0
-offset_top = 5.0
-offset_right = 359.0
-offset_bottom = 33.0
-mouse_filter = 2
-vertical_alignment = 1
-theme_override_font_sizes/font_size = 16
-text = "Change production"
-
-[node name="Choices" type="Tree" parent="City/Contents/ProductionPicker"]
-theme_override_colors/font_color = Color(0.16, 0.1, 0.05, 1)
-theme_override_colors/font_selected_color = Color(1, 0.95, 0.83, 1)
-theme_override_font_sizes/font_size = 12
-theme_override_styles/panel = SubResource("dialog_clear")
-theme_override_styles/selected = SubResource("deal_selection")
-theme_override_styles/selected_focus = SubResource("deal_selection")
-columns = 2
-select_mode = 1
-hide_root = true
-hide_folding = true
-offset_left = 8.0
-offset_top = 37.0
-offset_right = 367.0
-offset_bottom = 347.0
 
 [node name="Abandon" type="ConfirmationDialog" parent="."]
 theme = SubResource("HUDTheme")
@@ -1953,7 +1912,7 @@ text = "Back"
 [connection signal="window_input" from="City" to="." method="city_window_input"]
 [connection signal="pressed" from="City/Contents/Close" to="." method="close_city"]
 [connection signal="pressed" from="City/Contents/Production" to="." method="toggle_city_production"]
-[connection signal="item_selected" from="City/Contents/ProductionPicker/Choices" to="." method="confirm_production"]
+[connection signal="choice_selected" from="City/Contents/ProductionPicker" to="." method="confirm_production"]
 
 [connection signal="pressed" from="City/Contents/Abandon" to="." method="request_abandon"]
 [connection signal="confirmed" from="Abandon" to="." method="confirm_abandon"]

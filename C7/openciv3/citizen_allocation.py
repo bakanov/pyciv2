@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from .building_effects import effective_buildings
 from .cities import City
-from strategy.grid import within_rank
+from .world_grid import within_rank
 from .hydrology import Hydrology, river_edges
 from .players import Player
 from .scenario_model import ScenarioDefinition

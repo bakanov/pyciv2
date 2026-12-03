@@ -5,7 +5,7 @@ from py4godot.classes.TextureRect import TextureRect
 from py4godot.classes.Label import Label
 from py4godot.classes.core import Vector2, Color
 from openciv3.science_report import TechCard, TechState
-from openciv3.godot_media import WORKER_BUTTONS, load_texture, load_descriptor
+from Textures.godot_media import WORKER_BUTTONS, load_texture, load_descriptor
 from openciv3.media import TextureSpec
 from openciv3.pedia import PediaIcons
 from openciv3.runtime import services

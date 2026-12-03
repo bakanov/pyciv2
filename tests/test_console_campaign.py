@@ -3,6 +3,7 @@ from io import StringIO
 from random import Random
 import unittest
 
+from civ3_console.native_api import debug_units
 from civ3_console.session import ConsoleSession
 from civ3_console.terminal import run_session
 from openciv3.scenario_model import CITY_ELIMINATION
@@ -50,6 +51,13 @@ class ConsoleCampaignTests(unittest.TestCase):
         name = controls.worker_choices()[0].name
         self.assertEqual(session.execute(f"work {name}"), f"{name} started")
         self.assertIsNotNone(worker.worker_job)
+
+    def test_unit_diagnostics_do_not_assign_settler_missions(self) -> None:
+        _, settler, controls = test_human_founding.HumanFoundingTests().fixture()
+        session = ConsoleSession(controls.controller)
+        self.assertIsNone(settler.settler_mission)
+        self.assertIn(f"plan {settler.id}: build_city", debug_units(session))
+        self.assertIsNone(settler.settler_mission)
 
     def test_autoplay_runs_multiple_turns_and_batch_mode(self) -> None:
         game, city = test_turn_phases.TurnPhaseTests().fixture()

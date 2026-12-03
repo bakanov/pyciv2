@@ -11,12 +11,13 @@ from random import Random
 from .movement import repair_path, safe_naval_route
 from openciv3.combat_strength import top_defender
 from openciv3.game_state import GameState
-from strategy.grid import distance, ring
+from strategy.grid_geometry import distance
+from openciv3.world_grid import ring
 from openciv3.hydrology import is_water
 from openciv3.naval_risk import SINKING_FLAGS, safe_sea_travel
 from openciv3.pathfinding import UnitPath, find_path, find_paths
 from openciv3.unit_entry import resolve_entry
-from openciv3.unit_movement import MoveResult, MoveStatus, apply_move_result, move_unit
+from openciv3.unit_movement import MoveResult, MoveStatus, move_unit_state
 from openciv3.unit_rules import UnitAbility, UnitDomain, UnitPrototype, UnitStrategy
 from openciv3.units import Unit
 from openciv3.world import Overlay, Tile
@@ -136,7 +137,8 @@ def plan_combat(game: GameState, unit: Unit, *, max_distance: int | None = None,
     occupied = {(city.x, city.y) for city in game.cities if city.owner in hostile_owners}
     occupied.update((other.x, other.y) for other in game.units if other.owner in hostile_owners)
     if target_points is not None:
-        occupied.intersection_update(target_points)
+        allowed: frozenset[tuple[int, int]] = target_points
+        occupied.intersection_update(allowed)
     candidates: list[tuple[float, Tile]] = []
     for x, y in sorted(occupied & known, key=lambda point: (point[1], point[0])):
         tile = game.world.tile_at(x, y)
@@ -148,7 +150,7 @@ def plan_combat(game: GameState, unit: Unit, *, max_distance: int | None = None,
         if score is not None:
             candidates.append((score, tile))
     # Stable map-order ties replace the legacy hash-set iteration order.
-    candidates.sort(key=lambda candidate: candidate[0], reverse=True)
+    candidates = sorted(candidates, key=lambda candidate: candidate[0], reverse=True)
     paths = find_paths(game, unit, [tile for _, tile in candidates])
     avoid_wreck = naval and bool(kind.abilities & SINKING_FLAGS)
     safe_sea = avoid_wreck and safe_sea_travel(game, unit.owner)
@@ -161,23 +163,30 @@ def plan_combat(game: GameState, unit: Unit, *, max_distance: int | None = None,
 
 
 def advance_combat_plan(game: GameState, unit: Unit, plan: CombatPlan, *, rng: Random) -> CombatStep:
+    _, step = advance_combat_plan_state(game, unit, plan, rng=rng)
+    return step
+
+
+def advance_combat_plan_state(
+    game: GameState, unit: Unit, plan: CombatPlan, *, rng: Random,
+) -> tuple[GameState, CombatStep]:
     """Execute one step; retain exhausted plans, retire stale or blocked plans.
 
     The controller can call again while movement remains. Combat cancels the old
     route, allowing a fresh plan to account for casualties and changed targets.
     """
     if not any(other.id == unit.id for other in game.units):
-        return CombatStep(None)
+        return game, CombatStep(None)
     target = game.world.tile_at(*plan.path.destination)
     origin = game.world.tile_at(unit.x, unit.y)
     if target is None or origin is None or origin == target:
-        return CombatStep(None)
+        return game, CombatStep(None)
     kind = game.scenario.rules.units[unit.prototype]
     naval = kind.domain == UnitDomain.SEA
     if naval and not _can_attack_at_sea(game, unit):
-        return CombatStep(None)
+        return game, CombatStep(None)
     if not any(_enemies(game, unit, target)) and not _known_camp(game, unit.owner, target):
-        return CombatStep(None)
+        return game, CombatStep(None)
     if len(plan.path.steps) > 1 and any(any(_enemies(game, unit, neighbor))
             or _known_camp(game, unit.owner, neighbor) for neighbor in game.world.neighbors(origin)):
         replacement = plan_combat(game, unit)
@@ -185,16 +194,15 @@ def advance_combat_plan(game: GameState, unit: Unit, plan: CombatPlan, *, rng: R
             plan = replacement
     path = repair_path(game, unit, plan.path)
     if path is None:
-        return CombatStep(None)
+        return game, CombatStep(None)
     if naval and kind.abilities & SINKING_FLAGS and not safe_naval_route(
             game, unit, kind, path, safe_sea=safe_sea_travel(game, unit.owner), attack_destination=True):
-        return CombatStep(None)
+        return game, CombatStep(None)
     point = path.steps[0]
-    result = move_unit(game, unit, game.world.tile_at(*point), rng=rng)
-    unit = apply_move_result(unit, point, result)
+    game, unit, result = move_unit_state(game, unit, game.world.tile_at(*point), rng=rng)
     if result.status == MoveStatus.EXHAUSTED:
-        return CombatStep(replace(plan, path=path), result, unit)
+        return game, CombatStep(replace(plan, path=path), result, unit)
     if result.status != MoveStatus.MOVED or result.combat is not None or result.raid is not None:
-        return CombatStep(None, result, unit)
+        return game, CombatStep(None, result, unit)
     steps = path.steps[1:]
-    return CombatStep(replace(plan, path=replace(path, steps=steps)) if steps else None, result, unit)
+    return game, CombatStep(replace(plan, path=replace(path, steps=steps)) if steps else None, result, unit)

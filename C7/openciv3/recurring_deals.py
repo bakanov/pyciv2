@@ -97,7 +97,8 @@ class DiplomaticPayments:
 
 def payments(deals: Iterable[RecurringDeal]) -> DiplomaticPayments:
     """Sum stored agreements; expiry/removal belongs to turn processing."""
-    incoming = outgoing = 0
+    incoming = 0
+    outgoing = 0
     for deal in deals:
         if deal.kind == DealKind.GOLD_PER_TURN:
             if deal.direction == DealDirection.INBOUND:

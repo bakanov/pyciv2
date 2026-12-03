@@ -167,18 +167,16 @@ environment, and local Civilization III Evolution media.
 
 ## Verified bugs and errors
 
-### Original Python scene scripts are still requested by the native host
+### Legacy Python frontend and the shared Godot project
 
-Current native startup logs include missing-script/resource errors for original scenes, including:
+The missing Python scene dependencies recorded in the December 1 audit were
+from the older native launcher. The staged Godot project now starts with one
+Rust extension. Its build rejects Python scripts among the shared shell's
+resource dependencies. Both current launchers use that shell, and the Python
+rules run in a separate process.
 
-- `UIElements/MainMenu/MainMenu.py` and `Civ3MenuButton.py`
-- `UIElements/Civ3FileDialog.py`
-- `UIElements/Preferences.py`
-- `UIElements/Civ3TextureRect.py`, `Civ3Checkbox.py`, and `Civ3TextureButton.py`
-
-Some original scenes also attempt to connect signals to methods supplied by those missing scripts. The replacement
-native main menu can continue despite these messages, but the affected original scenes are not supported. Native
-scenes should remove these dependencies rather than treating the errors as expected behavior.
+The legacy Python frontend remains available for checking feature parity.
+Its original scenes still require the py4godot binding.
 
 ### Shutdown resource leaks
 
@@ -206,12 +204,29 @@ The transport test held a previous visibility object after reboarding. The
 current visibility record correctly removes `(16, 10)` from active sight and
 keeps it in explored terrain. The regression checks both conditions.
 
+### Border expansion now reassigns displaced workers in Rust
+
+The generated engine now stores cleared work assignments and retains the
+reallocated city list before computing food. Age of Discovery as Spain on
+Monarch previously showed Lisbon growing in eight turns in Rust and seven
+in Python. Both modes now use the same seven worked plots and nine stored
+food on turn two, and the renderer inputs match.
+
 ### Complete gameplay parity is not established
 
 The recorded native and Python campaign runs diverge in production choices and
 barbarian composition. A ten-turn Python run of the original Mesoamerica
 scenario exercised camp reinforcement, exploration, and combat. Exact campaign
 parity with the original C# engine remains open.
+
+In the Age of Discovery check with a worked tile removed, Spain on Monarch had
+one gold before advancing to turn 12. The generated engine previously cut
+research spending on its local player value while city income still read
+the old rates. The cuts now reach the game state before income is recalculated.
+Both launchers lowered science from 50% to 40%, reached three gold, and
+produced matching map, minimap, city, and HUD inputs through turn 12.
+Mesoamerica, Mesopotamia, and Sengoku also matched through turn 12 after
+removing a worked tile in each scenario.
 
 ## Native graphical-mode limitations
 
@@ -228,10 +243,29 @@ right-click movement. Remaining limitations include:
 
 - Only the selected or strongest visible unit is drawn for a stack; there is no full graphical stack roster/menu.
 - Repeated clicking cycles units but does not provide multi-selection or group orders.
-- There is no complete go-to route preview, attack confirmation flow, bombard/rebase targeting UI, transport roster
-  UI, or animated combat presentation.
+- The shared interface provides Go To previews, bombardment and rebase targeting,
+  and a transport roster with boarding and unloading. Both launchers use the
+  shared renderer for visible AI melee, including camera focus and sound.
+  The Longbowman and Field Guard fixture checks the final roster after
+  playback. AI movement carries forward the resolved game state so casualties
+  and raid effects survive the turn boundary.
+- Worker orders show legal jobs and turn estimates. Replacement, stop-work,
+  founding, and disband confirmations use the current game state.
+- The shared Unit Actions menu offers upgrades, pillaging, joining a city,
+  and seizing treasure when the scenario rules allow them. Both launchers
+  passed the Age of Discovery save and reload check for these orders.
+- Both launchers animate worker automation and exploration when started and
+  after reloading an order and ending the turn. The automation fixture reached
+  tile (56, 52) with the native engine and (53, 53) with Python before starting
+  work. Both reached (52, 46) with the scout. With the shared opening camera
+  policy, the two resumed scout frames matched pixel for pixel after reloading.
+- Both shared launchers support Observer Mode, including AI turns, fast
+  forward, full-map inspection, and tile coordinates. The observed turn state
+  reopens under manual control with the player's actual map knowledge.
 - Some engine commands are available through the console command interface without an equivalent graphical control.
-- Unit and attack animations are not fully implemented; map unit rendering is primarily static-frame based.
+- Routine AI movement plays the last visible step. Continuous playback of
+  every movement step and coverage of all scenario-specific combat effects
+  still need verification.
 - Dragging, minimap navigation, and selection work, but exact isometric hit testing and sprite hit areas can still
   differ from the original in crowded tiles.
 
@@ -240,32 +274,44 @@ right-click movement. Remaining limitations include:
 The city screen now includes the worked-tile map, residents, improvements, resources, yields, garrison, current
 production, and an upward-opening visual production menu with turn estimates. Current limitations include:
 
-- The worked-tile map is read-only. Citizen reassignment uses the resident and assignment controls, not direct clicks
-  on map tiles.
+- Click plots to assign or remove workers. Clicking the city center restores
+  automatic assignments. The resident controls also offer individual assignments.
 - Production is a single current item, not a production queue.
-- City renaming, abandonment, detailed citizen mood analysis, and some management actions are not exposed in the
-  native interface.
+- City abandonment is available with a confirmation that explains garrison
+  losses and elimination. City renaming and detailed citizen mood analysis
+  remain unavailable in the shared interface.
 - The displayed population is the resident count, not Civilization III's demographic population estimate.
 - Not all building/resource/era combinations have received visual verification.
 - Wealth intentionally has no completion turn estimate and cannot be hurried; this is expected behavior, not a bug.
 
-### Advisors and diplomacy are simplified
+### Advisor coverage is incomplete
 
-Advisor screens and leader portraits use original assets, but several are report-oriented replacements rather than
-full original interfaces. Native diplomacy does not expose the complete negotiation model available in the engine or
-Python UI. Advanced trade construction, detailed foreign relationships, and all advisor actions are not verified.
+The shared interface uses original assets for the advisor reports, diplomacy,
+and trade negotiations. The shared Science Advisor supports the scenario
+technology tree, a grid for crowded layouts, era browsing, research queues,
+and technology articles from the Civilopedia. Visual parity across custom
+scenarios still needs verification. The Domestic Advisor shows the treasury breakdown,
+city yields and residents, and lets players adjust spending and select a
+government after anarchy.
 
 ### Menus, saving, and file selection are limited
 
-The native save/load path primarily uses the built-in checkpoint location. A complete native file dialog, preferences
-screen, scenario setup flow, and every main-menu action are not implemented. Native checkpoint load/advance coverage
-must not be confused with support for every Python save or BIQ scenario.
+Both shared launchers offer named saves, in-game loading, and a file picker
+that remembers the last save. The Rust writer stores replay checkpoints.
+Checkpoint round-trips are verified for the test campaign; full state
+restoration across imported saves and arbitrary BIQ scenarios is unverified.
+The shared preferences screen and full legacy main-menu feature set remain
+incomplete.
 
 ## Rules, saves, and compatibility limits
 
 - Standalone save versions 1–37 have load/advance smoke coverage in the current migration work.
 - Pre-25 BIQ saves remain explicitly rejected pending placement and victory-flag migrations.
 - Successfully loading and advancing a save once does not prove complete restoration or long-term parity.
+- Rust loads saved rule catalogs and restores older authored unit and
+  building masks when they match the embedded BIQ records. Historical
+  authored saves without embedded scenario records still depend on the
+  original BIQ and reconstruct their rules from that file.
 - Save decoding is schema-specific. New or unknown fields can be rejected rather than silently preserved.
 - Rule records do not imply that their associated gameplay subsystem is implemented or verified.
 - Original Civilization III assets are required for the intended appearance. The project does not provide a portable

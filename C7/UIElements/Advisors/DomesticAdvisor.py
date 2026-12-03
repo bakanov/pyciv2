@@ -18,7 +18,7 @@ from py4godot.classes.core import Vector2, Color
 from openciv3.cities import CitizenMood
 from openciv3.runtime import services
 from openciv3.domestic_report import domestic_report
-from openciv3.godot_media import load_texture, load_descriptor
+from Textures.godot_media import load_texture, load_descriptor
 from openciv3.government_transition import available_governments
 from openciv3.research import estimate_research_turns
 

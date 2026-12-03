@@ -274,6 +274,7 @@ pub struct py__openciv3__cities__CityBuilding {
     pub built_by: i64,
     pub year: i64,
     pub total_culture: i64,
+    pub unit_production_progress: i64,
 }
 
 #[derive(Clone, PartialEq)]
@@ -736,6 +737,7 @@ pub struct py__openciv3__unit_missions__SettlerMission {
     pub destination: Option<(i64, i64)>,
     pub escort: Option<i64>,
     pub excluded: std::collections::BTreeSet<(i64, i64)>,
+    pub remaining_steps: Vec<(i64, i64)>,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -759,6 +761,8 @@ pub struct py__openciv3__unit_movement__AttackCue {
     pub origin: (i64, i64),
     pub target: (i64, i64),
     pub defender: i64,
+    pub figures: Option<(MeleeFigure, MeleeFigure)>,
+    pub bombard_figure: Option<MeleeFigure>,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1293,6 +1297,7 @@ pub struct WorldMapStorage {
     pub cities: Vec<py__openciv3__world__PlacedCity>,
     pub units: Vec<py__openciv3__world__PlacedUnit>,
     pub starts: Vec<py__openciv3__world__StartingLocation>,
+    pub biq_river_crossings: bool,
 }
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct py__openciv3__world__WorldMap(pub std::sync::Arc<WorldMapStorage>);
@@ -1522,6 +1527,7 @@ pub struct py__openciv3__city_lifecycle__CityRaid {
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct py__openciv3__bombardment__BombardResult {
+    pub playback: Option<BombardPlayback>,
     pub hits: i64,
     pub description: String,
     pub promotion: Option<py__openciv3__combat__Promotion>,
@@ -1650,6 +1656,7 @@ pub struct py__openciv3__diplomacy__Diplomacy {
 pub struct py__openciv3__combat__CombatResult {
     pub outcome: py__openciv3__combat__CombatOutcome,
     pub rounds: i64,
+    pub health_after_rounds: Vec<(i64, i64)>,
     pub bombarder: Option<i64>,
     pub bombard_hit: bool,
     pub promotion: Option<py__openciv3__combat__Promotion>,
@@ -4316,6 +4323,7 @@ pub fn py__civ3_console__native_api__create_biq_session(
     }
     let mut world: py__openciv3__world__WorldMap =
         py__openciv3__world__WorldMap(std::sync::Arc::new(WorldMapStorage {
+            biq_river_crossings: true,
             width: width,
             height: height,
             wrap_x: wrap_x,
@@ -4436,6 +4444,51 @@ pub fn py__civ3_console__native_api__execute(
     command: &str,
 ) -> rt::Result<(py__civ3_console__session__ConsoleSession, String)> {
     let mut parts: Vec<String> = rt::str_split_whitespace(command);
+    if let [verb, x, y] = parts.as_slice() {
+        if verb == "bombard" {
+            let (next, message, _) = py__civ3_console__native_api__bombard_replay(
+                session, rt::int_from_decimal(x)?, rt::int_from_decimal(y)?,
+            )?;
+            return Ok((next, message));
+        }
+    }
+    if parts.as_slice() == ["end", "interactive"] {
+        let turn = session.controller.game.turn;
+        py__openciv3__turn_controller__TurnController__end_human_turn(&mut session.controller, turn)?;
+        let message = py__civ3_console__session__ConsoleSession__advance_to_human(session, true)?;
+        return Ok((session.clone(), message));
+    }
+    if let [verb, city, x, y] = parts.as_slice() {
+        if verb == "workplot" {
+            let message = work_city_plot(session, rt::int_from_decimal(city)?,
+                rt::int_from_decimal(x)?, rt::int_from_decimal(y)?)?;
+            return Ok((session.clone(), message));
+        }
+    }
+    if let [verb, city] = parts.as_slice() {
+        if verb == "abandonquote" {
+            let quote = abandonment_quote(session, rt::int_from_decimal(city)?)?;
+            return Ok((session.clone(), quote));
+        }
+    }
+    if let [verb, city, turn] = parts.as_slice() {
+        if verb == "abandoncity" {
+            let message = abandon_city_snapshot(session, rt::int_from_decimal(city)?, rt::int_from_decimal(turn)?)?;
+            return Ok((session.clone(), message));
+        }
+    }
+    if let [verb, x, y, argument, turn] = parts.as_slice() {
+        if verb == "mapcontact" {
+            let message = map_contact_snapshot(session, rt::int_from_decimal(x)?,
+                rt::int_from_decimal(y)?, rt::int_from_decimal(argument)?, rt::int_from_decimal(turn)?)?;
+            return Ok((session.clone(), message));
+        }
+        if verb == "mapactivate" || verb == "mapstack" {
+            let message = map_action_snapshot(session, verb, rt::int_from_decimal(x)?,
+                rt::int_from_decimal(y)?, argument, rt::int_from_decimal(turn)?)?;
+            return Ok((session.clone(), message));
+        }
+    }
     let mut result: String = String::new();
     if ((command == "auto") || (command).starts_with("auto ")) {
         result = {
@@ -7945,6 +7998,12 @@ pub fn py__civ3_console__native_api__unit_interface_data(
             }),
         ),
         (
+            "can_bombard".to_string(),
+            serde_json::Value::from(py__openciv3__bombardment__can_bombard(
+                &game, unit.as_ref().ok_or("Select a unit first")?,
+            )?),
+        ),
+        (
             "can_found".to_string(),
             serde_json::Value::from(py__openciv3__city_founding__can_found_city(
                 &game,
@@ -8487,34 +8546,9 @@ pub fn py__civ3_console__native_api__city_interface_data(
         ("production_choices".to_string(), rt::to_json(&choices)?),
         (
             "food".to_string(),
-            serde_json::Value::Object(
-                [
-                    (
-                        "produced".to_string(),
-                        serde_json::Value::from((food).produced),
-                    ),
-                    (
-                        "consumed".to_string(),
-                        serde_json::Value::from((food).consumed),
-                    ),
-                    (
-                        "surplus".to_string(),
-                        serde_json::Value::from((food).surplus),
-                    ),
-                    (
-                        "stored".to_string(),
-                        serde_json::Value::from(
-                            ((*(city.clone()).as_ref().ok_or("expected a value")?).clone())
-                                .food_stored,
-                        ),
-                    ),
-                    ("box".to_string(), serde_json::Value::from((food).food_box)),
-                    ("turns".to_string(), rt::to_json(&((food).turns.clone()))?),
-                ]
-                .into_iter()
-                .collect(),
-            ),
+            city_food_snapshot(&game, city.as_ref().ok_or("Unknown city")?, &food, &buildings)?,
         ),
+        ("turn".to_string(), serde_json::Value::from(game.turn)),
         (
             "commerce".to_string(),
             serde_json::Value::Object(
@@ -8800,20 +8834,12 @@ pub fn py__civ3_console__native_api__render_data(
             "path",
         )?;
     }
-    for mut feature in {
-        let __call_207_0 = &world;
-        let __call_207_1 = &camera;
-        let __call_207_2 = (game).seed;
-        let __call_207_3 = &(Some((knowledge).known.clone()));
-        let __call_207_4 = &(Some((knowledge).known_terrain.clone()));
-        py__openciv3__terrain_features__feature_draws(
-            __call_207_0,
-            __call_207_1,
-            __call_207_2,
-            __call_207_3,
-            __call_207_4,
-        )
-    }? {
+    for feature in py__openciv3__terrain_features__feature_draws(
+        &world,
+        &camera,
+        &Some(knowledge.known.clone()),
+        &Some(knowledge.known_terrain.clone()),
+    )? {
         let mut sprite: py__openciv3__terrain_features__FeatureSprite = (feature).sprite.clone();
         (commands, strings) = py__civ3_console__native_api__escaped_5f72656e6465725f696d616765(
             &commands,
@@ -9276,6 +9302,7 @@ pub fn py__civ3_console__native_api__render_data(
         };
     }
     for mut unit_draw in units {
+        let first_indicator = commands.len();
         let mut status: py__openciv3__unit_indicators__UnitIndicators =
             py__openciv3__unit_indicators__indicators(
                 &game,
@@ -9371,6 +9398,9 @@ pub fn py__civ3_console__native_api__render_data(
                 true,
                 1.0f64,
             )?;
+        }
+        for command in commands[first_indicator..].chunks_exact_mut(16) {
+            command[15] = (unit_draw.unit + 1) as f64;
         }
     }
     let mut fog_width: i64 = 128i64;
@@ -10010,14 +10040,6 @@ fn py__civ3_ai__barbarian_ai__play_barbarian_unit_state(
         if engage {
             let mut moves: Vec<py__openciv3__unit_movement__MoveResult> = vec![];
             while ((combat).is_some() && ((unit).movement_remaining > 0.0001f64)) {
-                let mut point: (i64, i64) = rt::at(
-                    &((((*(combat.clone()).as_ref().ok_or("expected a value")?).clone())
-                        .path
-                        .clone())
-                    .steps
-                    .clone()),
-                    0i64,
-                )?;
                 let mut step: py__civ3_ai__combat_ai__CombatStep = {
                     let __call_231_0 = &game;
                     let __call_231_1 = unit.clone();
@@ -10030,29 +10052,14 @@ fn py__civ3_ai__barbarian_ai__play_barbarian_unit_state(
                         __call_231_3,
                     )
                 }?;
-                combat = (step).plan.clone();
-                if (&(step).movement).is_some() {
-                    unit = py__openciv3__unit_movement__apply_move_result(
-                        unit,
-                        &point,
-                        (&(step).movement).as_ref().ok_or("expected a value")?,
-                    )?;
-                    {
-                        moves.push(
-                            (*((step).movement.clone())
-                                .as_ref()
-                                .ok_or("expected a value")?)
-                            .clone(),
-                        );
-                    };
-                    if (((*((step).movement.clone())
-                        .as_ref()
-                        .ok_or("expected a value")?)
-                    .clone())
-                    .status
-                    .clone()
-                        == py__openciv3__unit_movement__MoveStatus::EXHAUSTED)
-                    {
+                combat = step.plan;
+                if let Some(updated) = step.unit {
+                    unit = updated;
+                }
+                if let Some(movement) = step.movement {
+                    let exhausted = movement.status == py__openciv3__unit_movement__MoveStatus::EXHAUSTED;
+                    moves.push(movement);
+                    if exhausted {
                         break;
                     }
                 }
@@ -10229,9 +10236,10 @@ fn py__civ3_ai__barbarian_ai__play_barbarian_turn_state(
                 __call_237_2,
             )
         }?;
-        {
-            reports.push(report.clone());
-        };
+        for movement in &report.moves {
+            game = commit_ai_combat(game, movement)?;
+        }
+        reports.push(report);
         let mut unit_index: Option<i64> = {
             let __find_source_238 = ((game).units.clone())
                 .into_iter()
@@ -10825,6 +10833,38 @@ fn py__civ3_ai__combat_ai__plan_combat(
     Ok(None)
 }
 
+fn spend_defensive_bombard(
+    game: &mut py__openciv3__game_state__GameState,
+    battle: &py__openciv3__combat__CombatResult,
+) {
+    if let Some(id) = battle.bombarder {
+        if let Some(unit) = game.units.iter_mut().find(|unit| unit.id == id) {
+            unit.defensive_bombards_remaining -= 1;
+        }
+    }
+}
+
+fn commit_ai_combat(
+    mut game: py__openciv3__game_state__GameState,
+    movement: &py__openciv3__unit_movement__MoveResult,
+) -> rt::Result<py__openciv3__game_state__GameState> {
+    let Some(battle) = &movement.combat else {
+        return Ok(game);
+    };
+    spend_defensive_bombard(&mut game, battle);
+    for fighter in [battle.attacker_state.as_ref(), battle.defender_state.as_ref()].into_iter().flatten() {
+        let Some(index) = game.units.iter().position(|unit| unit.id == fighter.id) else {
+            continue;
+        };
+        if fighter.hit_points <= 0 {
+            (game, _) = py__openciv3__unit_lifecycle__remove_units_state(game, std::slice::from_ref(fighter))?;
+        } else {
+            game.units[index] = fighter.clone();
+        }
+    }
+    Ok(game)
+}
+
 /// Execute one step; retain exhausted plans, retire stale or blocked plans.
 ///
 /// The controller can call again while movement remains. Combat cancels the old
@@ -10979,6 +11019,12 @@ fn py__civ3_ai__combat_ai__advance_combat_plan(
             __call_265_3,
         )
     }?;
+    if let Some(attacker) = result.combat.as_ref().and_then(|battle| battle.attacker_state.as_ref()) {
+        unit = attacker.clone();
+        if result.status == py__openciv3__unit_movement__MoveStatus::COMBAT {
+            unit.movement_remaining = (unit.movement_remaining - result.cost).max(0.0);
+        }
+    }
     unit = py__openciv3__unit_movement__apply_move_result(
         unit,
         {
@@ -11559,6 +11605,7 @@ fn py__openciv3__building_effects__effective_buildings(
                         built_by: (item).built_by,
                         year: (item).year,
                         total_culture: 0i64,
+                        unit_production_progress: 0,
                     });
                 };
             }
@@ -11716,13 +11763,9 @@ fn py__openciv3__building_effects__culture_rates(
 
 // Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/openciv3/building_rules.py:122
 fn py__openciv3__building_rules__Building__is_wall(
-    self_: &py__openciv3__building_rules__Building,
+    building: &py__openciv3__building_rules__Building,
 ) -> rt::Result<bool> {
-    Ok((if (&(self_).provides_walls).is_none() {
-        ((self_).bombard_defense > 0i64)
-    } else {
-        ((self_).provides_walls.clone()).is_some()
-    }))
+    Ok(building.provides_walls.unwrap_or(building.bombard_defense > 0))
 }
 
 // Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/openciv3/building_rules.py:126
@@ -12185,6 +12228,7 @@ fn py__openciv3__cities__initialize_cities(
                         built_by: (*(owner.clone()).as_ref().ok_or("expected a value")?).clone(),
                         year: 0i64,
                         total_culture: 0i64,
+                        unit_production_progress: 0,
                     });
                 }
                 __comprehension_result_295
@@ -15344,6 +15388,7 @@ fn py__openciv3__world__WorldMap__from_scenario(
     )? as i64);
     let mut result: py__openciv3__world__WorldMap =
         py__openciv3__world__WorldMap(std::sync::Arc::new(WorldMapStorage {
+            biq_river_crossings: true,
             width: width,
             height: height,
             wrap_x: (flags & 1i64) != 0,
@@ -20813,17 +20858,23 @@ fn py__openciv3__yields__tile_yield(
     city_buildings: &[py__openciv3__building_rules__Building],
     river: &Option<bool>,
 ) -> rt::Result<py__civ__economy__Yield> {
-    let mut river_border: bool = (if (river).is_none() {
-        ({
-            let __boolean_529 = ((tile).river_connections & 170i64);
-            if (__boolean_529) != 0 {
-                __boolean_529
-            } else {
-                ((tile).bonuses & 3840i64)
-            }
-        }) != 0
-    } else {
-        ((*river).clone()).is_some()
+    snapshot_tile_yield(tile, player, civilization, rules, center, freshwater, coastal, city_buildings, river, false)
+}
+
+fn snapshot_tile_yield(
+    tile: &py__openciv3__world__Tile,
+    player: &py__openciv3__players__Player,
+    civilization: &Option<py__openciv3__scenario_model__Civilization>,
+    rules: &py__openciv3__rules__RuleCatalog,
+    center: &Option<py__openciv3__cities__City>,
+    freshwater: bool,
+    coastal: bool,
+    city_buildings: &[py__openciv3__building_rules__Building],
+    river: &Option<bool>,
+    base_only: bool,
+) -> rt::Result<py__civ__economy__Yield> {
+    let mut river_border: bool = river.unwrap_or_else(|| {
+        tile.river_connections & 170i64 != 0 || tile.bonuses & 3840i64 != 0
     });
     let mut terrain: py__openciv3__rules__Terrain =
         rt::at(&(rules).terrains, (tile).overlay_terrain)?;
@@ -20991,6 +21042,9 @@ fn py__openciv3__yields__tile_yield(
                     .ok_or("integer overflow")?;
             }
         }
+    }
+    if base_only {
+        return Ok(py__civ__economy__Yield { food, shields, commerce });
     }
     let (mut base_food, mut base_commerce): (i64, i64) = (food, commerce);
     if (((tile).overlays & 2i64) != 0
@@ -22307,6 +22361,7 @@ fn py__openciv3__unit_missions__plan_settler(
                     .clone()
             }),
             excluded: excluded,
+            remaining_steps: vec![],
         };
     unit.settler_mission = Some(mission.clone());
     Ok(mission)
@@ -26071,11 +26126,18 @@ fn py__openciv3__unit_movement__escaped_5f636f6d6261745f6d6f7665(
             let __call_673_3 = rng.clone();
             py__openciv3__combat__fight(__call_673_0, __call_673_1, __call_673_2, __call_673_3)
         }?);
+        let defender_before = defender.as_ref().ok_or("Missing combat defender")?;
+        let origin = (source.x, source.y);
+        let target = (destination.x, destination.y);
         cue = Some(py__openciv3__unit_movement__AttackCue {
-            unit: (unit).id,
-            origin: ((source).x, (source).y),
-            target: ((destination).x, (destination).y),
-            defender: ((*(defender.clone()).as_ref().ok_or("expected a value")?).clone()).id,
+            unit: unit.id,
+            origin,
+            target,
+            defender: defender_before.id,
+            figures: visible_melee_figures(&game, &unit, defender_before, origin, target)?,
+            bombard_figure: defensive_bombard_figure(
+                &game, battle.as_ref().and_then(|battle| battle.bombarder), target,
+            )?,
         });
         if (((*(battle.clone()).as_ref().ok_or("expected a value")?).clone())
             .outcome
@@ -26118,6 +26180,13 @@ fn py__openciv3__unit_movement__escaped_5f636f6d6261745f6d6f7665(
         combat_cost = 1.0f64;
         unit.movement_remaining =
             (0.0f64).max(rt::finite((unit).movement_remaining - combat_cost)?);
+        if let Some(defender) = battle.as_ref().and_then(|battle| battle.defender_state.as_ref()) {
+            if defender.hit_points <= 0 {
+                game.units.retain(|candidate| candidate.id != defender.id);
+            } else if let Some(unit) = game.units.iter_mut().find(|unit| unit.id == defender.id) {
+                *unit = defender.clone();
+            }
+        }
         if ((((*(battle.clone()).as_ref().ok_or("expected a value")?).clone())
             .outcome
             .clone()
@@ -32711,20 +32780,8 @@ fn py__openciv3__unit_lifecycle__remove_units_state(
                 let __container = &lost_kings;
                 __container.contains(&__needle)
             } {
-                py__openciv3__city_lifecycle__raze_cities(
-                    game.clone(),
-                    &({
-                        let mut __comprehension_result_890: Vec<py__openciv3__cities__City> =
-                            Vec::new();
-                        let __comprehension_source_889 = (&(game).cities);
-                        for city in __comprehension_source_889.iter() {
-                            if ((city).owner == owner) {
-                                __comprehension_result_890.push((*city).clone());
-                            }
-                        }
-                        __comprehension_result_890
-                    }),
-                )?;
+                let cities: Vec<_> = game.cities.iter().filter(|city| city.owner == owner).cloned().collect();
+                game = raze_cities_snapshot(game, &cities)?;
             } else {
                 if (({
                     let mut __comprehension_result_892: Vec<bool> = Vec::new();
@@ -32763,7 +32820,7 @@ fn py__openciv3__unit_lifecycle__remove_units_state(
                     continue;
                 }
             }
-            player.defeated = true;
+            mark_defeated_snapshot(&mut game, owner)?;
             {
                 defeated.push(owner);
             };
@@ -32780,36 +32837,7 @@ fn py__openciv3__unit_lifecycle__remove_units_state(
                 };
                 pending.extend(__values);
             };
-            ((player).contacts).clear();
-            for mut other_player in (&(game).players).iter().cloned() {
-                ((other_player).contacts).remove(&(owner));
-            }
-            game.diplomacy.relationships = {
-                let mut __comprehension_result_898: indexmap::IndexMap<
-                    (i64, i64),
-                    py__openciv3__diplomacy__Relationship,
-                > = indexmap::IndexMap::new();
-                let __comprehension_source_897 = (((&(game).diplomacy).relationships.clone())
-                    .iter()
-                    .map(|(__key, __value)| (__key.clone(), __value.clone()))
-                    .collect::<Vec<_>>());
-                for (pair, relation) in __comprehension_source_897.into_iter() {
-                    if {
-                        let __needle = owner;
-                        let __container = &({
-                            let __tuple_value = &pair;
-                            vec![__tuple_value.0.clone(), __tuple_value.1.clone()]
-                        });
-                        !__container.contains(&__needle)
-                    } {
-                        {
-                            let (__key, __value) = (pair.clone(), relation.clone());
-                            __comprehension_result_898.insert(__key, __value);
-                        }
-                    }
-                }
-                __comprehension_result_898
-            };
+
         }
     }
     game.visibility = py__openciv3__visibility__update_visibility(
@@ -33321,6 +33349,7 @@ fn py__openciv3__city_lifecycle__relocate_capital(
             built_by: owner,
             year: (game).year,
             total_culture: 0i64,
+            unit_production_progress: 0,
         });
     }
     Ok(Some(selected))
@@ -33911,6 +33940,7 @@ fn py__openciv3__city_production__advance_building_production(
         built_by: (city).owner,
         year: (game).year,
         total_culture: 0i64,
+        unit_production_progress: 0,
     };
     let mut destination: py__openciv3__cities__City = city.clone();
     if ((building).spaceship_part >= 0i64) {
@@ -41726,7 +41756,7 @@ fn py__civ3_ai__civilization_ai__escaped_5f73746f72655f756e6974(
 
 // Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/civ3_ai/civilization_ai.py:79
 fn py__civ3_ai__civilization_ai__escaped_5f706c61795f6169726372616674(
-    game: &py__openciv3__game_state__GameState,
+    game: &mut py__openciv3__game_state__GameState,
     unit: &py__openciv3__units__Unit,
     mut rng: rt::Random,
 ) -> rt::Result<py__civ3_ai__civilization_ai__AIUnitTurn> {
@@ -41831,7 +41861,7 @@ fn py__civ3_ai__civilization_ai__escaped_5f706c61795f6169726372616674(
         let mut candidates: Vec<((bool, i64, i64, i64), py__openciv3__world__Tile)> = vec![];
         for mut tile in (targets).iter() {
             let mut target: Option<py__openciv3__bombardment__BombardTarget> = {
-                let __call_1208_0 = game;
+                let __call_1208_0 = &*game;
                 let __call_1208_1 = unit;
                 let __call_1208_2 = tile;
                 let __call_1208_3 = true;
@@ -41906,20 +41936,7 @@ fn py__civ3_ai__civilization_ai__escaped_5f706c61795f6169726372616674(
                 }
                 (*__best).clone()
             };
-            let mut result: py__openciv3__bombardment__BombardResult = {
-                let __call_1209_0 = game;
-                let __call_1209_1 = unit;
-                let __call_1209_2 = &tile;
-                let __call_1209_3 = rng.clone();
-                let __call_1209_4 = true;
-                py__openciv3__bombardment__fire_bombardment(
-                    __call_1209_0,
-                    __call_1209_1,
-                    __call_1209_2,
-                    __call_1209_3,
-                    __call_1209_4,
-                )
-            }?;
+            let result = fire_bombardment_state(game, unit, &tile, rng.clone(), true)?;
             return Ok(py__civ3_ai__civilization_ai__AIUnitTurn {
                 unit: (unit).id,
                 moves: vec![],
@@ -42717,6 +42734,9 @@ fn py__civ3_ai__civilization_ai__CivilizationAI__escaped_5f737465705f776974686f7
                 __call_1227_3,
             )
         }?;
+        if let Some(movement) = &combat.movement {
+            game = commit_ai_combat(game, movement)?;
+        }
         self_.last_unit = (combat).unit.clone();
         return Ok((
             game,
@@ -43598,7 +43618,7 @@ fn py__civ3_ai__civilization_ai__CivilizationAI__play_movement(
                 {
                     reports.push(
                         py__civ3_ai__civilization_ai__escaped_5f706c61795f6169726372616674(
-                            &game,
+                            &mut game,
                             &unit,
                             rng.clone(),
                         )?,
@@ -44207,7 +44227,7 @@ fn py__openciv3__air_missions__rebase_aircraft(
 
 // Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/openciv3/bombardment.py:26
 fn py__openciv3__bombardment__damage_improvement(
-    mut game: py__openciv3__game_state__GameState,
+    game: &mut py__openciv3__game_state__GameState,
     tile: &py__openciv3__world__Tile,
     mut improvement: i64,
 ) -> rt::Result<()> {
@@ -44272,7 +44292,8 @@ fn py__openciv3__bombardment__can_bombard(
 ) -> rt::Result<bool> {
     let mut prototype: py__openciv3__unit_rules__UnitPrototype =
         rt::at(&(&(&(game).scenario).rules).units, (unit).prototype)?;
-    if ((py__openciv3__unit_rules__UnitPrototype__bombardment_range(&prototype)? <= 0i64)
+    if (prototype.bombard_strength <= 0
+        || (py__openciv3__unit_rules__UnitPrototype__bombardment_range(&prototype)? <= 0i64)
         || ((unit).movement_remaining <= ((0i64) as f64)))
     {
         return Ok(false);
@@ -44511,8 +44532,18 @@ fn py__openciv3__bombardment__fire_bombardment(
     mut rng: rt::Random,
     mut require_war: bool,
 ) -> rt::Result<py__openciv3__bombardment__BombardResult> {
+    fire_bombardment_state(&mut game.clone(), unit, tile, rng, require_war)
+}
+
+fn fire_bombardment_state(
+    game: &mut py__openciv3__game_state__GameState,
+    unit: &py__openciv3__units__Unit,
+    tile: &py__openciv3__world__Tile,
+    rng: rt::Random,
+    require_war: bool,
+) -> rt::Result<py__openciv3__bombardment__BombardResult> {
     let mut target: Option<py__openciv3__bombardment__BombardTarget> = {
-        let __call_1270_0 = game;
+        let __call_1270_0 = &*game;
         let __call_1270_1 = unit;
         let __call_1270_2 = tile;
         let __call_1270_3 = require_war;
@@ -44610,7 +44641,7 @@ fn py__openciv3__bombardment__fire_bombardment(
         return Err("This unit has no bombardment strength".to_string().into());
     }
     let mut wars: Vec<py__openciv3__diplomacy_actions__WarDeclaration> = {
-        let __call_1274_0 = game;
+        let __call_1274_0 = &*game;
         let __call_1274_1 = (unit).owner;
         let __call_1274_2 = opponent;
         let __call_1274_3 = &(((*(target).as_ref().ok_or("expected a value")?).clone())
@@ -44625,26 +44656,54 @@ fn py__openciv3__bombardment__fire_bombardment(
             __call_1274_4,
         )
     }?;
-    Ok({
-        let mut __replacement =
-            (py__openciv3__bombardment__escaped_5f7265736f6c76655f626f6d626172646d656e74(
-                (*game).clone(),
-                (*unit).clone(),
-                tile,
-                city,
-                defender,
-                strength,
-                rng.clone(),
-            )?)
-            .clone();
-        __replacement.protection_wars = wars;
-        __replacement
-    })
+    let mut firing_unit = unit.clone();
+    firing_unit.facing_override = Some(py__openciv3__unit_animation__facing_toward(
+        &game.world, &(unit.x, unit.y), &(tile.x, tile.y), false,
+    )?);
+    let point = (tile.x, tile.y);
+    let known = game.visibility.get(&game.human_player);
+    let target_visible = known.is_some_and(|known| known.visible.contains(&point))
+        || defender.as_ref().is_some_and(|unit| unit.owner == game.human_player);
+    let origin = (unit.x, unit.y);
+    let attacker_visible = unit.owner == game.human_player
+        || known.is_some_and(|known| known.visible.contains(&origin));
+    let figures = if target_visible || attacker_visible {
+        let attacker = if attacker_visible {
+            combat_figure_snapshot(game, &firing_unit, origin)?
+        } else {
+            hidden_combat_figure(origin)
+        };
+        let target_figure = defender.as_ref().filter(|_| target_visible)
+            .map(|unit| combat_figure_snapshot(game, unit, point)).transpose()?;
+        Some((attacker, target_figure))
+    } else {
+        None
+    };
+    let mut result = py__openciv3__bombardment__escaped_5f7265736f6c76655f626f6d626172646d656e74(
+        game, firing_unit, tile, city, defender, strength, rng,
+    )?;
+    result.protection_wars = wars;
+    if let Some((attacker, defender)) = figures {
+        let health = defender.as_ref()
+            .and_then(|figure| game.units.iter().find(|unit| unit.id == figure.0))
+            .map_or(0, |unit| unit.hit_points);
+        result.playback = Some((attacker, defender, point, if target_visible { result.hits } else { -1 },
+                                health, py__openciv3__hydrology__is_water(tile)?, result.promotion.is_some()));
+    }
+    let kind = rt::at(&game.scenario.rules.units, unit.prototype)?;
+    if kind.abilities & (1 << 3) != 0 {
+        let (next, _) = py__openciv3__unit_lifecycle__remove_units_state(
+            game.clone(), std::slice::from_ref(unit),
+        )?;
+        *game = next;
+        result.description.push_str(&format!(" · {} expended", unit.name));
+    }
+    Ok(result)
 }
 
 // Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/openciv3/bombardment.py:128
 fn py__openciv3__bombardment__escaped_5f7265736f6c76655f626f6d626172646d656e74(
-    mut game: py__openciv3__game_state__GameState,
+    game: &mut py__openciv3__game_state__GameState,
     mut unit: py__openciv3__units__Unit,
     tile: &py__openciv3__world__Tile,
     mut city: Option<py__openciv3__cities__City>,
@@ -44663,12 +44722,12 @@ fn py__openciv3__bombardment__escaped_5f7265736f6c76655f626f6d626172646d656e74(
     }
     unit.fortified = (&(unit).transported_by).is_some();
     unit.goto_destination = None;
+    if let Some(active) = game.units.iter_mut().find(|candidate| candidate.id == unit.id) {
+        *active = unit.clone();
+    }
 
     let mut limits: py__openciv3__global_rules__GlobalRules = rt::at(&(rules).global_rules, 0i64)?;
-    if ((city).is_some()
-        && (py__openciv3__cities__City__size((&city).as_ref().ok_or("expected a value")?)?
-            <= (limits).maximum_level1_city_size))
-    {
+    if city.is_some() {
         let mut walls: Option<py__openciv3__cities__CityBuilding> = {
             let __find_source_1275 = ((*(city.clone()).as_ref().ok_or("expected a value")?)
                 .clone())
@@ -44713,6 +44772,7 @@ fn py__openciv3__bombardment__escaped_5f7265736f6c76655f626f6d626172646d656e74(
                 (((wall).bombard_defense) as f64),
             )?) {
                 return Ok(py__openciv3__bombardment__BombardResult {
+                playback: None,
                     hits: 0i64,
                     description: "Bombardment missed".to_string(),
                     promotion: None,
@@ -44728,10 +44788,7 @@ fn py__openciv3__bombardment__escaped_5f7265736f6c76655f626f6d626172646d656e74(
                 .iter()
                 .position(|__item| (*__item).clone() == __removed)
                 .ok_or("list.remove: value not found")?;
-                (((*(city.clone()).as_ref().ok_or("expected a value")?).clone())
-                    .buildings
-                    .clone())
-                .remove(__index);
+                city.as_mut().ok_or("Missing bombardment city")?.buildings.remove(__index);
             };
             city.as_mut().ok_or("expected a value")?.walls = ({
                 let mut __comprehension_result_1277: Vec<bool> = Vec::new();
@@ -44753,11 +44810,16 @@ fn py__openciv3__bombardment__escaped_5f7265736f6c76655f626f6d626172646d656e74(
             .into_iter()
             .any(|__value| __value);
             {
+                let changed = city.as_ref().ok_or("Missing bombardment city")?;
+                if let Some(target) = game.cities.iter_mut().find(|target| target.id == changed.id) {
+                    *target = changed.clone();
+                }
                 let __call_1278_0 = &game;
                 let __call_1278_1 = &None;
                 py__openciv3__citizen_moods__recalculate_all_moods(__call_1278_0, __call_1278_1)
             }?;
             return Ok(py__openciv3__bombardment__BombardResult {
+                playback: None,
                 hits: 1i64,
                 description: {
                     let __separator = &(String::new());
@@ -44819,16 +44881,27 @@ fn py__openciv3__bombardment__escaped_5f7265736f6c76655f626f6d626172646d656e74(
         let mut removal: Option<py__openciv3__unit_lifecycle__RemovalResult> = None;
         if (((*(defender.clone()).as_ref().ok_or("expected a value")?).clone()).hit_points == 0i64)
         {
-            promotion = py__openciv3__combat__roll_promotion(
-                &game,
-                &unit,
-                (&defender).as_ref().ok_or("expected a value")?,
-                rng.clone(),
+            if prototype.abilities & (1 << 3) == 0 {
+                promotion = py__openciv3__combat__roll_promotion(
+                    game,
+                    &unit,
+                    defender.as_ref().ok_or("Missing bombardment defender")?,
+                    rng.clone(),
+                )?;
+            }
+            if let Some(promoted) = &mut promotion {
+                if let Some(firing_unit) = game.units.iter_mut().find(|firing_unit| firing_unit.id == unit.id) {
+                    firing_unit.experience += 1;
+                    firing_unit.hit_points += 1;
+                    promoted.rank = rt::at(&rules.experience_levels, firing_unit.experience)?.name;
+                }
+            }
+            let victim = defender.as_ref().ok_or("Missing bombardment defender")?;
+            let (next, losses) = py__openciv3__unit_lifecycle__remove_units_state(
+                game.clone(), std::slice::from_ref(victim),
             )?;
-            removal = Some(py__openciv3__unit_lifecycle__remove_unit(
-                &game,
-                (&defender).as_ref().ok_or("expected a value")?,
-            )?);
+            *game = next;
+            removal = Some(losses);
             game.visibility = py__openciv3__visibility__update_visibility(
                 &(game).world,
                 &(game).cities,
@@ -44840,16 +44913,20 @@ fn py__openciv3__bombardment__escaped_5f7265736f6c76655f626f6d626172646d656e74(
                 &None,
             )?;
         }
+        let defender = defender.as_ref().ok_or("Missing bombardment defender")?;
+        if let Some(target) = game.units.iter_mut().find(|target| target.id == defender.id) {
+            target.hit_points = defender.hit_points;
+        }
         return Ok(py__openciv3__bombardment__BombardResult {
+                playback: None,
             hits: hits,
-            description: (if (hits != 0i64) {
+            description: (if removal.is_some() {
+                format!("{} destroyed", defender.name)
+            } else if hits != 0 {
                 {
                     let __separator = &(String::new());
                     (&(vec![
-                        (((*(defender).as_ref().ok_or("expected a value")?).clone())
-                            .name
-                            .clone())
-                        .to_string(),
+                        defender.name.clone(),
                         " took ".to_string(),
                         (hits).to_string(),
                         " damage".to_string(),
@@ -44907,10 +44984,7 @@ fn py__openciv3__bombardment__escaped_5f7265736f6c76655f626f6d626172646d656e74(
                     .iter()
                     .position(|__item| (*__item).clone() == __removed)
                     .ok_or("list.remove: value not found")?;
-                    (((*(city.clone()).as_ref().ok_or("expected a value")?).clone())
-                        .buildings
-                        .clone())
-                    .remove(__index);
+                    city.as_mut().ok_or("Missing bombardment city")?.buildings.remove(__index);
                 };
                 if py__openciv3__building_rules__Building__is_wall({
                     let __source = &(rules).buildings;
@@ -44938,11 +45012,16 @@ fn py__openciv3__bombardment__escaped_5f7265736f6c76655f626f6d626172646d656e74(
                     .any(|__value| __value);
                 }
                 {
-                    let __call_1283_0 = &game;
+                    let changed = city.as_ref().ok_or("Missing bombardment city")?;
+                if let Some(target) = game.cities.iter_mut().find(|target| target.id == changed.id) {
+                    *target = changed.clone();
+                }
+                let __call_1283_0 = &game;
                     let __call_1283_1 = &None;
                     py__openciv3__citizen_moods__recalculate_all_moods(__call_1283_0, __call_1283_1)
                 }?;
                 return Ok(py__openciv3__bombardment__BombardResult {
+                playback: None,
                     hits: 1i64,
                     description: {
                         let __separator = &(String::new());
@@ -44970,12 +45049,18 @@ fn py__openciv3__bombardment__escaped_5f7265736f6c76655f626f6d626172646d656e74(
             }
         } else {
             if ((py__openciv3__cities__City__size((&city).as_ref().ok_or("expected a value")?)? > 1i64) && py__openciv3__bombardment__escaped_5f7265736f6c76655f626f6d626172646d656e74__hit(rng.clone(), strength, (((limits).citizen_defensive_bonus) as f64))?) {
-{ let __index = rt::index((((*(city.clone()).as_ref().ok_or("expected a value")?).clone()).residents.clone()).len(), rt::random_randrange(&(rng.clone()), 0i64, py__openciv3__cities__City__size((&city).as_ref().ok_or("expected a value")?)?)?)?; (((*(city.clone()).as_ref().ok_or("expected a value")?).clone()).residents.clone()).remove(__index) };
-{ let __call_1284_0 = &game; let __call_1284_1 = &None; py__openciv3__citizen_moods__recalculate_all_moods(__call_1284_0, __call_1284_1) }?;
-return Ok(py__openciv3__bombardment__BombardResult { hits: 1i64, description: { let __separator = &(String::new()); (&(vec![(((*(city).as_ref().ok_or("expected a value")?).clone()).name.clone()).to_string(), " lost one resident".to_string()])).join(__separator) }, promotion: None, removal: None, protection_wars: vec![] });
+let changed = city.as_mut().ok_or("Missing bombardment city")?;
+            let index = rt::random_randrange(&rng, 0, changed.residents.len() as i64)? as usize;
+            changed.residents.remove(index);
+            if let Some(target) = game.cities.iter_mut().find(|target| target.id == changed.id) {
+                *target = changed.clone();
+            }
+            py__openciv3__citizen_moods__recalculate_all_moods(game, &None)?;
+            return Ok(py__openciv3__bombardment__BombardResult { playback: None, hits: 1i64, description: { let __separator = &(String::new()); (&(vec![(((*(city).as_ref().ok_or("expected a value")?).clone()).name.clone()).to_string(), " lost one resident".to_string()])).join(__separator) }, promotion: None, removal: None, protection_wars: vec![] });
 }
         }
         return Ok(py__openciv3__bombardment__BombardResult {
+                playback: None,
             hits: 0i64,
             description: "Bombardment caused no damage".to_string(),
             promotion: None,
@@ -45021,6 +45106,7 @@ return Ok(py__openciv3__bombardment__BombardResult { hits: 1i64, description: { 
     };
     if !(((improvements).len() as i64) != 0i64) {
         return Ok(py__openciv3__bombardment__BombardResult {
+                playback: None,
             hits: 0i64,
             description: "Bombardment caused no damage".to_string(),
             promotion: None,
@@ -45040,6 +45126,7 @@ return Ok(py__openciv3__bombardment__BombardResult { hits: 1i64, description: { 
         ((3i64) as f64),
     )?) {
         return Ok(py__openciv3__bombardment__BombardResult {
+                playback: None,
             hits: 0i64,
             description: "Bombardment missed".to_string(),
             promotion: None,
@@ -45049,6 +45136,7 @@ return Ok(py__openciv3__bombardment__BombardResult { hits: 1i64, description: { 
     }
     py__openciv3__bombardment__damage_improvement(game, tile, improvement)?;
     Ok(py__openciv3__bombardment__BombardResult {
+                playback: None,
         hits: 1i64,
         description: {
             let __separator = &(String::new());
@@ -45360,6 +45448,7 @@ fn py__openciv3__combat__fight(
     let mut impossible: py__openciv3__combat__CombatResult = py__openciv3__combat__CombatResult {
         outcome: py__openciv3__combat__CombatOutcome::IMPOSSIBLE,
         rounds: 0i64,
+        health_after_rounds: Vec::new(),
         bombarder: None,
         bombard_hit: false,
         promotion: None,
@@ -45524,14 +45613,7 @@ fn py__openciv3__combat__fight(
         attacker.hit_points = ((attacker).hit_points)
             .checked_sub(((hit) as i64))
             .ok_or("integer overflow")?;
-        bombarder
-            .as_mut()
-            .ok_or("expected a value")?
-            .defensive_bombards_remaining =
-            (((*(bombarder.clone()).as_ref().ok_or("expected a value")?).clone())
-                .defensive_bombards_remaining)
-                .checked_sub(1i64)
-                .ok_or("integer overflow")?;
+
     }
     let mut retreat_eligible: bool = (((defender).hit_points > 1i64)
         && !(({
@@ -45546,6 +45628,7 @@ fn py__openciv3__combat__fight(
         .into_iter()
         .any(|__value| __value)));
     let mut rounds: i64 = 0i64;
+    let mut health_after_rounds = Vec::new();
     let mut outcome: py__openciv3__combat__CombatOutcome =
         py__openciv3__combat__CombatOutcome::DEFENDER_KILLED;
     let (mut dead, mut survivor): (py__openciv3__units__Unit, py__openciv3__units__Unit) =
@@ -45580,27 +45663,21 @@ fn py__openciv3__combat__fight(
                             .checked_add(dy)
                             .ok_or("integer overflow")?,
                     )?;
-                if ((py__openciv3__unit_movement__move_unit(
-                    &game,
-                    &defender,
-                    &destination,
-                    &({
-                        let mut __result = std::collections::BTreeSet::new();
-                        for __item in vec![].into_iter() {
-                            __result.insert(__item);
-                        }
-                        __result
-                    }),
-                    None,
-                    &None,
-                )?)
-                .status
-                .clone()
-                    == py__openciv3__unit_movement__MoveStatus::MOVED)
-                {
+                let retreat = py__openciv3__unit_movement__move_unit(
+                    &game, &defender, &destination, &std::collections::BTreeSet::new(), None, &None,
+                )?;
+                if retreat.status == py__openciv3__unit_movement__MoveStatus::MOVED {
+                    let tile = destination.as_ref().ok_or("Missing retreat tile")?;
+                    defender = py__openciv3__unit_movement__apply_move_result(
+                        defender, &(tile.x, tile.y), &retreat,
+                    )?;
+                    defender.fortified = false;
+                    defender.facing_override = None;
+                    health_after_rounds.push((attacker.hit_points, defender.hit_points));
                     return Ok(py__openciv3__combat__CombatResult {
                         outcome: py__openciv3__combat__CombatOutcome::DEFENDER_RETREATED,
                         rounds: rounds,
+                        health_after_rounds,
                         bombarder: fired,
                         bombard_hit: hit,
                         protection_wars: wars,
@@ -45616,6 +45693,7 @@ fn py__openciv3__combat__fight(
             defender.hit_points = ((defender).hit_points)
                 .checked_sub(1i64)
                 .ok_or("integer overflow")?;
+            health_after_rounds.push((attacker.hit_points, defender.hit_points));
             if ((defender).hit_points <= 0i64) {
                 outcome = py__openciv3__combat__CombatOutcome::DEFENDER_KILLED;
                 (dead, survivor) = (defender.clone(), attacker.clone());
@@ -45626,9 +45704,11 @@ fn py__openciv3__combat__fight(
                 && (rt::random_random(&rng)
                     < py__openciv3__combat__retreat_chance(&game, &attacker, &defender)?))
             {
+                health_after_rounds.push((attacker.hit_points, defender.hit_points));
                 return Ok(py__openciv3__combat__CombatResult {
                     outcome: py__openciv3__combat__CombatOutcome::ATTACKER_RETREATED,
                     rounds: rounds,
+                    health_after_rounds,
                     bombarder: fired,
                     bombard_hit: hit,
                     protection_wars: wars,
@@ -45643,6 +45723,7 @@ fn py__openciv3__combat__fight(
             attacker.hit_points = ((attacker).hit_points)
                 .checked_sub(1i64)
                 .ok_or("integer overflow")?;
+            health_after_rounds.push((attacker.hit_points, defender.hit_points));
             if ((attacker).hit_points <= 0i64) {
                 outcome = py__openciv3__combat__CombatOutcome::ATTACKER_KILLED;
                 (dead, survivor) = (attacker.clone(), defender.clone());
@@ -45733,6 +45814,7 @@ fn py__openciv3__combat__fight(
     Ok(py__openciv3__combat__CombatResult {
         outcome: outcome,
         rounds: rounds,
+        health_after_rounds,
         bombarder: fired,
         bombard_hit: hit,
         promotion: promotion,
@@ -47590,6 +47672,7 @@ fn py__openciv3__city_founding__found_city_state(
                 built_by: (settler).owner,
                 year: (game).year,
                 total_culture: 0i64,
+                unit_production_progress: 0,
             });
         }
     }
@@ -51978,455 +52061,10 @@ fn py__openciv3__terrain_features__tile_id(
 }
 
 // Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/openciv3/terrain_features.py:56
-fn py__openciv3__terrain_features__feature_sprite(
-    world: &py__openciv3__world__WorldMap,
-    tile: &py__openciv3__world__Tile,
-    mut seed: i64,
-    known_terrain: &Option<indexmap::IndexMap<(i64, i64), i64>>,
-) -> rt::Result<Option<py__openciv3__terrain_features__FeatureSprite>> {
-    let mut terrain: i64 = (tile).overlay_terrain;
-    if ((terrain == 2i64) && py__openciv3__world__Tile__bonus_grassland(tile)?) {
-        let mut column: i64 = py__openciv3__terrain_features__tile_random(
-            py__openciv3__terrain_features__tile_id(world, tile)?,
-            seed,
-            3i64,
-            1523i64,
-        )?;
-        return Ok(Some(py__openciv3__terrain_features__FeatureSprite {
-            texture: "terrain.tnt".to_string(),
-            column: column,
-            row: 3i64,
-            height: 64i64,
-            offset_y: (32i64).checked_neg().ok_or("integer overflow")?,
-            layer: 99i64,
-        }));
-    }
-    if {
-        let __needle = terrain;
-        let __container = &({
-            let __tuple_value = &((5i64, 6i64, 7i64, 8i64, 9i64, 10i64));
-            vec![
-                __tuple_value.0.clone(),
-                __tuple_value.1.clone(),
-                __tuple_value.2.clone(),
-                __tuple_value.3.clone(),
-                __tuple_value.4.clone(),
-                __tuple_value.5.clone(),
-            ]
-        });
-        !__container.contains(&__needle)
-    } {
-        return Ok(None);
-    }
-    let mut neighbors: Vec<Option<py__openciv3__world__Tile>> = vec![];
-    for mut for_target_65_4 in {
-        let __tuple_items = {
-            static __CONSTANT_py__openciv3__terrain_features__EDGES: std::sync::OnceLock<(
-                (i64, i64),
-                (i64, i64),
-                (i64, i64),
-                (i64, i64),
-            )> = std::sync::OnceLock::new();
-            if __CONSTANT_py__openciv3__terrain_features__EDGES
-                .get()
-                .is_none()
-            {
-                let __constant_value = (
-                    (
-                        (1i64).checked_neg().ok_or("integer overflow")?,
-                        (1i64).checked_neg().ok_or("integer overflow")?,
-                    ),
-                    (1i64, (1i64).checked_neg().ok_or("integer overflow")?),
-                    ((1i64).checked_neg().ok_or("integer overflow")?, 1i64),
-                    (1i64, 1i64),
-                );
-                let _ = __CONSTANT_py__openciv3__terrain_features__EDGES.set(__constant_value);
-            }
-            __CONSTANT_py__openciv3__terrain_features__EDGES
-                .get()
-                .ok_or("missing module constant")?
-                .clone()
-        };
-        [
-            __tuple_items.0,
-            __tuple_items.1,
-            __tuple_items.2,
-            __tuple_items.3,
-        ]
-    } {
-        let (mut dx, mut dy): (i64, i64) = for_target_65_4;
-        {
-            neighbors.push(py__openciv3__world__WorldMap__tile_at(
-                world,
-                ((tile).x).checked_add(dx).ok_or("integer overflow")?,
-                ((tile).y).checked_add(dy).ok_or("integer overflow")?,
-            )?);
-        };
-    }
-    if (known_terrain).is_some() {
-        let mut known: indexmap::IndexMap<(i64, i64), i64> = (*((*known_terrain).clone())
-            .as_ref()
-            .ok_or("expected a value")?)
-        .clone();
-        neighbors = {
-            let mut __comprehension_result_1482: Vec<Option<py__openciv3__world__Tile>> =
-                Vec::new();
-            let __comprehension_source_1481 = (neighbors.clone());
-            for n in __comprehension_source_1481.into_iter() {
-                __comprehension_result_1482.push(
-                    (if (n).is_some() {
-                        Some({
-                            let mut __replacement =
-                                ((*(n.clone()).as_ref().ok_or("expected a value")?).clone())
-                                    .clone();
-                            __replacement.overlay_terrain = {
-                                let __key = (
-                                    ((*(n.clone()).as_ref().ok_or("expected a value")?).clone()).x,
-                                    ((*(n.clone()).as_ref().ok_or("expected a value")?).clone()).y,
-                                );
-                                let __default =
-                                    ((*(n.clone()).as_ref().ok_or("expected a value")?).clone())
-                                        .base_terrain;
-                                known.get(&__key).cloned().unwrap_or(__default)
-                            };
-                            __replacement
-                        })
-                    } else {
-                        None
-                    }),
-                );
-            }
-            __comprehension_result_1482
-        };
-    }
-    let mut large: bool = ({
-        let mut __comprehension_result_1484: Vec<bool> = Vec::new();
-        let __comprehension_source_1483 = (&neighbors);
-        for n in __comprehension_source_1483.iter() {
-            __comprehension_result_1484.push(
-                ((n).is_some()
-                    && (!(py__openciv3__hydrology__is_water(
-                        (n).as_ref().ok_or("expected a value")?,
-                    )?) && {
-                        let __needle = ((*((*n).clone()).as_ref().ok_or("expected a value")?)
-                            .clone())
-                        .overlay_terrain;
-                        let __container = &({
-                            let __tuple_value = {
-                                static __CONSTANT_py__openciv3__terrain_features__HILLY:
-                                    std::sync::OnceLock<(i64, i64, i64)> =
-                                    std::sync::OnceLock::new();
-                                if __CONSTANT_py__openciv3__terrain_features__HILLY
-                                    .get()
-                                    .is_none()
-                                {
-                                    let __constant_value = (5i64, 6i64, 10i64);
-                                    let _ = __CONSTANT_py__openciv3__terrain_features__HILLY
-                                        .set(__constant_value);
-                                }
-                                __CONSTANT_py__openciv3__terrain_features__HILLY
-                                    .get()
-                                    .ok_or("missing module constant")?
-                            };
-                            vec![
-                                __tuple_value.0.clone(),
-                                __tuple_value.1.clone(),
-                                __tuple_value.2.clone(),
-                            ]
-                        });
-                        !__container.contains(&__needle)
-                    })),
-            );
-        }
-        __comprehension_result_1484
-    })
-    .into_iter()
-    .all(|__value| __value);
-    let mut identifier: i64 = py__openciv3__terrain_features__tile_id(world, tile)?;
-    if {
-        let __needle = terrain;
-        let __container = &({
-            let __tuple_value = &((7i64, 8i64));
-            vec![__tuple_value.0.clone(), __tuple_value.1.clone()]
-        });
-        __container.contains(&__needle)
-    } {
-        let (mut key, mut columns, mut maximum, mut salt): (String, i64, i64, i64) =
-            (String::new(), 0i64, 1i64, 0i64);
-        if (terrain == 8i64) {
-            key = format!(
-                "{}{}",
-                "terrain.jungle.",
-                (if large {
-                    "large".to_string()
-                } else {
-                    "small".to_string()
-                })
-            );
-            (columns, maximum, salt) = (if large {
-                (4i64, 8i64, 1346i64)
-            } else {
-                (6i64, 12i64, 46675i64)
-            });
-        } else {
-            if (((tile).bonuses & rt::int_lshift(1i64, 5i64)?) != 0i64) {
-                let mut ground: String = (if ((tile).base_terrain == 2i64) {
-                    "forest".to_string()
-                } else {
-                    (if ((tile).base_terrain == 1i64) {
-                        "plains".to_string()
-                    } else {
-                        "tundra".to_string()
-                    })
-                });
-                key = format!("{}{}", "terrain.pine.", &ground);
-                (columns, maximum, salt) = (6i64, 12i64, 3225i64);
-            } else {
-                let mut ground: String = (if ((tile).base_terrain == 2i64) {
-                    String::new()
-                } else {
-                    (if ((tile).base_terrain == 1i64) {
-                        "plains.".to_string()
-                    } else {
-                        "tundra.".to_string()
-                    })
-                });
-                key = format!(
-                    "{}{}{}",
-                    "terrain.forest.",
-                    &ground,
-                    (if large {
-                        "large".to_string()
-                    } else {
-                        "small".to_string()
-                    })
-                );
-                (columns, maximum, salt) = (if large {
-                    (4i64, 8i64, 2629i64)
-                } else {
-                    (5i64, 10i64, 307i64)
-                });
-            }
-        }
-        let mut variant: i64 =
-            py__openciv3__terrain_features__tile_random(identifier, seed, maximum, salt)?;
-        return Ok(Some(py__openciv3__terrain_features__FeatureSprite {
-            texture: key,
-            column: rt::int_modulo(variant, columns)?,
-            row: rt::int_floor_div(variant, columns)?,
-            height: 88i64,
-            offset_y: (56i64).checked_neg().ok_or("integer overflow")?,
-            layer: 0i64,
-        }));
-    }
-    if (terrain == 9i64) {
-        let mut variant: i64 = py__openciv3__terrain_features__tile_random(
-            identifier,
-            seed,
-            (if large { 8i64 } else { 18i64 }),
-            (if large { 818i64 } else { 2898i64 }),
-        )?;
-        let mut small: bool = (variant >= 8i64);
-        let mut column: i64 = rt::int_modulo(variant, (if small { 5i64 } else { 4i64 }))?;
-        let mut row: i64 = ((variant >= (if small { 13i64 } else { 4i64 })) as i64);
-        return Ok(Some(py__openciv3__terrain_features__FeatureSprite {
-            texture: format!(
-                "{}{}",
-                "terrain.marsh.",
-                (if small {
-                    "small".to_string()
-                } else {
-                    "large".to_string()
-                })
-            ),
-            column: column,
-            row: row,
-            height: 88i64,
-            offset_y: (44i64).checked_neg().ok_or("integer overflow")?,
-            layer: 1i64,
-        }));
-    }
-    let mut index: i64 = ({
-        let mut __comprehension_result_1486: Vec<i64> = Vec::new();
-        let __comprehension_source_1485 = ((neighbors.clone())
-            .into_iter()
-            .enumerate()
-            .map(|(__index, __value)| (__index as i64 + 0i64, __value))
-            .collect::<Vec<_>>());
-        for (i, neighbor) in __comprehension_source_1485.into_iter() {
-            if ((neighbor).is_some()
-                && ({
-                    let __needle = ((*(neighbor.clone()).as_ref().ok_or("expected a value")?)
-                        .clone())
-                    .overlay_terrain;
-                    let __container = &({
-                        let __tuple_value = {
-                            static __CONSTANT_py__openciv3__terrain_features__HILLY:
-                                std::sync::OnceLock<(i64, i64, i64)> = std::sync::OnceLock::new();
-                            if __CONSTANT_py__openciv3__terrain_features__HILLY
-                                .get()
-                                .is_none()
-                            {
-                                let __constant_value = (5i64, 6i64, 10i64);
-                                let _ = __CONSTANT_py__openciv3__terrain_features__HILLY
-                                    .set(__constant_value);
-                            }
-                            __CONSTANT_py__openciv3__terrain_features__HILLY
-                                .get()
-                                .ok_or("missing module constant")?
-                        };
-                        vec![
-                            __tuple_value.0.clone(),
-                            __tuple_value.1.clone(),
-                            __tuple_value.2.clone(),
-                        ]
-                    });
-                    __container.contains(&__needle)
-                } && py__openciv3__terrain_features__hill_connection(
-                    identifier,
-                    py__openciv3__terrain_features__tile_id(
-                        world,
-                        (&neighbor).as_ref().ok_or("expected a value")?,
-                    )?,
-                    seed,
-                    0.7f64,
-                )?))
-            {
-                __comprehension_result_1486.push(rt::int_lshift(1i64, i)?);
-            }
-        }
-        __comprehension_result_1486
-    })
-    .into_iter()
-    .sum::<i64>();
-    let mut vegetation: String = "base".to_string();
-    let mut types: Vec<i64> = {
-        let mut __comprehension_result_1488: Vec<i64> = Vec::new();
-        let __comprehension_source_1487 = (&neighbors);
-        for n in __comprehension_source_1487.iter() {
-            __comprehension_result_1488.push(
-                (if (n).is_some() {
-                    ((*((*n).clone()).as_ref().ok_or("expected a value")?).clone()).overlay_terrain
-                } else {
-                    (1i64).checked_neg().ok_or("integer overflow")?
-                }),
-            );
-        }
-        __comprehension_result_1488
-    };
-    let (mut forest, mut jungle): (i64, i64) = (
-        (types.clone())
-            .iter()
-            .filter(|__item| (*__item).clone() == 7i64)
-            .count() as i64,
-        (types.clone())
-            .iter()
-            .filter(|__item| (*__item).clone() == 8i64)
-            .count() as i64,
-    );
-    if (({
-        let mut __comprehension_result_1490: Vec<bool> = Vec::new();
-        let __comprehension_source_1489 = (&types);
-        for t in __comprehension_source_1489.iter().copied() {
-            __comprehension_result_1490.push(
-                ({
-                    let __needle = t;
-                    let __container = &({
-                        let __tuple_value = {
-                            static __CONSTANT_py__openciv3__terrain_features__HILLY:
-                                std::sync::OnceLock<(i64, i64, i64)> = std::sync::OnceLock::new();
-                            if __CONSTANT_py__openciv3__terrain_features__HILLY
-                                .get()
-                                .is_none()
-                            {
-                                let __constant_value = (5i64, 6i64, 10i64);
-                                let _ = __CONSTANT_py__openciv3__terrain_features__HILLY
-                                    .set(__constant_value);
-                            }
-                            __CONSTANT_py__openciv3__terrain_features__HILLY
-                                .get()
-                                .ok_or("missing module constant")?
-                        };
-                        vec![
-                            __tuple_value.0.clone(),
-                            __tuple_value.1.clone(),
-                            __tuple_value.2.clone(),
-                        ]
-                    });
-                    __container.contains(&__needle)
-                } || {
-                    let __needle = t;
-                    let __container = &({
-                        let __tuple_value = &((7i64, 8i64));
-                        vec![__tuple_value.0.clone(), __tuple_value.1.clone()]
-                    });
-                    __container.contains(&__needle)
-                }),
-            );
-        }
-        __comprehension_result_1490
-    })
-    .into_iter()
-    .all(|__value| __value)
-        && ((forest).checked_add(jungle).ok_or("integer overflow")?) != 0)
-    {
-        vegetation = (if (forest > jungle) {
-            "forest".to_string()
-        } else {
-            (if (jungle > forest) {
-                "jungle".to_string()
-            } else {
-                (if (py__openciv3__terrain_features__tile_random(identifier, seed, 2i64, 2004i64)?
-                    != 0i64)
-                {
-                    "forest".to_string()
-                } else {
-                    "jungle".to_string()
-                })
-            })
-        });
-    }
-    let mut kind: String = ([
-        (5i64, "hill".to_string()),
-        (6i64, "mountain".to_string()),
-        (10i64, "volcano".to_string()),
-    ]
-    .into_iter()
-    .collect::<indexmap::IndexMap<_, _>>())
-    .get(&(terrain))
-    .ok_or("missing dict key")?
-    .clone();
-    if ((terrain == 6i64) && ((tile).bonuses & rt::int_lshift(1i64, 4i64)?) != 0) {
-        vegetation = "snow".to_string();
-    }
-    Ok(Some(py__openciv3__terrain_features__FeatureSprite {
-        texture: {
-            let __separator = &(String::new());
-            (&(vec![
-                "terrain.".to_string(),
-                (kind).to_string(),
-                ".".to_string(),
-                (vegetation).to_string(),
-            ]))
-                .join(__separator)
-        },
-        column: rt::int_modulo(index, 4i64)?,
-        row: rt::int_floor_div(index, 4i64)?,
-        height: (if (terrain == 5i64) { 72i64 } else { 88i64 }),
-        offset_y: (if (terrain == 5i64) {
-            (40i64).checked_neg().ok_or("integer overflow")?
-        } else {
-            (56i64).checked_neg().ok_or("integer overflow")?
-        }),
-        layer: 2i64,
-    }))
-}
-
 // Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/openciv3/terrain_features.py:118
 fn py__openciv3__terrain_features__feature_draws(
     world: &py__openciv3__world__WorldMap,
     camera: &py__openciv3__map_view__MapCamera,
-    mut seed: i64,
     known: &Option<std::collections::BTreeSet<(i64, i64)>>,
     known_terrain: &Option<indexmap::IndexMap<(i64, i64), i64>>,
 ) -> rt::Result<Vec<py__openciv3__terrain_features__FeatureDraw>> {
@@ -52456,7 +52094,7 @@ fn py__openciv3__terrain_features__feature_draws(
             };
         }
         let mut sprite: Option<py__openciv3__terrain_features__FeatureSprite> =
-            py__openciv3__terrain_features__feature_sprite(world, &tile, seed, known_terrain)?;
+            terrain_feature_sprite_snapshot(world, &tile, known_terrain.as_ref())?;
         if (sprite).is_some() {
             let (mut sx, mut sy): (f64, f64) =
                 py__openciv3__map_view__MapCamera__screen_position(camera, x, y, true)?;
@@ -53187,6 +52825,7 @@ fn py__openciv3__human_cities__HumanCities__production_labels(
     for mut option in (options).iter() {
         let mut name: String = (option).name.clone();
         let mut cost: i64 = 0i64;
+        let population_cost: i64;
         if (AsRef::<str>::as_ref(&(option).kind) == "unit") {
             let mut unit: py__openciv3__unit_rules__UnitPrototype =
                 rt::at(&(rules).units, (option).index)?;
@@ -53219,13 +52858,12 @@ fn py__openciv3__human_cities__HumanCities__production_labels(
                     .join(__separator)
             };
             cost = py__openciv3__production_cost__unit_cost(&unit, (player).human, &difficulty)?;
+            population_cost = unit.population_cost;
         } else {
             if (AsRef::<str>::as_ref(&(option).kind) == "building") {
-                cost = py__openciv3__production_cost__city_building_cost(&game, &city, {
-                    let __source = &(rules).buildings;
-                    let __key = (option).index;
-                    &__source[rt::index(__source.len(), __key)?]
-                })?;
+                let building = &rules.buildings[rt::index(rules.buildings.len(), option.index)?];
+                cost = py__openciv3__production_cost__city_building_cost(&game, &city, building)?;
+                population_cost = building.population_cost;
             } else {
                 {
                     labels.push(
@@ -53254,46 +52892,18 @@ fn py__openciv3__human_cities__HumanCities__production_labels(
                 continue;
             }
         }
-        let mut turns: Option<i64> =
-            py__openciv3__city_economy__production_turns(cost, (city).shields_stored, useful)?;
-        let mut estimate: String = (if (turns).is_none() {
-            "stalled".to_string()
+        let estimate = if py__openciv3__cities__City__size(&city)? <= population_cost {
+            format!("needs population {}", population_cost + 1)
+        } else if city.shields_stored >= cost {
+            "1 turn".to_string()
         } else {
-            (if (turns.clone() == Some(1i64)) {
-                {
-                    let __separator = &(String::new());
-                    (&(vec![
-                        ((*(turns.clone()).as_ref().ok_or("expected a value")?).clone())
-                            .to_string(),
-                        " turn".to_string(),
-                    ]))
-                        .join(__separator)
-                }
-            } else {
-                {
-                    let __separator = &(String::new());
-                    (&(vec![
-                        ((*(turns.clone()).as_ref().ok_or("expected a value")?).clone())
-                            .to_string(),
-                        " turns".to_string(),
-                    ]))
-                        .join(__separator)
-                }
-            })
-        });
-        {
-            labels.push({
-                let __separator = &(String::new());
-                (&(vec![
-                    (name).to_string(),
-                    " · ".to_string(),
-                    (cost).to_string(),
-                    " shields · ".to_string(),
-                    (estimate).to_string(),
-                ]))
-                    .join(__separator)
-            });
+            match py__openciv3__city_economy__production_turns(cost, city.shields_stored, useful)? {
+                None => "stalled".to_string(),
+                Some(1) => "1 turn".to_string(),
+                Some(turns) => format!("{turns} turns"),
+            }
         };
+        labels.push(format!("{name} · {cost} shields · {estimate}"));
     }
     Ok((labels).iter().cloned().collect::<Vec<_>>())
 }
@@ -53552,201 +53162,25 @@ fn py__openciv3__human_cities__HumanCities__assign_resident_state(
 }
 
 // Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/openciv3/citizen_orders.py:16
-fn py__openciv3__citizen_orders__escaped_5f61737369676e6d656e745f63686f69636573(
-    game: &py__openciv3__game_state__GameState,
-    city: &py__openciv3__cities__City,
-    resident: &py__openciv3__cities__Resident,
-) -> rt::Result<Vec<py__openciv3__citizen_orders__CitizenAssignment>> {
-    let mut player: py__openciv3__players__Player = rt::at(&(game).players, (city).owner)?;
-    let mut kinds: Vec<py__openciv3__rules__CitizenType> =
-        (&(&(game).scenario).rules).citizens.clone();
-    let mut choices: Vec<py__openciv3__citizen_orders__CitizenAssignment> = {
-        let mut __comprehension_result_1515: Vec<py__openciv3__citizen_orders__CitizenAssignment> =
-            Vec::new();
-        let __comprehension_source_1514 = ((kinds.clone())
-            .into_iter()
-            .enumerate()
-            .map(|(__index, __value)| (__index as i64 + 0i64, __value))
-            .collect::<Vec<_>>());
-        for (index, kind) in __comprehension_source_1514.into_iter() {
-            if (!((kind).default_citizen)
-                && (((kind).prerequisite < 0i64) || {
-                    let __needle = (kind).prerequisite;
-                    let __container = &(player).known_technologies;
-                    __container.contains(&__needle)
-                }))
-            {
-                __comprehension_result_1515.push(py__openciv3__citizen_orders__CitizenAssignment {
-                    citizen_type: index,
-                    tile: None,
-                });
-            }
-        }
-        __comprehension_result_1515
-    };
-    let mut default: Option<i64> = {
-        let __find_source_1516 = (kinds)
-            .into_iter()
-            .enumerate()
-            .map(|(__index, __value)| (__index as i64 + 0i64, __value))
-            .collect::<Vec<_>>();
-        let mut __find_result_1516: Option<i64> = None;
-        for (index, kind) in __find_source_1516.into_iter() {
-            if (kind).default_citizen {
-                __find_result_1516 = Some(index);
-                break;
-            }
-        }
-        __find_result_1516
-    };
-    if (default).is_none() {
-        return Ok((choices).iter().cloned().collect::<Vec<_>>());
-    }
-    let mut center: Option<py__openciv3__world__Tile> =
-        py__openciv3__world__WorldMap__tile_at(&(game).world, (city).x, (city).y)?;
-    if (center).is_none() {
-        return Err("City is outside the map".to_string().into());
-    }
-    let mut owners: indexmap::IndexMap<i64, i64> = {
-        let mut __comprehension_result_1518: indexmap::IndexMap<i64, i64> =
-            indexmap::IndexMap::new();
-        let __comprehension_source_1517 = (&(game).cities);
-        for other in __comprehension_source_1517.iter() {
-            {
-                let (__key, __value) = ((other).id, (other).owner);
-                __comprehension_result_1518.insert(__key, __value);
-            }
-        }
-        __comprehension_result_1518
-    };
-    let mut centers: std::collections::BTreeSet<(i64, i64)> = {
-        let mut __comprehension_result_1520: std::collections::BTreeSet<(i64, i64)> =
-            std::collections::BTreeSet::new();
-        let __comprehension_source_1519 = (&(game).cities);
-        for other in __comprehension_source_1519.iter() {
-            __comprehension_result_1520.insert(((other).x, (other).y));
-        }
-        __comprehension_result_1520
-    };
-    let mut occupied: std::collections::BTreeSet<Option<(i64, i64)>> = {
-        let mut __comprehension_result_1523: std::collections::BTreeSet<Option<(i64, i64)>> =
-            std::collections::BTreeSet::new();
-        let __comprehension_source_1521 = (&(game).cities);
-        for other_city in __comprehension_source_1521.iter() {
-            let __comprehension_source_1522 = (&(other_city).residents);
-            for other in __comprehension_source_1522.iter() {
-                if !std::ptr::eq(other, resident) {
-                    __comprehension_result_1523.insert((other).tile_worked.clone());
-                }
-            }
-        }
-        __comprehension_result_1523
-    };
-    for mut tile in py__strategy__grid__within_rank(
-        &((game).world.clone()),
-        &((*(center).as_ref().ok_or("expected a value")?).clone()),
-        py__openciv3__rules__RuleCatalog__workable_rank(&(&(game).scenario).rules)?,
-    )? {
-        let mut point: (i64, i64) = ((tile).x, (tile).y);
-        if ({
-            let __needle = point.clone();
-            let __container = &centers;
-            !__container.contains(&__needle)
-        } && ({
-            let __needle = Some(point.clone());
-            let __container = &occupied;
-            !__container.contains(&__needle)
-        } && ((owners.clone())
-            .get(
-                &({
-                    let __mapping = &(game).ownership;
-                    let __key = point.clone();
-                    let __default = (1i64).checked_neg().ok_or("integer overflow")?;
-                    __mapping.get(&__key).cloned().unwrap_or(__default)
-                }),
-            )
-            .cloned()
-            == Some((city).owner))))
-        {
-            {
-                choices.push(py__openciv3__citizen_orders__CitizenAssignment {
-                    citizen_type: (*(default.clone()).as_ref().ok_or("expected a value")?).clone(),
-                    tile: Some(point),
-                });
-            };
-        }
-    }
-    Ok((choices).iter().cloned().collect::<Vec<_>>())
-}
-
-// Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/openciv3/citizen_orders.py:38
 fn py__openciv3__citizen_orders__assignments(
     game: &py__openciv3__game_state__GameState,
     city: &py__openciv3__cities__City,
     resident: &py__openciv3__cities__Resident,
 ) -> rt::Result<Vec<py__openciv3__citizen_orders__CitizenAssignment>> {
-    if (!(({
-        let mut __comprehension_result_1525: Vec<bool> = Vec::new();
-        let __comprehension_source_1524 = (&(game).cities);
-        for other in __comprehension_source_1524.iter() {
-            __comprehension_result_1525.push(((other).id == (city).id));
-        }
-        __comprehension_result_1525
-    })
-    .into_iter()
-    .any(|__value| __value))
-        || !(({
-            let mut __comprehension_result_1527: Vec<bool> = Vec::new();
-            let __comprehension_source_1526 = (&(city).residents);
-            for other in __comprehension_source_1526.iter() {
-                __comprehension_result_1527.push(std::ptr::eq(other, resident));
-            }
-            __comprehension_result_1527
-        })
-        .into_iter()
-        .any(|__value| __value)))
-    {
-        return Err("City or resident no longer exists".to_string().into());
-    }
-    py__openciv3__citizen_orders__escaped_5f61737369676e6d656e745f63686f69636573(
-        game, city, resident,
-    )
+    let index = city
+        .residents
+        .iter()
+        .position(|other| std::ptr::eq(other, resident))
+        .ok_or("City or resident no longer exists")?;
+    py__openciv3__citizen_orders__assignments_at(game, city, index as i64)
 }
 
-// Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/openciv3/citizen_orders.py:44
 fn py__openciv3__citizen_orders__assignments_at(
     game: &py__openciv3__game_state__GameState,
     city: &py__openciv3__cities__City,
-    mut resident_index: i64,
+    resident_index: i64,
 ) -> rt::Result<Vec<py__openciv3__citizen_orders__CitizenAssignment>> {
-    if (!(({
-        let mut __comprehension_result_1529: Vec<bool> = Vec::new();
-        let __comprehension_source_1528 = (&(game).cities);
-        for other in __comprehension_source_1528.iter() {
-            __comprehension_result_1529.push(((other).id == (city).id));
-        }
-        __comprehension_result_1529
-    })
-    .into_iter()
-    .any(|__value| __value))
-        || !({
-            let __compare_0 = 0i64;
-            let __compare_1 = resident_index;
-            if (__compare_0 <= __compare_1) {
-                let __compare_2 = ((&(city).residents).len() as i64);
-                (__compare_1 < __compare_2)
-            } else {
-                false
-            }
-        }))
-    {
-        return Err("City or resident no longer exists".to_string().into());
-    }
-    py__openciv3__citizen_orders__escaped_5f61737369676e6d656e745f63686f69636573(game, city, {
-        let __source = &(city).residents;
-        let __key = resident_index;
-        &__source[rt::index(__source.len(), __key)?]
-    })
+    city_resident_choices_snapshot(game, city, resident_index)
 }
 
 // Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/openciv3/citizen_orders.py:50
@@ -53766,11 +53200,13 @@ fn py__openciv3__citizen_orders__assign_citizen_at_state(
             .to_string()
             .into());
     }
-    let mut resident: py__openciv3__cities__Resident = rt::at(&(city).residents, resident_index)?;
-    resident.citizen_type = (choice).citizen_type;
-    resident.tile_worked = (choice).tile.clone();
+    // Keep indexed resident updates when running this checked-in snapshot.
+    let mut city = city.clone();
+    let index = rt::index(city.residents.len(), resident_index)?;
+    city.residents[index].citizen_type = choice.citizen_type;
+    city.residents[index].tile_worked = choice.tile;
     py__openciv3__citizen_moods__recalculate_all_moods(game, &(Some(false)))?;
-    Ok((*city).clone())
+    Ok(city)
 }
 
 // Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/openciv3/citizen_orders.py:60
@@ -61334,7 +60770,11 @@ fn py__openciv3__unit_render__unit_draws(
         {
             result.push(py__openciv3__unit_render__UnitDraw {
                 unit: (unit).id,
-                owner: (unit).owner,
+                owner: if unit.owner == game.human_player {
+                    unit.owner
+                } else {
+                    context_unit_nationality(game, &unit)?.unwrap_or(0)
+                },
                 art: (names).get(&((unit).id)).ok_or("missing dict key")?.clone(),
                 x: sx,
                 y: sy,
@@ -61626,10 +61066,20 @@ fn py__civ3_console__session__ConsoleSession__advance_to_human(
     mut self_: &mut py__civ3_console__session__ConsoleSession,
     mut interactive_trade: bool,
 ) -> rt::Result<String> {
+    advance_to_human_with_battles(self_, interactive_trade, None)
+}
+
+fn advance_to_human_with_battles(
+    mut self_: &mut py__civ3_console__session__ConsoleSession,
+    interactive_trade: bool,
+    mut battles: Option<&mut Vec<TurnBattle>>,
+) -> rt::Result<String> {
     let mut messages: Vec<String> = vec![];
     for _ in 0i64..1000i64 {
-        let mut event: Box<dyn std::any::Any> =
-            py__openciv3__turn_controller__TurnController__advance(&mut (self_).controller)?;
+        let mut event = py__openciv3__turn_controller__TurnController__advance(&mut self_.controller)?;
+        if let Some(battles) = battles.as_deref_mut() {
+            record_turn_battles(event.as_ref(), battles);
+        }
         if (&({
             let __union_source = &(event);
             if let Some(__value) =
@@ -61767,6 +61217,9 @@ fn py__civ3_console__session__ConsoleSession__advance_to_human(
                     }
                 }
             };
+            if let Some(battles) = battles.as_deref_mut() {
+                record_turn_battles(event.as_ref(), battles);
+            }
         }
         if (&({
             let __union_source = &(event);
@@ -63099,158 +62552,49 @@ fn py__civ3_console__session__ConsoleSession__hurry(
 
 // Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/civ3_console/session.py:349
 fn py__civ3_console__session__ConsoleSession__citizen_choices(
-    mut self_: &mut py__civ3_console__session__ConsoleSession,
-    mut identifier: i64,
-    mut resident_index: i64,
+    session: &mut py__civ3_console__session__ConsoleSession,
+    city_id: i64,
+    resident_index: i64,
 ) -> rt::Result<String> {
-    let mut city: py__openciv3__cities__City = rt::at(
-        &((py__civ3_console__session__ConsoleSession__game(&mut self_)?)
-            .cities
-            .clone()),
-        identifier,
-    )?;
-    let mut resident: py__openciv3__cities__Resident = rt::at(&(city).residents, resident_index)?;
-    let mut choices: Vec<py__openciv3__citizen_orders__CitizenAssignment> =
-        py__openciv3__human_cities__HumanCities__citizen_choices_at(
-            &(py__civ3_console__session__ConsoleSession__escaped_5f636974795f636f6e74726f6c73(
-                &mut self_,
-            )?),
-            &(py__openciv3__human_cities__CityRequest {
-                city: identifier,
-                turn: (py__civ3_console__session__ConsoleSession__game(&mut self_)?).turn,
-            }),
-            resident_index,
-        )?;
-    let mut rows: Vec<String> = vec![];
-    for mut for_target_354_8 in (choices)
-        .into_iter()
-        .enumerate()
-        .map(|(__index, __value)| (__index as i64 + 0i64, __value))
-        .collect::<Vec<_>>()
-    {
-        let (mut index, mut choice): (i64, py__openciv3__citizen_orders__CitizenAssignment) =
-            for_target_354_8;
-        let mut label: String = String::new();
-        if (&(choice).tile).is_some() {
-            label = {
-                let __separator = &(String::new());
-                (&(vec![
-                    "tile ".to_string(),
-                    (((*(&(choice).tile).as_ref().ok_or("expected a value")?).clone())
-                        .0
-                        .clone())
-                    .to_string(),
-                    ",".to_string(),
-                    (((*(&(choice).tile).as_ref().ok_or("expected a value")?).clone())
-                        .1
-                        .clone())
-                    .to_string(),
-                ]))
-                    .join(__separator)
-            };
-        } else {
-            label = (rt::at(
-                &((((py__civ3_console__session__ConsoleSession__game(&mut self_)?)
-                    .scenario
-                    .clone())
-                .rules
-                .clone())
-                .citizens
-                .clone()),
-                (choice).citizen_type,
-            )?)
-            .singular_name
-            .clone();
-        }
-        {
-            rows.push({
-                let __separator = &(String::new());
-                (&(vec![(index).to_string(), ": ".to_string(), (label).to_string()]))
-                    .join(__separator)
-            });
+    let city = city_for_plot_command(session, city_id)?;
+    let game = &session.controller.game;
+    let choices = city_resident_choices_snapshot(game, &city, resident_index)?;
+    let mut report = format!("{} resident {resident_index} choices:", city.name);
+    let kinds = &game.scenario.rules.citizens;
+    for (index, choice) in choices.iter().enumerate() {
+        let label = match choice.tile {
+            Some((x, y)) => format!("tile {x},{y}"),
+            None => kinds[rt::index(kinds.len(), choice.citizen_type)?].singular_name.clone(),
         };
+        report.push_str(&format!("\n{index}: {label}"));
     }
-    Ok(format!(
-        "{}{}",
-        {
-            let __separator = &(String::new());
-            (&(vec![
-                ((city).name.clone()).to_string(),
-                " resident ".to_string(),
-                (resident_index).to_string(),
-                " choices:\n".to_string(),
-            ]))
-                .join(__separator)
-        },
-        {
-            let __separator = &("\n".to_string());
-            (&rows).join(__separator)
-        }
-    ))
+    Ok(report)
 }
 
-// Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/civ3_console/session.py:363
 fn py__civ3_console__session__ConsoleSession__assign_citizen(
-    mut self_: &mut py__civ3_console__session__ConsoleSession,
-    mut identifier: i64,
-    mut resident_index: i64,
-    mut choice_index: i64,
+    session: &mut py__civ3_console__session__ConsoleSession,
+    city_id: i64,
+    resident_index: i64,
+    choice_index: i64,
 ) -> rt::Result<String> {
-    let mut city: py__openciv3__cities__City = rt::at(
-        &((py__civ3_console__session__ConsoleSession__game(&mut self_)?)
-            .cities
-            .clone()),
-        identifier,
-    )?;
-    let mut resident: py__openciv3__cities__Resident = rt::at(&(city).residents, resident_index)?;
-    let mut controls: py__openciv3__human_cities__HumanCities =
-        py__civ3_console__session__ConsoleSession__escaped_5f636974795f636f6e74726f6c73(
-            &mut self_,
-        )?;
-    let mut choices: Vec<py__openciv3__citizen_orders__CitizenAssignment> =
-        py__openciv3__human_cities__HumanCities__citizen_choices_at(
-            &(controls.clone()),
-            &(py__openciv3__human_cities__CityRequest {
-                city: identifier,
-                turn: (py__civ3_console__session__ConsoleSession__game(&mut self_)?).turn,
-            }),
-            resident_index,
-        )?;
-    if !({
-        let __compare_0 = 0i64;
-        let __compare_1 = choice_index;
-        if (__compare_0 <= __compare_1) {
-            let __compare_2 = ((choices).len() as i64);
-            (__compare_1 < __compare_2)
-        } else {
-            false
-        }
-    }) {
-        return Err("Invalid citizen assignment".to_string().into());
-    }
-    self_.controller = py__openciv3__human_cities__HumanCities__assign_resident_at_state(
-        controls.clone(),
-        &(py__openciv3__human_cities__CityRequest {
-            city: identifier,
-            turn: (py__civ3_console__session__ConsoleSession__game(&mut self_)?).turn,
-        }),
+    let city = city_for_plot_command(session, city_id)?;
+    let choices = city_resident_choices_snapshot(&session.controller.game, &city, resident_index)?;
+    let choice = usize::try_from(choice_index)
+        .ok()
+        .and_then(|index| choices.get(index))
+        .ok_or("Invalid citizen assignment")?;
+    let request = py__openciv3__human_cities__CityRequest {
+        city: city_id,
+        turn: session.controller.game.turn,
+    };
+    let controls = py__civ3_console__session__ConsoleSession__cities(session)?;
+    session.controller = py__openciv3__human_cities__HumanCities__assign_resident_at_state(
+        controls,
+        &request,
         resident_index,
-        {
-            let __source = &choices;
-            let __key = choice_index;
-            &__source[rt::index(__source.len(), __key)?]
-        },
+        choice,
     )?;
-    Ok({
-        let __separator = &(String::new());
-        (&(vec![
-            "Assigned ".to_string(),
-            ((city).name.clone()).to_string(),
-            " resident ".to_string(),
-            (resident_index).to_string(),
-        ]))
-            .join(__separator)
-    })
+    Ok(format!("Assigned {} resident {resident_index}", city.name))
 }
 
 // Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/civ3_console/session.py:374
@@ -66019,140 +65363,68 @@ fn py__openciv3__human_units__HumanUnits__escaped_5f63616e63656c(
 
 // Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/openciv3/human_units.py:287
 fn py__openciv3__human_units__HumanUnits__move_to_state(
-    mut self_: py__openciv3__human_units__HumanUnits,
-    mut x: i64,
-    mut y: i64,
+    mut controls: py__openciv3__human_units__HumanUnits,
+    x: i64,
+    y: i64,
 ) -> rt::Result<(
     py__openciv3__turn_controller__TurnController,
     py__openciv3__unit_movement__PathProgress,
 )> {
-    let mut unit: py__openciv3__units__Unit =
-        py__openciv3__human_units__HumanUnits__escaped_5f72657175697265(&self_)?;
-    if ((unit).movement_remaining <= 0.0001f64) {
-        return Err("This unit has no movement remaining".to_string().into());
+    use py__openciv3__unit_movement__MoveStatus as Status;
+    let unit = py__openciv3__human_units__HumanUnits__escaped_5f72657175697265(&controls)?;
+    if unit.movement_remaining <= 0.0001 {
+        return Err("This unit has no movement remaining".into());
     }
-    let mut game: py__openciv3__game_state__GameState = (&(self_).controller).game.clone();
-    let mut tile: Option<py__openciv3__world__Tile> =
-        py__openciv3__world__WorldMap__tile_at(&(game).world, x, y)?;
-    if (tile).is_none() {
-        return Err("Destination is outside the map".to_string().into());
+    let game = &controls.controller.game;
+    let tile = py__openciv3__world__WorldMap__tile_at(&game.world, x, y)?
+        .ok_or("Destination is outside the map")?;
+    let path = py__openciv3__pathfinding__find_path(game, &unit, &tile, &Default::default())?;
+    if !path.reachable {
+        return Err("No available route to this tile".into());
     }
-    let mut path: py__openciv3__pathfinding__UnitPath = py__openciv3__pathfinding__find_path(
-        &game,
-        &unit,
-        (&tile).as_ref().ok_or("expected a value")?,
-        &({
-            let mut __result = std::collections::BTreeSet::new();
-            for __item in vec![].into_iter() {
-                __result.insert(__item);
+    let mut progress = py__openciv3__unit_movement__PathProgress {
+        remaining: py__openciv3__pathfinding__UnitPath {
+            destination: path.destination,
+            steps: Vec::new(),
+            reachable: true,
+            cost: 0.0,
+        },
+        moves: Vec::new(),
+        stopped: None,
+        cancelled: false,
+    };
+    for (index, &(step_x, step_y)) in path.steps.iter().enumerate() {
+        let (controller, movement) =
+            py__openciv3__human_units__HumanUnits__move_step_state(controls.clone(), step_x, step_y)?;
+        controls.controller = controller;
+        if movement.combat.is_some() || movement.raid.is_some() {
+            if movement.status == Status::MOVED {
+                progress.moves.push(movement.clone());
             }
-            __result
-        }),
-    )?;
-    if !((path).reachable) {
-        return Err("No available route to this tile".to_string().into());
-    }
-    py__openciv3__human_units__HumanUnits__escaped_5f63616e63656c(&self_, &unit)?;
-    unit.goto_destination = Some((
-        ((*(tile.clone()).as_ref().ok_or("expected a value")?).clone()).x,
-        ((*(tile.clone()).as_ref().ok_or("expected a value")?).clone()).y,
-    ));
-    let mut result: py__openciv3__unit_movement__PathProgress = {
-        let __call_1758_0 = &game;
-        let __call_1758_1 = &unit;
-        let __call_1758_2 = &path;
-        let __call_1758_3 = &(Some((&(self_).controller).rng.clone()));
-        let __call_1758_default_3 = &({
-            let mut __result = std::collections::BTreeSet::new();
-            for __item in vec![].into_iter() {
-                __result.insert(__item);
-            }
-            __result
-        });
-        let __call_1758_default_4 = &None;
-        py__openciv3__unit_movement__follow_path(
-            __call_1758_0,
-            __call_1758_1,
-            __call_1758_2,
-            __call_1758_default_3,
-            __call_1758_default_4,
-            __call_1758_3,
-        )
-    }?;
-    py__openciv3__human_units__HumanUnits__escaped_5f72657461696e5f726f757465(
-        &self_,
-        unit.clone(),
-        &result,
-    )?;
-    for mut for_target_302_8 in ((result).moves.clone())
-        .into_iter()
-        .enumerate()
-        .map(|(__index, __value)| (__index as i64 + 0i64, __value))
-        .collect::<Vec<_>>()
-    {
-        let (mut index, mut movement): (i64, py__openciv3__unit_movement__MoveResult) =
-            for_target_302_8;
-        if ((&(movement).combat).is_some() || (&(movement).raid).is_some()) {
-            return Err("Combat movement requires the full game controller"
-                .to_string()
-                .into());
+            progress.stopped = Some(movement);
+            progress.cancelled = true;
+            progress.remaining.reachable = false;
+            break;
         }
-        let mut tuple_fields_305_12: (i64, i64) = ((unit).x, (unit).y);
-        unit.previous_x = (tuple_fields_305_12).0.clone();
-        unit.previous_y = (tuple_fields_305_12).1.clone();
-        let mut tuple_fields_306_12: (i64, i64) = rt::at(&(path).steps, index)?;
-        unit.x = (tuple_fields_306_12).0.clone();
-        unit.y = (tuple_fields_306_12).1.clone();
-        unit.movement_remaining =
-            (0.0f64).max(rt::finite((unit).movement_remaining - (movement).cost)?);
-        unit.worker_job = None;
-        unit.worker_progress = 0.0f64;
-        unit.fortified = false;
-    }
-    let mut unit_index: i64 = (&({
-        let mut __comprehension_result_1760: Vec<i64> = Vec::new();
-        let __comprehension_source_1759 = (((game).units.clone())
-            .into_iter()
-            .enumerate()
-            .map(|(__index, __value)| (__index as i64 + 0i64, __value))
-            .collect::<Vec<_>>());
-        for (index, candidate) in __comprehension_source_1759.into_iter() {
-            if ((candidate).id == (unit).id) {
-                __comprehension_result_1760.push(index);
-            }
+        if movement.status != Status::MOVED {
+            progress.remaining.steps = path.steps[index..].to_vec();
+            progress.stopped = Some(movement);
+            break;
         }
-        __comprehension_result_1760
-    }))
-        .iter()
-        .next()
-        .cloned()
-        .ok_or("StopIteration")?;
-    {
-        let __index = rt::index(game.units.len(), unit_index)?;
-        game.units[__index] = unit.clone();
+        let boarded = movement.intent == py__openciv3__unit_entry__EntryIntent::LOAD;
+        progress.moves.push(movement);
+        if boarded && index + 1 < path.steps.len() {
+            progress.cancelled = true;
+            progress.remaining.reachable = false;
+            break;
+        }
     }
-    game.visibility = {
-        let __call_1761_0 = &(game).world;
-        let __call_1761_1 = &(game).cities;
-        let __call_1761_2 = &(game).units;
-        let __call_1761_3 = &(&(game).scenario).rules;
-        let __call_1761_4 = &(game).ownership;
-        let __call_1761_5 = (game).visibility.clone();
-        let __call_1761_6 = &(Some((unit).owner));
-        let __call_1761_default_6 = None;
-        py__openciv3__visibility__update_visibility(
-            __call_1761_0,
-            __call_1761_1,
-            __call_1761_2,
-            __call_1761_3,
-            __call_1761_4,
-            __call_1761_5,
-            __call_1761_default_6,
-            __call_1761_6,
-        )
-    }?;
-    self_.controller.game = game;
-    Ok(((self_).controller.clone(), result))
+    if let Some(unit) = controls.controller.game.units.iter_mut().find(|other| other.id == unit.id) {
+        unit.goto_destination = progress.stopped.as_ref()
+            .filter(|movement| !progress.cancelled && movement.status == Status::EXHAUSTED)
+            .map(|_| path.destination);
+    }
+    Ok((controls.controller, progress))
 }
 
 // Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/openciv3/human_units.py:318
@@ -66218,6 +65490,9 @@ fn py__openciv3__human_units__HumanUnits__move_step_state(
         if (&(unit).transported_by).is_some() {
             py__openciv3__unit_turns__fortify_unit(&unit)?;
         }
+    }
+    if let Some(battle) = &result.combat {
+        spend_defensive_bombard(&mut game, battle);
     }
     let mut removed: i64 = (1i64).checked_neg().ok_or("integer overflow")?;
     if ((&(result).combat).is_some()
@@ -66332,8 +65607,14 @@ fn py__openciv3__human_units__HumanUnits__move_step_state(
             __comprehension_result_1768
         };
     }
-    if ((result).status.clone()) == (py__openciv3__unit_movement__MoveStatus::MOVED) {
+    if result.status == py__openciv3__unit_movement__MoveStatus::MOVED {
         unit = py__openciv3__unit_movement__apply_move_result(unit, &((x, y)), &result)?;
+        unit.worker_job = None;
+        unit.worker_progress = 0.0;
+        unit.fortified = false;
+    } else if result.status == py__openciv3__unit_movement__MoveStatus::COMBAT {
+        unit.movement_remaining = (unit.movement_remaining - result.cost).max(0.0);
+        unit.fortified = false;
     }
     if ({
         let mut __comprehension_result_1770: Vec<bool> = Vec::new();
@@ -66850,7 +66131,7 @@ fn py__openciv3__human_units__HumanUnits__pillage(
     let (mut tile, mut improvement): (py__openciv3__world__Tile, i64) =
         (*(target).as_ref().ok_or("expected a value")?).clone();
     py__openciv3__bombardment__damage_improvement(
-        (&(self_).controller).game.clone(),
+        &mut (&(self_).controller).game.clone(),
         &tile,
         improvement,
     )?;
@@ -72470,6 +71751,7 @@ fn py__openciv3__world_shape__from_heights(
     }
     let mut world: py__openciv3__world__WorldMap =
         py__openciv3__world__WorldMap(std::sync::Arc::new(WorldMapStorage {
+            biq_river_crossings: false,
             width: (height).width,
             height: (height).height,
             wrap_x: (height).wrap_x,
@@ -73619,3 +72901,14 @@ fn py__openciv3__world_textures__assign_textures__terrain(
 fn main() -> rt::Result<()> {
     Ok(())
 }
+
+// Compatibility API for this pre-Go To preview engine snapshot.
+include!("route_preview_snapshot.rs");
+
+include!("city_plot_snapshot.rs");
+
+include!("terrain_feature_snapshot.rs");
+
+include!("city_management_snapshot.rs");
+
+include!("map_context_snapshot.rs");

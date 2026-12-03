@@ -16,17 +16,18 @@ from .world import Overlay
 
 
 def acquire_technology(game: GameState, player: Player, technology: int, *, start_queued: bool = True) -> bool:
-    player, acquired = acquire_technology_result(game, player, technology, start_queued=start_queued)
+    _, _, acquired = acquire_technology_result(game, player, technology, start_queued=start_queued)
     return acquired
 
 
-def acquire_technology_result(game: GameState, player: Player, technology: int, *, start_queued: bool = True) -> tuple[Player, bool]:
-    """Grant a discovery or traded advance; preserve unrelated research progress."""
+def acquire_technology_result(game: GameState, player: Player, technology: int, *,
+                              start_queued: bool = True) -> tuple[GameState, Player, bool]:
+    """Grant an advance and return any map and visibility changes with the player."""
     technologies = game.scenario.rules.technologies
     if not 0 <= technology < len(technologies):
         raise ValueError('Invalid technology index')
     if technology in player.known_technologies:
-        return player, False
+        return game, player, False
     tech = technologies[technology]
     if tech.effects & TechnologyEffect.FIRST_DISCOVERY_BONUS and not any(
             other.civilization != player.civilization and technology in other.known_technologies for other in game.players):
@@ -34,90 +35,91 @@ def acquire_technology_result(game: GameState, player: Player, technology: int, 
     player.known_technologies.add(technology)
     if any(improvement_for(job) in (Overlay.ROAD, Overlay.RAILROAD) and job.prerequisite == technology
            for job in game.scenario.rules.worker_jobs):
+        game.players[player.civilization] = player
         cities = [city for city in game.cities if city.owner == player.civilization]
         previous = game.world
         game.world = connect_city_roads(previous, cities, game.players, game.scenario.rules)
         game.scenario.world = game.world
-        if game.world is not previous:
-            changed = {(city.x, city.y) for city in cities
-                       if previous.tile_at(city.x, city.y) is not game.world.tile_at(city.x, city.y)}
-            for knowledge in game.visibility.values():
+        changed = {(city.x, city.y) for city in cities
+                   if previous.tile_at(city.x, city.y) != game.world.tile_at(city.x, city.y)}
+        if changed:
+            for owner in list(game.visibility):
+                knowledge = game.visibility[owner]
                 seen = changed & knowledge.visible
                 if seen:
-                    knowledge.reveal(game.world, seen)
+                    knowledge = knowledge.reveal(game.world, seen)
+                    game.visibility[owner] = knowledge
     if player.era + 1 < game.scenario.era_count and all(index in player.known_technologies
             or item.effects & TechnologyEffect.OPTIONAL_FOR_ERA
             for index, item in enumerate(technologies) if item.era == player.era):
         player.era += 1
     if player.researching == technology:
-        select_research(game, player, None)
+        player = select_research(game, player, None)
     player.research_queue = [item for item in player.research_queue if item not in player.known_technologies]
     if start_queued:
-        start_queued_research(game, player)
-    return player, True
+        player, _ = start_queued_research_state(game, player)
+    return game, player, True
 
 
-def claim_free_technology_state(game: GameState, player: Player, technology: int) -> tuple[Player, bool]:
+def claim_free_technology_state(game: GameState, player: Player, technology: int) -> tuple[GameState, Player, bool]:
     if not 0 <= technology < len(game.scenario.rules.technologies):
         raise ValueError('Invalid technology index')
     tech = game.scenario.rules.technologies[technology]
     # Legacy free advances may bypass prerequisites, but not era restrictions.
     if player.free_technologies <= 0 or technology in player.known_technologies or tech.era > player.era:
-        return player, False
+        return game, player, False
     player.free_technologies -= 1
-    player, _ = acquire_technology_result(game, player, technology)
-    return player, True
+    game, player, _ = acquire_technology_result(game, player, technology)
+    return game, player, True
 
 
 def claim_free_technology(game: GameState, player: Player, technology: int) -> bool:
-    _, claimed = claim_free_technology_state(game, player, technology)
+    _, _, claimed = claim_free_technology_state(game, player, technology)
     return claimed
 
 
-def pick_ai_research_state(game: GameState, player: Player, *, automated_human: bool = False) -> Player:
+def pick_ai_research_state(game: GameState, player: Player, *, automated_human: bool = False) -> tuple[GameState, Player]:
     """Spend automated free advances, then choose the cheapest available technology."""
     if (game.is_human_controlled(player) and not automated_human) or player.barbarian or player.defeated or not player.included:
-        return player
+        return game, player
     while player.free_technologies > 0:
         available = available_technologies(game, player)
         if not available:
             break
-        claim = claim_free_technology_state(game, player, available[0])
-        player = claim[0]
-        claimed = claim[1]
+        game, player, claimed = claim_free_technology_state(game, player, available[0])
         if not claimed:
             break
     if player.researching is not None and player.researching not in player.known_technologies:
-        return player
+        return game, player
     player.research_queue = [item for item in player.research_queue if item not in player.known_technologies]
     player = select_research(game, player, None)
     if player.research_queue:
         head = player.research_queue[0]
         if head in available_technologies(game, player):
-            return select_research(game, player, head)
+            return game, select_research(game, player, head)
     available = available_technologies(game, player)
     if available:
         # A stale/era-locked queue must not trap the AI in a retry loop.
         target = available[0]
         player.research_queue = [target] + [item for item in player.research_queue if item != target]
         player = select_research(game, player, target)
-    return player
+    return game, player
 
 
 def pick_ai_research(game: GameState, player: Player, *, automated_human: bool = False) -> None:
     pick_ai_research_state(game, player, automated_human=automated_human)
 
 
-def acquire_technologies_state(game: GameState, player: Player, technologies: Iterable[int]) -> Player:
+def acquire_technologies_state(game: GameState, player: Player,
+                               technologies: Iterable[int]) -> tuple[GameState, Player]:
     """Grant a batch of advances before spending AI bonuses or choosing research."""
     targets = list(technologies)
     if any(not 0 <= item < len(game.scenario.rules.technologies) for item in targets):
         raise ValueError('Invalid technology index')
     for target in targets:
-        player, _ = acquire_technology_result(game, player, target, start_queued=False)
-    start_queued_research(game, player)
-    player = pick_ai_research_state(game, player)
-    return player
+        game, player, _ = acquire_technology_result(game, player, target, start_queued=False)
+    player, _ = start_queued_research_state(game, player)
+    return pick_ai_research_state(game, player)
 
 
 def acquire_technologies(game: GameState, player: Player, technologies: Iterable[int]) -> None:
@@ -144,7 +146,8 @@ def great_library_advances(game: GameState) -> dict[int, tuple[int, ...]]:
         for rival in game.players:
             if (rival.civilization != owner and rival.civilization in player.contacts
                     and rival.included and not rival.defeated and not rival.barbarian):
-                discoveries.update(rival.known_technologies - player.known_technologies)
+                for technology in rival.known_technologies - player.known_technologies:
+                    discoveries[technology] += 1
         shared = [tech for tech, count in discoveries.items() if count >= 2]
         if shared:
             awards[owner] = tuple(sorted(shared, key=lambda tech: (rules.technologies[tech].era, tech)))
@@ -152,19 +155,19 @@ def great_library_advances(game: GameState) -> dict[int, tuple[int, ...]]:
 
 
 def advance_research(game: GameState, player: Player, *, income: int | None = None) -> int | None:
-    player, technology = advance_research_result(game, player, income=income)
+    _, _, technology = advance_research_result(game, player, income=income)
     return technology
 
 
 def advance_research_result(game: GameState, player: Player, *, income: int | None = None,
-                            hydro: Hydrology | None = None) -> tuple[Player, int | None]:
+                            hydro: Hydrology | None = None) -> tuple[GameState, Player, int | None]:
     """Apply one science-income/update phase; return a completed technology ID.
 
     The future turn coordinator must call this once, before city growth.
     Completed human research waits for the selection popup; AI picks immediately.
     """
     if player.barbarian:
-        return player, None
+        return game, player, None
     current_income = player_commerce(game, player, hydro=hydro).beakers
     if income is None:
         income = current_income
@@ -173,23 +176,23 @@ def advance_research_result(game: GameState, player: Player, *, income: int | No
     player.beakers += income
     technology = player.researching
     if technology is None:
-        return player, None
+        return game, player, None
     player.turns_researched += 1
     # Preserve the legacy zero-income rule and elapsed-turn counter behavior.
     if current_income == 0:
-        return player, None
+        return game, player, None
     rules = game.scenario.rules.global_rules[0]
     if player.turns_researched < rules.minimum_research_time:
-        return player, None
+        return game, player, None
     if remaining_research_cost(game, player, technology) > 0 and player.turns_researched < rules.maximum_research_time:
-        return player, None
-    player, acquired = acquire_technology_result(game, player, technology, start_queued=False)
+        return game, player, None
+    game, player, _ = acquire_technology_result(game, player, technology, start_queued=False)
     player.researching = None
     scoring = game.scenario.victory_point_rules
     if scoring is not None and not game.game_over:
         player.victory_points += scoring.research * max(0, game.scenario.rules.technologies[technology].cost) // 10
-    pick_ai_research(game, player)
-    return player, technology
+    game, player = pick_ai_research_state(game, player)
+    return game, player, technology
 
 
 def research_path(game: GameState, player: Player, technology: int) -> list[int]:
@@ -224,17 +227,21 @@ def research_path(game: GameState, player: Player, technology: int) -> list[int]
     return result
 
 
-def start_queued_research(game: GameState, player: Player) -> bool:
+def start_queued_research_state(game: GameState, player: Player) -> tuple[Player, bool]:
     if player.researching is not None or not player.research_queue:
-        return False
+        return player, False
     head = player.research_queue[0]
     if head not in available_technologies(game, player):
-        return False
-    select_research(game, player, head)
-    return True
+        return player, False
+    return select_research(game, player, head), True
 
 
-def queue_research(game: GameState, player: Player, technology: int, *, append: bool = False) -> None:
+def start_queued_research(game: GameState, player: Player) -> bool:
+    _, started = start_queued_research_state(game, player)
+    return started
+
+
+def queue_research_state(game: GameState, player: Player, technology: int, *, append: bool = False) -> Player:
     path = research_path(game, player, technology)
     if append:
         queue = list(player.research_queue)
@@ -244,8 +251,13 @@ def queue_research(game: GameState, player: Player, technology: int, *, append: 
         player.research_queue = queue
     else:
         player.research_queue = path
-        select_research(game, player, None)
-    start_queued_research(game, player)
+        player = select_research(game, player, None)
+    player, _ = start_queued_research_state(game, player)
+    return player
+
+
+def queue_research(game: GameState, player: Player, technology: int, *, append: bool = False) -> None:
+    queue_research_state(game, player, technology, append=append)
 
 
 def available_technologies(game: GameState, player: Player) -> list[int]:

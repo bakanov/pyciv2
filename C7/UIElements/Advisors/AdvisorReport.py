@@ -11,7 +11,7 @@ from py4godot.classes.core import Vector2
 
 from openciv3.advisor_reports import culture_report, foreign_deals_report, foreign_report, military_report, resource_report
 from openciv3.game_state import GameState
-from openciv3.godot_media import load_descriptor, unit_media
+from Textures.godot_media import load_descriptor, unit_media
 from openciv3.media import MediaCatalog
 from openciv3.runtime import services
 from openciv3.unit_media import unit_icon_index

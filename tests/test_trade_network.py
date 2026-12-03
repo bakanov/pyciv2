@@ -106,6 +106,10 @@ class TradeNetworkTests(unittest.TestCase):
         original = TradeNetwork(game, owner=city.owner).segments[city.owner][city.id]
         self.assertEqual(original.resource_counts, {0: 1})
 
+        game.world = replace(game.world)
+        unchanged = TradeNetwork(game, owner=city.owner).segments[city.owner][city.id]
+        self.assertIs(unchanged.tiles, original.tiles)
+
         self.tile(game, (12, 10), overlays=Overlay.RAILROAD)
         upgraded = TradeNetwork(game, owner=city.owner).segments[city.owner][city.id]
         self.assertIs(upgraded.tiles, original.tiles)

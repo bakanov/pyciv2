@@ -6,7 +6,8 @@ from math import atan2, pi
 from .building_effects import effective_buildings
 from .building_rules import BuildingEffect
 from .game_state import GameState
-from strategy.grid import axis_delta, ring
+from strategy.grid_geometry import axis_delta
+from .world_grid import ring
 from .hydrology import river_edges
 from .treasure import is_treasure
 from .unit_entry import can_attack_unit
@@ -107,19 +108,29 @@ def strength_bonuses(game: GameState, unit: Unit, role: CombatRole, *,
     return tuple(result)
 
 
+def _has_combat_bonus_against_barbarians(game: GameState, owner: int) -> bool:
+    known = game.players[owner].known_technologies
+    buildings = game.scenario.rules.buildings
+    for city in game.cities:
+        if city.owner != owner:
+            continue
+        for item in city.buildings:
+            building = buildings[item.building]
+            if (building.effects & BuildingEffect.DOUBLE_COMBAT_VS_BARBARIANS
+                    and building.rendered_obsolete_by not in known):
+                return True
+    return False
+
+
 def combat_strength(game: GameState, unit: Unit, role: CombatRole, *,
                     opponent: Unit | None = None, attack_from: Tile | None = None,
                     improvements: ImprovementDefense | None = None) -> float:
     rules = game.scenario.rules
     kind = rules.units[unit.prototype]
     base = kind.defense if role.defending else kind.attack if role == CombatRole.ATTACK else kind.bombard_strength
-    if role in (CombatRole.ATTACK, CombatRole.DEFENSE) and opponent is not None and game.players[opponent.owner].barbarian:
-        known = game.players[unit.owner].known_technologies
-        buildings = (rules.buildings[item.building] for city in game.cities if city.owner == unit.owner
-                     for item in city.buildings)
-        if any(building.effects & BuildingEffect.DOUBLE_COMBAT_VS_BARBARIANS
-               and building.rendered_obsolete_by not in known for building in buildings):
-            base *= 2
+    if (role in (CombatRole.ATTACK, CombatRole.DEFENSE) and opponent is not None
+            and game.players[opponent.owner].barbarian and _has_combat_bonus_against_barbarians(game, unit.owner)):
+        base *= 2
     multiplier = max(0.0,1.0 + sum(bonus.amount for bonus in strength_bonuses(
         game,unit,role,attack_from=attack_from,improvements=improvements)))
     return base * multiplier

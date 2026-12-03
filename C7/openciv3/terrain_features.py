@@ -53,11 +53,15 @@ def feature_sprite(world: WorldMap, tile: Tile,
         return FeatureSprite('terrain.tnt', 0, 3, 64, -32, 3)
     if terrain not in (5, 6, 7, 8, 9, 10):
         return None
-    neighbors = tuple(world.tile_at(tile.x + dx, tile.y + dy) for dx, dy in EDGES)
+    neighbors: list[Tile | None] = []
+    for dx, dy in EDGES:
+        neighbors.append(world.tile_at(tile.x + dx, tile.y + dy))
     small = any(neighbor is not None and is_water(neighbor) for neighbor in neighbors)
     size = 'small' if small else 'large'
     row = tile.y % 2
     if terrain in (7, 8):
+        key = ""
+        columns = 0
         if terrain == 8:
             key = 'terrain.jungle.' + size
             columns = 6 if small else 4
@@ -102,8 +106,7 @@ def feature_draws(world: WorldMap, camera: MapCamera,
         if known is not None and (tile.x, tile.y) not in known:
             continue
         if known_terrain is not None:
-            known_map = known_terrain
-            tile = replace(tile, overlay_terrain=known_map.get((tile.x, tile.y), tile.overlay_terrain))
+            tile = replace(tile, overlay_terrain=known_terrain.get((tile.x, tile.y), tile.overlay_terrain))
         sprite = feature_sprite(world, tile, known_terrain)
         if sprite is not None:
             sx, sy = camera.screen_position(x, y)

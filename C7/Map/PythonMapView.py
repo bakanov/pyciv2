@@ -17,15 +17,14 @@ from openciv3.air_missions import rebase_destination
 from openciv3.bombardment import bombard_target
 from strategy.grid import axis_delta, distance
 from openciv3.atlas import crop_region
-from openciv3.godot_media import (
+from Textures.godot_media import (
     load_border_texture, load_city_texture, load_descriptor, load_map_animation_frames, load_player_rgb,
     load_texture, load_trajectory_frame, load_unit_frame, unit_media,
 )
 from openciv3.game_state import GameState
 from openciv3.hydrology import Hydrology
-from openciv3.naval_risk import SINKING_FLAGS, hazardous_waters, safe_sea_travel
-from openciv3.pathfinding import find_goto_path
-from openciv3.map_view import MapCamera, terrain_draws
+from openciv3.pathfinding import describe_route
+from openciv3.map_view import MapCamera, terrain_draws, tile_info_coverage
 from openciv3.media import TextureSpec
 from openciv3.runtime import services
 from openciv3.river_render import river_draws
@@ -36,7 +35,6 @@ from openciv3.fog_render import fog_draws
 from openciv3.border_render import border_draws, player_colors
 from openciv3.city_render import city_draws
 from openciv3.unit_render import displayed_unit_owner, original_unit_art, unit_draws
-from openciv3.unit_entry import EntryIntent, resolve_entry
 from openciv3.unit_indicators import UnitIndicators, indicators
 from openciv3.unit_animation import AnimationReplay, CombatReplay, UnitActionReplay, UnitAnimation, UnitMoveReplay, facing, frame_at
 from openciv3.unit_rules import UnitOrder
@@ -471,21 +469,11 @@ class PythonMapView(Node2D):
             return 0
         point = (tile.x, tile.y)
         if point != self._route_target:
-            self._route_target = point
-            path = find_goto_path(game, unit, tile)
-            self._route_steps = ((unit.x, unit.y), *path.steps) if path.reachable and path.steps else ()
-            self._route_turns, stops = path.estimate(game, unit)
-            self._route_encounter = (point in game.visibility[unit.owner].visible and resolve_entry(game, unit, tile) in (
-                EntryIntent.FIGHT, EntryIntent.WAR_DECLARATION, EntryIntent.NOTICE_CITY,
-                EntryIntent.NOTICE_UNIT, EntryIntent.NOTICE_ALLIANCE))
-            kind = game.scenario.rules.units[unit.prototype]
-            self._route_hazards = frozenset()
-            if stops and kind.abilities & SINKING_FLAGS:
-                safe_sea = safe_sea_travel(game, unit.owner)
-                known = game.visibility[unit.owner].known
-                self._route_hazards = frozenset(stop for stop in stops
-                    if stop in known and (target := game.world.tile_at(*stop)) is not None
-                    and hazardous_waters(kind, target, safe_sea=safe_sea))
+            self._route_target, steps, self._route_turns, hazards, self._route_encounter = describe_route(
+                game, unit, tile,
+            )
+            self._route_steps = tuple(steps)
+            self._route_hazards = frozenset(hazards)
             self.queue_redraw()
         return max(0, len(self._route_steps) - 1)
 
@@ -509,9 +497,7 @@ class PythonMapView(Node2D):
 
     def set_tile_info_focus(self, tile_x: int, tile_y: int, screen_x: float, screen_y: float) -> None:
         self._tile_info_target = (tile_x, tile_y)
-        x, y = self._camera.pick(screen_x, screen_y)
-        self._tile_info_covered = frozenset(((x, y), (x - 1, y + 1), (x, y + 2), (x + 1, y + 1)))
-        self._tile_info_labels = frozenset(((x - 1, y - 1), (x, y - 2), (x + 1, y - 1)))
+        self._tile_info_covered, self._tile_info_labels = tile_info_coverage(self._camera, screen_x, screen_y)
         self.queue_redraw()
 
     def clear_tile_info_focus(self) -> None:

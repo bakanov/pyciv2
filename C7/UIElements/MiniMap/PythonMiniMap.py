@@ -12,7 +12,7 @@ from py4godot.classes.InputEventMouseMotion import InputEventMouseMotion
 from py4godot.classes.core import Callable, Color, Rect2, Vector2
 
 from openciv3.border_render import player_colors
-from openciv3.godot_media import image_from_pixels, load_player_rgb
+from Textures.godot_media import image_from_pixels, load_player_rgb
 from openciv3.hydrology import is_water
 from openciv3.runtime import services
 

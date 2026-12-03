@@ -1,175 +1,142 @@
 extends Control
 
+const PRODUCTION_PICKER = preload("res://UIElements/production_picker.tscn")
+const MENU_FRAME = preload("res://native/menu_frame.gd")
+const CITY_SCREEN = preload("res://native/city_screen.gd")
+const TRADE_PANEL = preload("res://native/trade_panel.gd")
+const REPORTS_PANEL = preload("res://native/reports_panel.gd")
+const SCIENCE_PANEL = preload("res://native/science_panel.gd")
+const DOMESTIC_PANEL = preload("res://native/domestic_panel.gd")
+const UNIT_ORDER_PANEL = preload("res://native/unit_order_panel.gd")
+
 var shell: Node
-var atlas: Object
+var atlas: Node
+var displayed_city := -1
+var popup_art: Texture2D
+var palace_menu: CenterContainer
+var palace_canvas: Control
 
 
 func _ready() -> void:
-    atlas = ClassDB.instantiate("SpriteAtlas")
+    atlas = shell.hud_atlas
     mouse_filter = Control.MOUSE_FILTER_IGNORE
+    resized.connect(size_palace)
+
+
+func _input(event: InputEvent) -> void:
+    if not is_visible_in_tree() or displayed_city < 0 or not event is InputEventKey or event.echo:
+        return
+    for child in get_children():
+        if child is Window and child.visible:
+            return
+    if event.is_action_pressed("ui_cancel", false, true):
+        close_city()
+    elif event.is_action_pressed("ui_left", false, true):
+        browse_city(-1)
+    elif event.is_action_pressed("ui_right", false, true):
+        browse_city(1)
+    else:
+        return
+    get_viewport().set_input_as_handled()
 
 
 func classic(path: String, crop := Rect2()) -> Texture2D:
     return atlas.call("load_classic", path, crop, true, false)
 
 
+func campaign_texture(path: String, crop := Rect2(), shadows := false) -> Texture2D:
+    var resolved: String = shell.game.resolve_campaign_asset(path)
+    return atlas.load_classic(path if resolved.is_empty() else resolved, crop, shadows, false)
+
+
+func citizen_texture(era: int, citizen: int, mood: int, laborer: bool) -> Texture2D:
+    era = clampi(era, 0, 3)
+    var crop := Rect2(1 + 50 * era, 801 + maxi(0, citizen - 1) * 50, 48, 48)
+    if laborer:
+        var mood_rows := [0, 1, 3]
+        crop = Rect2(1, 1 + (4 * era + mood_rows[clampi(mood, 0, 2)]) * 50, 48, 48)
+    return campaign_texture("Art/SmallHeads/popHeads.pcx", crop, true)
+
+
 func clear_panel() -> void:
+    displayed_city = -1
     for child in get_children():
+        if child == palace_menu:
+            palace_canvas.clear_preview()
+            palace_menu.hide()
+            continue
         remove_child(child)
         child.queue_free()
     visible = true
 
 
-func rect(x: float, y: float, width: float, height: float) -> Rect2:
-    return Rect2(64 + x, y, width, height)
-
-
-func background(path: String, shadows := true) -> void:
-    clear_panel()
-    var image = TextureRect.new()
-    image.texture = atlas.call("load_classic", path, Rect2(), shadows, false)
-    image.position = Vector2(64, 0)
-    image.size = Vector2(1024, 768)
-    image.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    add_child(image)
-
-
-func text(value: String, area: Rect2, color := Color.BLACK, font_size := 14) -> Label:
-    var label = Label.new()
-    label.text = value
-    label.position = area.position
-    label.size = area.size
-    label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    label.add_theme_color_override("font_color", color)
-    label.add_theme_font_size_override("font_size", font_size)
-    add_child(label)
-    return label
-
-
-func style_control(control: Control) -> void:
-    var style = StyleBoxFlat.new()
-    style.bg_color = Color(0.78, 0.74, 0.63, 0.96)
-    style.border_color = Color(0.30, 0.28, 0.22, 1.0)
-    style.set_border_width_all(1)
-    control.add_theme_stylebox_override("normal", style)
-    control.add_theme_color_override("font_color", Color.BLACK)
-
-
-func button(value: String, area: Rect2, action: Callable) -> Button:
-    var control = Button.new()
-    control.text = value
-    control.position = area.position
-    control.size = area.size
-    control.add_theme_font_size_override("font_size", 13)
-    style_control(control)
-    add_child(control)
-    control.pressed.connect(action)
-    return control
-
-
-func close_button() -> void:
-    button("Close", rect(900, 720, 100, 36), func(): visible = false)
-
-
-func panel(area: Rect2, color: Color) -> void:
-    var rectangle = ColorRect.new()
-    rectangle.position = area.position
-    rectangle.size = area.size
-    rectangle.color = color
-    rectangle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    add_child(rectangle)
-
-
-func title(value: String, color := Color.BLACK) -> void:
-    var label = text(value, rect(250, 12, 540, 45), color, 25)
-    label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-
-
-func portrait(kind: String, era: int = 0) -> void:
-    var image = TextureRect.new()
-    image.texture = classic("Art/SmallHeads/popup" + kind + ".pcx", Rect2(0, (era + 1) * 150 - 110, 149, 110))
-    image.position = Vector2(64 + 851, 0)
-    image.size = Vector2(149, 110)
-    image.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    add_child(image)
-
-
-func leader(race: String, era: int = 0) -> void:
-    if race.is_empty():
-        return
-    var image = TextureRect.new()
-    image.texture = atlas.call("load_leader", race, era)
-    image.position = Vector2(64 + 414, 81)
-    image.size = Vector2(196, 196)
-    image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-    image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-    image.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    add_child(image)
-
-
-func copy_options(source: OptionButton, area: Rect2) -> OptionButton:
-    var options = OptionButton.new()
-    options.position = area.position
-    options.size = area.size
-    style_control(options)
-    for index in range(source.item_count):
+func options_for(source: OptionButton) -> OptionButton:
+    var options := OptionButton.new()
+    for index in source.item_count:
         options.add_item(source.get_item_text(index), source.get_item_id(index))
         options.set_item_metadata(index, source.get_item_metadata(index))
-    if source.item_count > 0 and source.selected >= 0:
-        options.select(source.selected)
+    options.select(source.selected)
     options.item_selected.connect(func(index): source.select(index))
-    add_child(options)
     return options
 
 
-func show_report(heading: String, body: String) -> void:
-    background("Art/Advisors/foreign.pcx")
-    title(heading.to_upper())
-    portrait("FOREIGN")
-    text(body, rect(65, 155, 650, 490), Color.BLACK, 15)
-    close_button()
+func add_menu_options(menu: CenterContainer, source: OptionButton, empty: String, parent: Container = null) -> OptionButton:
+    var options := options_for(source)
+    options.fit_to_longest_item = false
+    options.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+    options.custom_minimum_size.y = 36
+    menu.style_button(options)
+    options.disabled = options.item_count == 0
+    if options.disabled:
+        options.text = empty
+    var row: Container = menu.body if parent == null else parent
+    row.add_child(options)
+    return options
 
 
-func texture(path: String, area: Rect2, crop := Rect2()) -> TextureRect:
-    return image_texture(classic(path, crop), area)
+func show_worker_orders(report: Dictionary) -> void:
+    UNIT_ORDER_PANEL.new().show_workers(self, report)
 
 
-func image_texture(value: Texture2D, area: Rect2) -> TextureRect:
-    var image = TextureRect.new()
-    image.texture = value
-    image.position = area.position
-    image.size = area.size
-    image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-    image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-    image.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    add_child(image)
-    return image
+func show_special_orders(report: Dictionary) -> void:
+    UNIT_ORDER_PANEL.new().show_special_orders(self, report)
 
 
-func city_icon(crop: Rect2, area: Rect2) -> TextureRect:
-    return texture("Art/city screen/CityIcons.pcx", area, crop)
+func submit_special_order(action: String, quote: Dictionary) -> void:
+    var message: String = shell.submit_unit_order(action, -1, quote, Vector2i.ZERO, "")
+    if not message.is_empty():
+        show_report("Unit Order", message)
 
 
-func unit_icon(icon: int, area: Rect2) -> TextureRect:
-    var crop = Rect2(1 + icon % 14 * 33, 1 + icon / 14 * 33, 32, 32)
-    return texture("Art/Units/units_32.pcx", area, crop)
+func request_unit_order(action: String, job := -1) -> void:
+    var quote: Dictionary = JSON.parse_string(shell.game.advisor_interface("unit-order", "%s %d" % [action, job]))
+    if quote.has("error"):
+        show_report("Unit Order", str(quote.error))
+        return
+    var data: Dictionary = JSON.parse_string(shell.game.unit_interface())
+    var point := Vector2i(int(data.x), int(data.y))
+    if action == "work" and quote.replaced.is_empty():
+        var message: String = shell.submit_unit_order(action, job, quote, point, "")
+        if not message.is_empty():
+            show_report("Worker Order", message)
+        return
+    UNIT_ORDER_PANEL.new().show_confirmation(self, action, job, quote, point)
 
 
-func building_icon(icon: int, area: Rect2) -> TextureRect:
-    return texture("Art/city screen/buildings-small.pcx", area, Rect2(33, 33 + icon * 33, 32, 32))
+func show_report(heading: String, report: String) -> void:
+    var menu := menu_frame(heading.capitalize(), 560.0)
+    menu.body.add_child(menu.label(report))
+    menu.bind_cancel(menu.action(menu.footer, "Close", hide))
 
 
-func resource_icon(icon: int, area: Rect2) -> TextureRect:
-    return texture("Art/resources.pcx", area, Rect2(icon % 6 * 50, icon / 6 * 50, 50, 50))
+func unit_stack_texture(icon: int) -> Texture2D:
+    return classic("Art/Units/units_32.pcx", Rect2(1 + icon % 14 * 33, 1 + icon / 14 * 33, 32, 32))
 
 
-func centered_text(value: String, area: Rect2, font_size := 14) -> void:
-    var label = text(value, area, Color.BLACK, font_size)
-    label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-
-
-func number(value: Variant) -> String:
-    return str(int(value))
+func building_texture(icon: int) -> Texture2D:
+    if icon < 0:
+        return null
+    return classic("Art/city screen/buildings-small.pcx", Rect2(33, 33 + icon * 33, 32, 32))
 
 
 func browse_city(direction: int) -> void:
@@ -180,336 +147,549 @@ func browse_city(direction: int) -> void:
     shell.select_production_city((current + direction + cities.item_count) % cities.item_count)
 
 
-func city_resident(resident: Dictionary, index: int, era: int, area: Rect2) -> void:
-    var crop: Rect2
-    if resident.default:
-        var mood_rows = [0, 1, 3]
-        var row = mood_rows[clampi(int(resident.mood), 0, 2)]
-        crop = Rect2(1, 1 + (4 * era + row) * 50, 48, 48)
-    else:
-        crop = Rect2(1 + 50 * era, 801 + max(0, int(resident.citizen_type) - 1) * 50, 48, 48)
-    var head = texture("Art/SmallHeads/popHeads.pcx", area, crop)
-    head.mouse_filter = Control.MOUSE_FILTER_STOP
-    head.tooltip_text = str(resident.name) + " — click to manage this citizen"
-    head.gui_input.connect(func(event):
-        if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-            shell.selected_resident = index
-            shell.show_production()
-    )
-
-
-func yield_icons(counts: Array, crops: Array, area: Rect2) -> void:
-    var total = 0
-    for count in counts:
-        total += max(0, int(count))
-    if total == 0:
-        return
-    var spacer = 100.0 if counts.size() > 1 and int(counts[0]) > 0 else 0.0
-    var step = min(22.0, (area.size.x - spacer) / total)
-    var x = area.position.x
-    for item in range(mini(int(counts[0]), 80)):
-        city_icon(crops[0], Rect2(x, area.position.y, 22, area.size.y))
-        x += step
-    if counts.size() == 1:
-        return
-    x = area.end.x - 22.0
-    for group in range(1, counts.size()):
-        for item in range(mini(int(counts[group]), 80)):
-            city_icon(crops[group], Rect2(x, area.position.y, 22, area.size.y))
-            x -= step
-
-
-func storage_icons(stored: int, total: int, full: Rect2, empty: Rect2, area: Rect2) -> void:
-    if total <= 0:
-        return
-    var columns = max(1, int(ceil(sqrt(total))))
-    var rows = max(1, int(ceil(float(total) / columns)))
-    var size = min(area.size.x / columns, area.size.y / rows)
-    for index in range(total):
-        var point = area.position + Vector2(index % columns * size, index / columns * size)
-        city_icon(full if index < stored else empty, Rect2(point, Vector2(size, size)))
-
-
-func city_production_icon(production: Dictionary, area: Rect2, owner: int) -> void:
-    if production.kind == "unit":
-        var frame = atlas.call("load_unit", str(production.art))
-        if frame is Dictionary and frame.has("base"):
-            image_texture(frame.base, area)
-            var clothing = image_texture(frame.clothing, area)
-            var palette = atlas.call("load_classic", "Art/Units/Palettes/ntp%02d.pcx" % owner,
-                Rect2(0, 0, 1, 1), false, false)
-            if palette is Texture2D:
-                clothing.modulate = palette.get_image().get_pixel(0, 0)
-        else:
-            unit_icon(int(production.icon), area)
-    elif production.kind == "building":
-        building_icon(int(production.icon), area)
-    elif production.kind == "wealth":
-        city_icon(Rect2(64, 2, 29, 29), area)
-
-
 func production_choice_icon(choice: Dictionary) -> Texture2D:
     if choice.kind == "unit":
         var icon = int(choice.icon)
         return classic("Art/Units/units_32.pcx", Rect2(1 + icon % 14 * 33, 1 + icon / 14 * 33, 32, 32))
     if choice.kind == "building":
-        return classic("Art/city screen/buildings-small.pcx", Rect2(33, 33 + int(choice.icon) * 33, 32, 32))
+        return building_texture(int(choice.icon))
     return classic("Art/city screen/CityIcons.pcx", Rect2(64, 2, 29, 29))
 
 
-func choose_production(index: int) -> void:
-    var options = shell.get_node("CanvasLayer/AdvisorPanel/ProductionOptions")
-    if index < 0 or index >= options.item_count:
+func show_production_menu(data: Dictionary, source: Control = null) -> void:
+    if get_node_or_null("CityProductionPopup") != null:
         return
-    options.select(index)
-    shell.apply_production()
-
-
-func close_production_menu() -> void:
-    var menu = get_node_or_null("ProductionMenu")
-    if menu != null:
-        remove_child(menu)
-        menu.queue_free()
-
-
-func show_production_menu(data: Dictionary) -> void:
-    if get_node_or_null("ProductionMenu") != null:
-        close_production_menu()
+    var popup := PopupPanel.new()
+    popup.name = "CityProductionPopup"
+    popup.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+    add_child(popup)
+    create_production_picker(popup, data, shell.choose_city_production)
+    popup.popup_hide.connect(popup.queue_free)
+    var preferred := Vector2i(375, 357)
+    if source == null:
+        popup.popup_centered(preferred)
         return
-    var menu = Panel.new()
+    var menu := get_node("MenuFrame")
+    var frame := menu.find_child("Frame", true, false) as Control
+    var bounds := Rect2i(frame.get_global_rect().intersection(get_viewport_rect()).grow(-6.0))
+    var button := Rect2i(source.get_global_rect())
+    var gap := 6
+    var above := button.position.y - gap - bounds.position.y
+    var below := bounds.end.y - button.end.y - gap
+    var opens_up := above >= preferred.y or above >= below
+    var available := above if opens_up else below
+    var popup_size := Vector2i(mini(preferred.x, bounds.size.x), mini(preferred.y, available))
+    var x := clampi(button.end.x - popup_size.x, bounds.position.x, bounds.end.x - popup_size.x)
+    var y := button.position.y - gap - popup_size.y if opens_up else button.end.y + gap
+    popup.min_size = popup_size
+    popup.popup_on_parent(Rect2i(Vector2i(x, y), popup_size))
+
+
+func create_production_picker(parent: Node, data: Dictionary, choose: Callable) -> Panel:
+    var menu := PRODUCTION_PICKER.instantiate() as Panel
     menu.name = "ProductionMenu"
-    menu.position = rect(690, 115, 320, 380).position
-    menu.size = Vector2(320, 380)
-    menu.mouse_filter = Control.MOUSE_FILTER_STOP
-    add_child(menu)
-    var background_image = TextureRect.new()
-    background_image.texture = classic("Art/city screen/ProductionQueueBox.pcx")
-    background_image.size = menu.size
-    background_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-    background_image.stretch_mode = TextureRect.STRETCH_SCALE
-    background_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    menu.add_child(background_image)
-    var heading = Label.new()
-    heading.text = "Choose production"
-    heading.position = Vector2(14, 7)
-    heading.size = Vector2(230, 28)
-    heading.add_theme_color_override("font_color", Color.BLACK)
-    heading.add_theme_font_size_override("font_size", 15)
-    menu.add_child(heading)
-    var close = Button.new()
-    close.text = "X"
-    close.position = Vector2(278, 6)
-    close.size = Vector2(32, 28)
-    style_control(close)
-    menu.add_child(close)
-    close.pressed.connect(close_production_menu)
-    var scroll = ScrollContainer.new()
-    scroll.name = "Choices"
-    scroll.position = Vector2(10, 40)
-    scroll.size = Vector2(300, 328)
-    menu.add_child(scroll)
-    var rows = VBoxContainer.new()
-    rows.name = "Rows"
-    rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    rows.add_theme_constant_override("separation", 4)
-    scroll.add_child(rows)
-    for index in range(data.production_choices.size()):
-        var choice = data.production_choices[index]
-        var row = Button.new()
-        row.text = str(choice.name) + "\n" + str(choice.turns)
-        row.icon = production_choice_icon(choice)
-        row.alignment = HORIZONTAL_ALIGNMENT_LEFT
-        row.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
-        row.custom_minimum_size = Vector2(286, 54)
-        row.add_theme_font_size_override("font_size", 12)
-        row.add_theme_color_override("font_color", Color.BLACK)
-        row.tooltip_text = str(choice.details)
-        style_control(row)
-        rows.add_child(row)
-        row.pressed.connect(func(): choose_production(index))
+    parent.add_child(menu)
+    menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    menu.call("reset_choices")
+    var choices: Array = data.production_choices
+    for index in range(choices.size()):
+        var choice: Dictionary = choices[index]
+        var estimate := "Ongoing" if choice.kind == "wealth" else str(choice.turns)
+        menu.call("add_choice", index, str(choice.name), estimate, str(choice.details), production_choice_icon(choice))
+    menu.call("show_empty_if_needed")
+    var city_id := int(data.id)
+    menu.connect("choice_selected", func():
+        var index: int = menu.call("selected_index")
+        if index >= 0 and index < choices.size():
+            choose.call(city_id, str(choices[index].name))
+    )
+    return menu
 
 
 func close_city() -> void:
     visible = false
+    displayed_city = -1
+    shell.city_feedback = ""
     shell.get_node("CanvasLayer/GameHUD").visible = true
 
 
-func show_city() -> void:
-    background("Art/city screen/background.pcx", false)
+func show_city(data: Variant) -> void:
+    var old_scroll := 0
+    var old_menu := get_node_or_null("MenuFrame")
+    if visible and data is Dictionary and displayed_city == int(data.id) and old_menu != null:
+        old_scroll = old_menu.scroll_body().scroll_vertical
     shell.get_node("CanvasLayer/GameHUD").visible = false
     shell.advisor_panel.visible = false
-    var data = JSON.parse_string(shell.game.city_interface(shell.selected_city))
+    var menu := menu_frame(str(data.name) if data is Dictionary else "City", 984.0)
     if not data is Dictionary:
-        text("City information is unavailable.", rect(250, 300, 500, 80), Color.WHITE, 18)
-        close_button()
+        displayed_city = -1
+        menu.body.add_child(menu.label("City information is unavailable."))
+        menu.bind_cancel(menu.action(menu.footer, "Close", close_city))
         return
-    var city_map_data = shell.game.city_map_data(shell.selected_city)
-    if city_map_data.size() == 2:
-        var map_frame = Control.new()
-        map_frame.position = rect(0, 90, 1024, 419).position
-        map_frame.size = Vector2(1024, 419)
-        map_frame.clip_contents = true
-        map_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-        add_child(map_frame)
-        var city_map = ClassDB.instantiate("PythonMapView")
-        map_frame.add_child(city_map)
-        city_map.position = Vector2.ZERO
-        city_map.set_view_size(1024.0, 419.0)
-        city_map.set_render_data(city_map_data[0], city_map_data[1])
-        city_map.set_process_input(false)
-
-    centered_text(str(data.name), rect(302, 2, 406, 34), 24)
-    centered_text(number(data.gold) + " GOLD     " + str(data.government).to_upper(), rect(302, 39, 406, 24), 13)
-    centered_text("POP " + number(data.population) + "     " + str(data.date), rect(302, 61, 406, 24), 13)
-    button("<", rect(306, 17, 54, 58), func(): browse_city(-1))
-    button(">", rect(650, 17, 54, 58), func(): browse_city(1))
-    button("X", rect(944, 8, 58, 58), close_city)
-    text("CULTURE  " + number(data.culture_per_turn) + " per turn", rect(716, 3, 215, 26), Color.BLACK, 13)
-    text("Total: " + number(data.culture) + "/" + number(data.culture_target), rect(718, 58, 180, 22), Color.BLACK, 12)
-    text("STRATEGIC RESOURCES", rect(8, 3, 245, 22), Color.BLACK, 12)
-    var strategic = 0
-    var luxuries = 0
-    for resource in data.resources:
-        if int(resource.kind) == 2:
-            resource_icon(int(resource.icon), rect(10 + strategic * 52, 28, 40, 40))
-            centered_text(number(resource.count), rect(10 + strategic * 52, 66, 40, 18), 12)
-            strategic += 1
-        elif int(resource.kind) == 1:
-            var y = 538 + luxuries * 34
-            text("(" + number(resource.count) + ")", rect(161, y, 30, 28), Color.BLACK, 12)
-            resource_icon(int(resource.icon), rect(192, y, 28, 28))
-            text(str(resource.name), rect(221, y + 3, 58, 25), Color.BLACK, 10)
-            luxuries += 1
-
-    var residents = data.residents
-    var spacing = min(48.0, 960.0 / max(1, residents.size()))
-    var start = 512.0 - (residents.size() - 1) * spacing / 2.0
-    var era = clampi(int(data.era), 0, 3)
-    for index in range(residents.size()):
-        city_resident(residents[index], index, era, rect(start + index * spacing, 433, 48, 48))
-
-    text("IMPROVEMENTS", rect(8, 511, 140, 22), Color.BLACK, 11)
-    var row = 0
-    for building in data.buildings:
-        var y = 536 + row * 28
-        building_icon(int(building.icon), rect(8, y, 26, 26))
-        text(str(building.name), rect(36, y + 2, 112, 25), Color.BLACK, 11)
-        row += 1
-    text("LUXURIES", rect(161, 511, 115, 22), Color.BLACK, 11)
-    if luxuries == 0:
-        text("None connected", rect(161, 538, 115, 25), Color.BLACK, 11)
-
-    var production = data.production
-    text("PRODUCTION  " + number(production.gross) + " per turn", rect(290, 510, 250, 24), Color.BLACK, 12)
-    yield_icons([production.lost, production.useful], [Rect2(160, 5, 22, 22), Rect2(129, 5, 22, 22)],
-        rect(460, 524, 400, 22))
-    if production.cost != null:
-        storage_icons(int(production.stored), int(production.cost), Rect2(129, 5, 22, 22),
-            Rect2(253, 5, 22, 22), rect(790, 585, 100, 80))
-    var food = data.food
-    text("FOOD  " + number(food.produced) + " per turn", rect(290, 554, 250, 24), Color.BLACK, 12)
-    yield_icons([food.consumed, max(0, int(food.surplus))], [Rect2(223, 7, 20, 20), Rect2(191, 7, 20, 20)],
-        rect(290, 571, 488, 22))
-    storage_icons(int(food.stored), int(food.box), Rect2(191, 7, 20, 20), Rect2(284, 7, 20, 20),
-        rect(790, 670, 100, 80))
-    var growth = "Not growing" if food.turns == null else ("Starving" if int(food.turns) < 0 else "Growth in " + number(food.turns) + " turns")
-    text(growth, rect(790, 558, 115, 25), Color.BLACK, 11)
-
-    var commerce = data.commerce
-    text("COMMERCE", rect(290, 611, 180, 23), Color.BLACK, 12)
-    city_icon(Rect2(95, 2, 30, 30), rect(290, 627, 25, 25))
-    yield_icons([commerce.taxes], [Rect2(64, 2, 29, 29)], rect(490, 627, 185, 25))
-    text(number(commerce.taxes) + " gold (" + str(10 - int(commerce.science_rate) - int(commerce.luxury_rate)) + "0%)",
-        rect(685, 629, 100, 23), Color.BLACK, 11)
-    city_icon(Rect2(34, 2, 29, 29), rect(685, 658, 25, 25))
-    yield_icons([commerce.beakers], [Rect2(64, 2, 29, 29)], rect(490, 658, 185, 25))
-    text(number(commerce.beakers) + " (" + str(commerce.science_rate) + "0%)", rect(718, 660, 67, 23), Color.BLACK, 11)
-    city_icon(Rect2(373, 2, 29, 29), rect(290, 690, 24, 24))
-    yield_icons([commerce.happiness], [Rect2(64, 2, 29, 29)], rect(490, 690, 185, 25))
-    text(number(commerce.happiness) + " (" + str(commerce.luxury_rate) + "0%)", rect(718, 692, 67, 23), Color.BLACK, 11)
-    text("Corruption: " + number(commerce.corrupted), rect(320, 629, 160, 23), Color.BLACK, 11)
-
-    var production_button = TextureButton.new()
-    production_button.position = rect(906, 515, 114, 95).position
-    production_button.size = Vector2(114, 95)
-    production_button.ignore_texture_size = true
-    production_button.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
-    production_button.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-    production_button.texture_normal = classic("Art/city screen/ProdButton.pcx", Rect2(1, 0, 114, 95))
-    production_button.texture_hover = classic("Art/city screen/ProdButton.pcx", Rect2(116, 0, 115, 95))
-    production_button.texture_pressed = classic("Art/city screen/ProdButton.pcx", Rect2(231, 0, 115, 95))
-    production_button.tooltip_text = "Choose another unit or building"
-    add_child(production_button)
-    production_button.pressed.connect(func(): show_production_menu(data))
-    city_production_icon(production, rect(913, 519, 88, 80), int(data.owner))
-    centered_text(str(production.name), rect(902, 607, 110, 36), 12)
-    var complete = "Converts to gold" if production.kind == "wealth" else "No completion"
-    if production.turns != null:
-        complete = "Complete in " + number(production.turns) + " turns"
-    centered_text(complete, rect(902, 643, 110, 35), 10)
-    centered_text("Click picture to change", rect(902, 684, 112, 25), 10)
-    var hurry = button("Hurry", rect(902, 737, 112, 25), shell.hurry_production)
-    hurry.disabled = production.cost == null
-
-    var resident_options = copy_options(shell.get_node("CanvasLayer/AdvisorPanel/ResidentOptions"), rect(8, 687, 132, 28))
-    resident_options.item_selected.connect(shell.select_resident)
-    copy_options(shell.get_node("CanvasLayer/AdvisorPanel/CitizenOptions"), rect(142, 687, 137, 28))
-    button("Assign citizen", rect(8, 721, 271, 28), shell.apply_citizen)
-    text("GARRISON", rect(290, 719, 85, 22), Color.BLACK, 10)
-    for index in range(data.garrison.size()):
-        var unit = data.garrison[index]
-        var icon = unit_icon(int(unit.icon), rect(375 + index * 35, 718, 32, 32))
-        icon.tooltip_text = str(unit.name) + "  HP " + number(unit.hp) + "/" + number(unit.max_hp) + "  Moves " + str(unit.movement)
+    displayed_city = int(data.id)
+    var screen := CITY_SCREEN.new()
+    screen.menu = menu
+    screen.interface = self
+    screen.shell = shell
+    screen.build(data)
+    if old_scroll > 0:
+        var scroll: ScrollContainer = menu.scroll_body()
+        await get_tree().process_frame
+        await get_tree().process_frame
+        if is_instance_valid(scroll):
+            scroll.scroll_vertical = old_scroll
 
 
-func show_domestic() -> void:
-    background("Art/Advisors/domestic.pcx")
-    title("Domestic Advisor")
-    portrait("DOMESTIC")
-    panel(rect(75, 75, 300, 112), Color(0.48, 0.78, 0.38, 0.72))
-    panel(rect(375, 75, 165, 112), Color(0.86, 0.52, 0.36, 0.72))
-    text(shell.game.command("economy"), rect(83, 82, 445, 155), Color.BLACK, 13)
-    var science_value = shell.get_node("CanvasLayer/AdvisorPanel/ScienceRate").value
-    var luxury_value = shell.get_node("CanvasLayer/AdvisorPanel/LuxuryRate").value
-    text("Science " + str(int(science_value * 10)) + "%", rect(545, 85, 180, 26), Color.BLACK, 14)
-    var science = HSlider.new()
-    science.position = rect(545, 112, 220, 24).position
-    science.size = Vector2(220, 24)
-    science.min_value = 0
-    science.max_value = 10
-    science.step = 1
-    science.value = science_value
-    add_child(science)
-    science.value_changed.connect(func(value):
-        shell.get_node("CanvasLayer/AdvisorPanel/ScienceRate").value = value
-        shell.apply_economy()
+func city_command_report(command: String) -> String:
+    var response: String = shell.game.command(command)
+    var turn_marker := response.find(" | Turn ")
+    if turn_marker >= 0:
+        var status_line := response.rfind("\n", turn_marker)
+        if status_line >= 0:
+            return response.left(status_line)
+    return response
+
+
+func confirm_city_hurry(data: Dictionary, from_map := false) -> void:
+    var city_id := int(data.id)
+    var quote := city_command_report("hurrycost %d" % city_id)
+    var dialog := ConfirmationDialog.new()
+    dialog.name = "CityHurryConfirmation"
+    dialog.title = "Hurry production"
+    dialog.dialog_text = "%s — %s\n%s" % [data.name, data.production.name, quote.trim_prefix("Native command error: ")]
+    var can_hurry := quote.begins_with("Hurry cost:")
+    if can_hurry:
+        dialog.ok_button_text = "Hurry"
+    else:
+        dialog.ok_button_text = "Close"
+        dialog.get_cancel_button().hide()
+    var parent: Node = shell if from_map else self
+    parent.add_child(dialog)
+    dialog.canceled.connect(dialog.queue_free)
+    dialog.confirmed.connect(func():
+        dialog.queue_free()
+        if not can_hurry:
+            return
+        var latest = JSON.parse_string(shell.game.city_interface(city_id))
+        if not latest is Dictionary or latest.turn != data.turn or latest.production.name != data.production.name:
+            return
+        if not from_map and shell.selected_city != city_id:
+            return
+        if city_command_report("hurrycost %d" % city_id) != quote:
+            shell.report_city_action("The hurry cost changed.", from_map)
+            return
+        if from_map:
+            shell.apply_map_hurry(city_id)
+        else:
+            shell.hurry_production()
     )
-    text("Luxury " + str(int(luxury_value * 10)) + "%", rect(545, 142, 180, 26), Color.BLACK, 14)
-    var luxury = HSlider.new()
-    luxury.position = rect(545, 169, 220, 24).position
-    luxury.size = Vector2(220, 24)
-    luxury.min_value = 0
-    luxury.max_value = 10
-    luxury.step = 1
-    luxury.value = luxury_value
-    add_child(luxury)
-    luxury.value_changed.connect(func(value):
-        shell.get_node("CanvasLayer/AdvisorPanel/LuxuryRate").value = value
-        shell.apply_economy()
+    dialog.popup_centered()
+
+
+func confirm_city_abandonment(data: Dictionary, from_map := false) -> void:
+    var city_id := int(data.id)
+    var turn := int(data.turn)
+    var command := "abandonquote %d" % city_id
+    var quote := city_command_report(command)
+    var can_abandon := quote.begins_with("Abandon ")
+    var dialog := ConfirmationDialog.new()
+    dialog.name = "CityAbandonConfirmation"
+    dialog.title = "Abandon city"
+    dialog.dialog_text = quote.trim_prefix("Native command error: ")
+    dialog.ok_button_text = "Abandon city" if can_abandon else "Close"
+    dialog.get_cancel_button().visible = can_abandon
+    var parent: Node = shell if from_map else self
+    parent.add_child(dialog)
+    dialog.canceled.connect(dialog.queue_free)
+    dialog.confirmed.connect(func():
+        dialog.queue_free()
+        if not can_abandon or (not from_map and shell.selected_city != city_id):
+            return
+        if city_command_report(command) != quote:
+            shell.report_city_action("The city changed. Review the current abandonment warning.", from_map)
+            return
+        shell.abandon_city(city_id, turn, Vector2i(int(data.x), int(data.y)), from_map)
     )
-    text(shell.game.command("cities"), rect(75, 280, 850, 390), Color.BLACK, 14)
-    close_button()
+    dialog.popup_centered()
 
 
-func show_science() -> void:
-    background("Art/Advisors/science_ancient.pcx")
-    title("Science Advisor")
-    portrait("SCIENCE")
-    text(shell.game.command("research"), rect(55, 90, 700, 210), Color.BLACK, 15)
-    copy_options(shell.get_node("CanvasLayer/AdvisorPanel/ResearchOptions"), rect(55, 320, 500, 38))
-    button("Research", rect(55, 370, 180, 36), shell.apply_research)
-    text("Choose a technology to research.", rect(55, 420, 700, 90), Color.BLACK, 14)
-    close_button()
+func show_domestic(data: Dictionary, open_government: bool) -> void:
+    var menu := menu_frame("Domestic Advisor", 860.0)
+    var panel := DOMESTIC_PANEL.new()
+    menu.body.add_child(panel)
+    panel.build(self, menu, data, open_government)
+
+
+func modal_shade() -> void:
+    var shade := ColorRect.new()
+    shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    shade.color = Color(0.03, 0.02, 0.01, 0.76)
+    add_child(shade)
+    move_child(shade, 0)
+
+
+func menu_frame(caption: String, width: float) -> CenterContainer:
+    clear_panel()
+    modal_shade()
+    var menu := MENU_FRAME.new()
+    menu.name = "MenuFrame"
+    add_child(menu)
+    menu.build(caption, width)
+    return menu
+
+
+func show_game_menu() -> void:
+    var menu := menu_frame("Game Menu", 286.0)
+    menu.action(menu.body, "Save Game", shell.open_save_dialog)
+    menu.action(menu.body, "Load Game", shell.open_load_dialog)
+    menu.action(menu.body, "Map Options", func(): show_map_options(true))
+    menu.action(menu.body, "Advisors", show_advisors)
+    var report_caption := "Turn Report (New)" if shell.turn_report_unread else "Turn Report"
+    var report: Button = menu.action(menu.body, report_caption, show_turn_report)
+    report.disabled = shell.turn_report.is_empty()
+    if shell.unit_data.get("observer", false):
+        if shell.observer_turns_remaining > 0:
+            menu.action(menu.body, "Pause Fast Forward", pause_observer)
+        elif shell.unit_data.get("observer_ready", false):
+            menu.action(menu.body, "Fast Forward…", show_observer_setup.bind(false))
+        menu.action(menu.body, "Resume Playing", shell.set_observer_mode.bind(false))
+    elif shell.unit_data.get("active", false) and shell.unit_data.get("victory", {}).is_empty():
+        menu.action(menu.body, "Observer Mode…", show_observer_setup.bind(true))
+    menu.action(menu.body, "Preferences", func(): shell.show_preferences(self))
+    menu.action(menu.body, "Keyboard Shortcuts", show_keyboard_shortcuts)
+    menu.action(menu.body, "Return to Main Menu", func(): shell.confirm_leave_campaign(false))
+    menu.action(menu.body, "Quit Game", func(): shell.confirm_leave_campaign(true))
+    menu.action(menu.footer, "Resume Game", func(): visible = false)
+
+
+func show_keyboard_shortcuts() -> void:
+    var menu := menu_frame("Keyboard Shortcuts", 490.0)
+    menu.body.add_child(menu.label("Step · Numpad 1–9 except 5, arrows, Home, End, PgUp, PgDn"))
+    menu.body.add_child(menu.label("Pan · Arrows while observing or with no unit selected"))
+    menu.body.add_child(menu.label("Go To · G    Rebase · R    Cancel targeting · Esc"))
+    menu.body.add_child(menu.label("Found City or Bombard · B    Fortify · F    Center · C"))
+    menu.body.add_child(menu.label("Automate · A    Explore · E    Disband · D    Wait · W    Next Unit · N"))
+    menu.body.add_child(menu.label("Skip · Space or S    Next Turn · E with no unit selected"))
+    menu.body.add_child(menu.label("Next Turn when no units need orders · Enter or Space"))
+    menu.body.add_child(menu.label("Save · Ctrl+S    Load · Ctrl+L    Preferences · Ctrl+P"))
+    menu.body.add_child(menu.label("Game Menu · Ctrl+M    Return to Main Menu · Ctrl+Q"))
+    menu.body.add_child(menu.label("Map Grid · Ctrl+G    Unit Animations · Caps Lock"))
+    menu.body.add_child(menu.label("City Screen · Left or Right to browse cities, Esc to close"))
+    menu.action(menu.footer, "Back", show_game_menu)
+
+
+func show_observer_setup(entering: bool) -> void:
+    var menu := menu_frame("Observer Mode" if entering else "Fast Forward", 380.0)
+    menu.body.add_child(menu.label("The AI plays every civilization. Enter 0 to advance one turn at a time."))
+    var turns := SpinBox.new()
+    turns.name = "ObserverTurns"
+    turns.min_value = 0
+    turns.max_value = 10000
+    turns.value = 100
+    turns.suffix = "turns"
+    menu.body.add_child(turns)
+    menu.action(menu.footer, "Cancel", show_game_menu)
+    menu.action(menu.footer, "Observe" if entering else "Start", func():
+        turns.apply()
+        if entering:
+            shell.set_observer_mode(true, int(turns.value))
+        else:
+            shell.observer_turns_remaining = int(turns.value)
+            hide()
+            shell.refresh_unit_hud()
+    )
+
+
+func pause_observer() -> void:
+    shell.observer_turns_remaining = 0
+    shell.refresh_unit_hud()
+    show_game_menu()
+
+
+func show_turn_report() -> void:
+    shell.turn_report_unread = false
+    show_report("Turn Report", shell.turn_report)
+
+
+func show_advisors() -> void:
+    var menu := menu_frame("Advisors", 470.0)
+    var actions: GridContainer = menu.action_grid()
+    menu.action(actions, "Domestic", shell.show_economy)
+    menu.action(actions, "Science", shell.show_research)
+    for page in ["trade", "military", "foreign", "culture", "wonders", "demographics"]:
+        menu.action(actions, "Cultural" if page == "culture" else page.capitalize(),
+            shell.show_civilization_report.bind(page))
+    menu.action(menu.footer, "Back", show_game_menu)
+
+
+func show_civilization_report(page: String, tab: String, data: Dictionary) -> void:
+    REPORTS_PANEL.new().show_report(self, page, tab, data)
+
+
+func show_palace() -> void:
+    if palace_menu != null:
+        clear_panel()
+        modal_shade()
+        palace_menu.show()
+        return
+    var canvas: Control = ClassDB.instantiate("PalaceCanvas")
+    var error: String = canvas.configure(shell.game)
+    if not error.is_empty():
+        canvas.free()
+        show_report("Palace unavailable", error)
+        return
+    palace_menu = menu_frame("Palace", 820.0)
+    palace_canvas = canvas
+    canvas.name = "PalaceCanvas"
+    canvas.clip_contents = true
+    palace_menu.body.add_child(canvas)
+    canvas.mouse_exited.connect(canvas.clear_preview)
+    size_palace()
+    var styles: Array = canvas.styles()
+    var group := ButtonGroup.new()
+    for index in styles.size():
+        var style: Dictionary = styles[index]
+        var button := TextureButton.new()
+        button.name = str(style.name)
+        button.tooltip_text = str(style.name).capitalize()
+        button.texture_normal = style.normal
+        button.texture_hover = style.hover
+        button.texture_pressed = style.pressed
+        button.ignore_texture_size = true
+        button.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+        button.custom_minimum_size.y = 42.0
+        button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        button.toggle_mode = true
+        button.button_group = group
+        button.set_pressed_no_signal(index == 0)
+        button.pressed.connect(canvas.activate_style.bind(index))
+        palace_menu.footer.add_child(button)
+    var close: Button = palace_menu.action(palace_menu.footer, "Close", func():
+        canvas.clear_preview()
+        visible = false
+    )
+    var escape := InputEventAction.new()
+    escape.action = &"ui_cancel"
+    close.shortcut = Shortcut.new()
+    close.shortcut.events = [escape]
+
+
+func size_palace() -> void:
+    if palace_canvas == null:
+        return
+    var height := minf((size.x - 80.0) * 0.75, size.y - 155.0)
+    palace_canvas.custom_minimum_size.y = maxf(80.0, height)
+    palace_canvas.queue_redraw()
+
+
+func reset_palace() -> void:
+    if palace_menu != null:
+        remove_child(palace_menu)
+        palace_menu.queue_free()
+        palace_menu = null
+        palace_canvas = null
+
+
+func show_victory_status(data: Dictionary) -> void:
+    var menu := menu_frame("Victory Status", 750.0)
+    var background := classic("Art/histograph-win5_final.pcx", Rect2(110, 30, 895, 700))
+    menu.use_classic_frame(background, Vector2(42, 48))
+    var standings := GridContainer.new()
+    standings.columns = 3
+    standings.add_theme_constant_override("h_separation", 14)
+    standings.add_theme_constant_override("v_separation", 7)
+    menu.body.add_child(standings)
+    add_victory_row(menu, standings, ["To Win", str(data.civilization), "Top Rival"], 17)
+    for section in data.sections:
+        add_victory_row(menu, standings, [str(section[0]), "", ""], 18)
+        for row in section[1]:
+            var columns := PackedStringArray()
+            for index in [0, 2, 4]:
+                var name := str(row[index])
+                var value := str(row[index + 1])
+                columns.append((name + " " + value).strip_edges())
+            add_victory_row(menu, standings, columns, 14)
+    menu.action(menu.footer, "Space Race", show_space_race.bind(data))
+    menu.bind_cancel(menu.action(menu.footer, "Close", hide))
+
+
+func add_victory_row(menu: CenterContainer, standings: GridContainer, columns: PackedStringArray, font_size: int) -> void:
+    for text in columns:
+        var cell: Label = menu.label(text, font_size)
+        cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        standings.add_child(cell)
+
+
+func show_space_race(data: Dictionary) -> void:
+    var menu := menu_frame("Space Race", 560.0)
+    var artwork := classic("Art/SpaceShip/SHIPbackground.pcx")
+    add_menu_portrait(menu, artwork, "SpaceRaceArtwork", 185.0)
+    for line in data.space_race:
+        menu.body.add_child(menu.label(str(line)))
+    menu.action(menu.footer, "Victory Status", shell.show_victory)
+    var launch: Button = menu.action(menu.footer, "Launch Spaceship", shell.launch_spaceship)
+    launch.disabled = not data.can_launch
+    menu.bind_cancel(menu.action(menu.footer, "Close", hide))
+
+
+func show_dawn(data: Dictionary) -> void:
+    var menu := menu_frame("Dawn of Civilization", 560.0)
+    if popup_art == null:
+        popup_art = load_popup_art()
+    menu.use_classic_frame(popup_art, Vector2(61, 44))
+    var greeting: Label = menu.label("%s · %s leads %s" % [data.date, data.leader, data.civilization], 17)
+    greeting.name = "DawnGreeting"
+    menu.body.add_child(greeting)
+    menu.body.add_child(menu.label("Your people have learned farming, road-building, and irrigation. They are ready to build their first city."))
+    if not data.traits.is_empty():
+        menu.body.add_child(menu.label("Traits · " + ", ".join(data.traits)))
+    if not data.technologies.is_empty():
+        var technologies: Label = menu.label("Starting technologies · " + ", ".join(data.technologies))
+        technologies.name = "DawnTechnologies"
+        menu.body.add_child(technologies)
+    var button: Button = menu.action(menu.footer, "Begin", func():
+        hide()
+        shell.preview_audio("UI", "buttons.button_ok")
+    )
+    button.name = "BeginCivilization"
+    button.grab_focus.call_deferred()
+
+
+func show_victory_result(result: Dictionary) -> void:
+    var menu := menu_frame("Victory" if result.human_won else "Game Over", 480.0)
+    if popup_art == null:
+        popup_art = load_popup_art()
+    menu.use_classic_frame(popup_art, Vector2(61, 44))
+    var description := "%s won by %s" % [result.name, result.kind]
+    if result.turn != null:
+        description += " on turn %d" % int(result.turn)
+    menu.body.add_child(menu.label(description + ".\nThe final score is recorded even if you keep playing."))
+    menu.action(menu.footer, "Return to Main Menu", shell.confirm_leave_campaign.bind(false))
+    var keep_playing: Button = menu.action(menu.footer, "Keep Playing", func(): visible = false)
+    keep_playing.grab_focus.call_deferred()
+
+
+func advisor_popup(caption: String, advisor: String, era: int, mood: int) -> CenterContainer:
+    var menu := menu_frame(caption, 390.0)
+    if popup_art == null:
+        popup_art = load_popup_art()
+    menu.use_classic_frame(popup_art, Vector2(61, 44))
+    var crop := Rect2(1 + mood * 150, (era + 1) * 150 - 110, 149, 110)
+    var portrait: Texture2D = atlas.load_classic("Art/SmallHeads/popup%s.pcx" % advisor, crop, false, false)
+    add_menu_portrait(menu, portrait, "PopupAdvisorPortrait", 110.0)
+    return menu
+
+
+func show_war_order(action: String, quote: Dictionary, confirm: Callable) -> void:
+    var menu := advisor_popup("Foreign Advisor", "FOREIGN", int(quote.era), 1)
+    var bombard := action == "bombard"
+    var order := "Bombarding this target" if bombard else "Moving there"
+    var warning: Label = menu.label("%s will declare war on %s. Proceed?" % [order, quote.opponent])
+    warning.name = "WarOrderWarning"
+    menu.body.add_child(warning)
+    var cancel: Button = menu.action(menu.footer, "Cancel", hide)
+    var escape := InputEventAction.new()
+    escape.action = &"ui_cancel"
+    cancel.shortcut = Shortcut.new()
+    cancel.shortcut.events = [escape]
+    cancel.grab_focus.call_deferred()
+    var caption := "Declare War and Bombard" if bombard else "Declare War and Move"
+    menu.action(menu.footer, caption, func():
+        hide()
+        confirm.call()
+    )
+
+
+func show_military_notice(event: Array, acknowledge: Callable) -> void:
+    var menu := advisor_popup("Military Advisor", "MILITARY", int(event[2]), int(event[3]))
+    menu.body.add_child(menu.label(str(event[1])))
+    var button: Button = menu.action(menu.footer, "Continue", func():
+        visible = false
+        acknowledge.call()
+    )
+    button.grab_focus.call_deferred()
+
+
+func show_riot_warning(warning: Dictionary) -> void:
+    var menu := advisor_popup("Domestic Advisor", "DOMESTIC", int(warning.era), 1)
+    menu.body.add_child(menu.label("%s will riot. End the turn anyway?" % warning.name))
+    var cancel: Button = menu.action(menu.footer, "Keep Playing", func(): visible = false)
+    var escape := InputEventAction.new()
+    escape.action = &"ui_cancel"
+    cancel.shortcut = Shortcut.new()
+    cancel.shortcut.events = [escape]
+    menu.action(menu.footer, "End Turn", func():
+        visible = false
+        shell.confirm_riot_warning(int(warning.turn))
+    )
+    cancel.grab_focus.call_deferred()
+
+
+func load_popup_art() -> Texture2D:
+    var sheet := classic("Art/popupborders.pcx")
+    if sheet == null:
+        return null
+    var source := sheet.get_image()
+    if source.get_width() < 436 or source.get_height() < 135:
+        return null
+    # The original nine patches have one-pixel gutters.
+    var patches := Image.create_empty(183, 132, false, Image.FORMAT_RGBA8)
+    for row in 3:
+        for column in 3:
+            var region := Rect2i(251 + column * 62, 1 + row * 45, 61, 44)
+            patches.blit_rect(source, region, Vector2i(column * 61, row * 44))
+    return ImageTexture.create_from_image(patches)
+
+
+func show_map_options(from_game_menu := false) -> void:
+    var menu := menu_frame("Map Options", 390.0)
+    var map: Node = shell.game.get_node("Map")
+    menu.body.add_child(menu.label(shell.game.map_options_report()))
+    var grid := CheckButton.new()
+    grid.name = "ShowGrid"
+    grid.text = "Show grid (Ctrl+G)"
+    grid.button_pressed = shell.show_map_grid
+    menu.style_button(grid)
+    menu.body.add_child(grid)
+    grid.toggled.connect(shell.set_map_grid)
+    if shell.unit_data.get("observer", false):
+        var coordinates := CheckButton.new()
+        coordinates.name = "TileCoordinates"
+        coordinates.text = "Show tile coordinates"
+        coordinates.button_pressed = map.shows_tile_coordinates()
+        menu.style_button(coordinates)
+        menu.body.add_child(coordinates)
+        coordinates.toggled.connect(map.set_tile_coordinates)
+    var resources := CheckButton.new()
+    resources.name = "ShowResources"
+    resources.text = "Show undiscovered resources"
+    resources.button_pressed = shell.show_undiscovered_resources
+    menu.style_button(resources)
+    menu.body.add_child(resources)
+    resources.toggled.connect(shell.set_map_resources)
+    var animations := CheckButton.new()
+    animations.name = "AnimateUnits"
+    animations.text = "Animate units"
+    animations.button_pressed = shell.animate_units
+    menu.style_button(animations)
+    menu.body.add_child(animations)
+    animations.toggled.connect(shell.set_unit_animations)
+    var zoom: Button = menu.action(menu.body, "", shell.toggle_map_zoom)
+    zoom.name = "MapZoom"
+    zoom.text = "Toggle zoom (Z) · %d%%" % roundi(map.map_zoom() * 100.0)
+    zoom.pressed.connect(func(): zoom.text = "Toggle zoom (Z) · %d%%" % roundi(map.map_zoom() * 100.0))
+    menu.action(menu.body, "Map Report", func(): shell.show_advisor("map"))
+    if from_game_menu:
+        menu.action(menu.footer, "Back", show_game_menu)
+    menu.action(menu.footer, "Close", func(): visible = false)
+
+
+func show_science(data: Dictionary, layout: int, feedback: String, offset: Vector2i) -> void:
+    SCIENCE_PANEL.new().show(self, data, layout, feedback, offset)
+
+
+func show_research_prompt(data: Dictionary, feedback: String) -> void:
+    SCIENCE_PANEL.new().show_prompt(self, data, feedback)
 
 
 func contact_civilization() -> String:
@@ -519,44 +699,132 @@ func contact_civilization() -> String:
     return str(options.get_item_metadata(options.selected))
 
 
-func show_diplomacy() -> void:
-    background("Art/Diplomacy/talk_offer.pcx")
-    var civilization = contact_civilization()
-    title("Diplomacy", Color.WHITE)
-    if not civilization.is_empty():
-        leader(shell.game.civilization_pedia(civilization))
-    text(shell.advisor_report.text, rect(300, 325, 440, 120), Color.BLACK, 14)
-    var contacts = copy_options(shell.get_node("CanvasLayer/AdvisorPanel/ContactOptions"), rect(300, 450, 440, 36))
-    contacts.item_selected.connect(func(_index):
-        shell.show_diplomacy()
+func add_menu_portrait(menu: CenterContainer, value: Texture2D, node_name: String, height: float) -> void:
+    if value == null:
+        return
+    var image := TextureRect.new()
+    image.name = node_name
+    image.texture = value
+    image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    image.custom_minimum_size.y = height
+    menu.body.add_child(image)
+
+
+func add_diplomacy_portrait(menu: CenterContainer, leader: Dictionary) -> void:
+    if leader.is_empty():
+        return
+    var era := int(leader.era)
+    var path: String = leader.portrait
+    var value: Texture2D
+    if path.is_empty():
+        value = atlas.load_leader(leader.race, era)
+    else:
+        value = campaign_texture(path.replace("\\", "/"), Rect2(era * 115, 115, 115, 115))
+    add_menu_portrait(menu, value, "DiplomacyPortrait", 164.0)
+    if not str(leader.leader).is_empty():
+        var caption: Label = menu.label(str(leader.leader))
+        caption.name = "DiplomacyLeader"
+        caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        menu.body.add_child(caption)
+
+
+func show_diplomacy(data: Dictionary) -> void:
+    var options := shell.get_node("CanvasLayer/AdvisorPanel/ContactOptions") as OptionButton
+    var contact: Dictionary = data.contacts[options.selected] if options.selected >= 0 else {}
+    var title := "Diplomacy" if contact.is_empty() else "Diplomacy with %s" % contact.name
+    var menu := menu_frame(title, 430.0)
+    add_diplomacy_portrait(menu, contact)
+    var contacts := add_menu_options(menu, options, "No civilizations met")
+    contacts.name = "DiplomacyContact"
+    contacts.item_selected.connect(func(_index): shell.show_diplomacy())
+    var met := not contact.is_empty()
+    var at_war: bool = contact.get("at_war", false)
+    var refuses: bool = met and not contact.accepts_contact
+    var active := met and bool(data.active)
+    var status_text := ""
+    if contact.get("locked_war", false):
+        status_text = "This scenario locks these civilizations at war."
+    elif contact.get("locked_peace", false):
+        status_text = "This scenario locks these civilizations at peace."
+    elif refuses:
+        status_text = "Their leader refuses to negotiate."
+    if not status_text.is_empty():
+        var status: Label = menu.label(status_text)
+        status.name = "DiplomacyStatus"
+        menu.body.add_child(status)
+    var actions: GridContainer = menu.action_grid()
+    var negotiation := "Negotiate Peace" if at_war else "Negotiate Trade"
+    if refuses:
+        negotiation = "Request an Audience"
+    var negotiate: Button = menu.action(actions, negotiation, show_negotiation)
+    var peace: Button = menu.action(actions, "Sign Peace", shell.sign_peace)
+    var war: Button = menu.action(actions, "Declare War",
+        show_diplomatic_war_warning.bind(str(contact.get("name", "")), int(data.turn), int(data.era)))
+    var passage: Button = menu.action(actions, "Right of Passage", shell.grant_passage)
+    negotiate.disabled = not active
+    peace.disabled = not active or not at_war or refuses
+    war.disabled = not active or at_war or bool(contact.get("locked_peace", false))
+    passage.disabled = not active or not bool(contact.get("can_offer_passage", false))
+    menu.action(menu.footer, "Close", func(): visible = false)
+
+
+func show_diplomatic_war_warning(civilization: String, turn: int, era: int) -> void:
+    var menu := advisor_popup("Military Advisor", "MILITARY", era, 1)
+    var warning: Label = menu.label("Declare war on %s?" % civilization)
+    warning.name = "DiplomaticWarWarning"
+    menu.body.add_child(warning)
+    var cancel: Button = menu.action(menu.footer, "Cancel", shell.show_diplomacy.bind(civilization))
+    var escape := InputEventAction.new()
+    escape.action = &"ui_cancel"
+    cancel.shortcut = Shortcut.new()
+    cancel.shortcut.events = [escape]
+    cancel.grab_focus()
+    menu.action(menu.footer, "Confirm Declaration", func():
+        if menu.is_visible_in_tree():
+            shell.confirm_diplomatic_war(civilization, turn)
     )
-    button("Negotiate Trade", rect(300, 500, 210, 36), show_negotiation)
-    button("Declare War", rect(300, 545, 210, 36), shell.declare_war)
-    button("Sign Peace", rect(520, 500, 210, 36), shell.sign_peace)
-    button("Right of Passage", rect(520, 545, 210, 36), shell.grant_passage)
-    button("Close", rect(410, 610, 210, 36), func(): visible = false)
 
 
 func show_negotiation() -> void:
-    background("Art/Diplomacy/counter.pcx")
-    var civilization = contact_civilization()
-    title("Trade with " + civilization, Color.WHITE)
-    if not civilization.is_empty():
-        leader(shell.game.civilization_pedia(civilization))
-    text(shell.game.command("contacts"), rect(300, 325, 440, 105), Color.BLACK, 14)
-    var passage = CheckBox.new()
-    passage.text = "Mutual right of passage"
-    passage.position = rect(310, 440, 420, 34).position
-    passage.size = Vector2(420, 34)
-    passage.add_theme_color_override("font_color", Color.BLACK)
-    add_child(passage)
-    passage.toggled.connect(func(_enabled): shell.grant_passage())
-    button("Sign Peace", rect(300, 500, 200, 36), shell.sign_peace)
-    button("Declare War", rect(520, 500, 200, 36), shell.declare_war)
-    button("Close", rect(410, 590, 200, 36), show_diplomacy)
+    open_trade(contact_civilization(), false)
 
 
 func show_trade_offer() -> void:
-    show_diplomacy()
-    button("Accept Offer", rect(300, 630, 200, 34), func(): shell.respond_to_trade("accept"))
-    button("Decline Offer", rect(520, 630, 200, 34), func(): shell.respond_to_trade("decline"))
+    open_trade("", true)
+
+
+func open_trade(civilization: String, incoming: bool) -> void:
+    var terms: Dictionary = JSON.parse_string(shell.game.trade_options(civilization))
+    if terms.has("error"):
+        var unavailable := menu_frame("Trade Offer" if incoming else "Negotiations", 460.0)
+        unavailable.body.add_child(unavailable.label(str(terms.error)))
+        if incoming:
+            unavailable.body.add_child(unavailable.label(shell.advisor_report.text))
+            unavailable.action(unavailable.footer, "Decline", finish_trade.bind("decline"))
+            unavailable.action(unavailable.footer, "Accept", finish_trade.bind("accept"))
+        else:
+            unavailable.action(unavailable.footer, "Back to Diplomacy", shell.show_diplomacy)
+        return
+    var title := "%s proposes a trade" % terms.name if incoming else "Trade with %s" % terms.name
+    var menu := menu_frame(title, 640.0)
+    add_diplomacy_portrait(menu, JSON.parse_string(shell.game.advisor_interface("diplomacy-leader", str(terms.name))))
+    var panel := TRADE_PANEL.new()
+    menu.add_child(panel)
+    panel.build(self, menu, terms)
+
+
+func show_trade_agreement(terms: Dictionary) -> void:
+    var menu := menu_frame("Agreement Accepted", 430.0)
+    add_diplomacy_portrait(menu, JSON.parse_string(shell.game.advisor_interface("diplomacy-leader", str(terms.name))))
+    menu.body.add_child(menu.label("The agreement with %s is in effect." % terms.name))
+    if terms.incoming:
+        menu.action(menu.footer, "Continue", finish_trade.bind("decline"))
+    else:
+        menu.action(menu.footer, "Back to Diplomacy", shell.show_diplomacy)
+        menu.action(menu.footer, "Close", func(): visible = false)
+
+
+func finish_trade(action: String) -> void:
+    visible = false
+    shell.respond_to_trade(action)

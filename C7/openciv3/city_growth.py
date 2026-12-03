@@ -6,11 +6,11 @@ from .building_rules import BuildingEffect
 from .cities import City, Resident
 from .citizen_allocation import allocate_citizens_result
 from .city_economy import CityFood, city_food
-from .citizen_moods import recalculate_moods
+from .citizen_moods import recalculate_moods_state
 from .corruption import corruption_levels
 from .game_state import GameState
 from .hydrology import Hydrology
-from .unit_lifecycle import remove_unit
+from .unit_lifecycle import remove_unit_state
 from .unit_rules import UnitOrder
 from .units import Unit
 
@@ -79,9 +79,13 @@ def can_join_city(game: GameState, unit: Unit, city: City) -> bool:
 
 
 def join_city(game: GameState, unit: Unit, city: City) -> None:
+    join_city_state(game, unit, city)
+
+
+def join_city_state(game: GameState, unit: Unit, city: City) -> tuple[GameState, City]:
+    city_index = next((index for index, other in enumerate(game.cities) if other.id == city.id), None)
     if ((unit.x, unit.y) != (city.x, city.y) or not can_join_city(game, unit, city)
-            or not any(other.id == unit.id for other in game.units)
-            or not any(other.id == city.id for other in game.cities)):
+            or not any(other.id == unit.id for other in game.units) or city_index is None):
         raise ValueError('This unit cannot join a city here')
     rules = game.scenario.rules
     citizen = next((i for i, kind in enumerate(rules.citizens) if kind.default_citizen), None)
@@ -89,10 +93,13 @@ def join_city(game: GameState, unit: Unit, city: City) -> None:
         raise ValueError('Joining requires a default citizen type')
     count = max(1, rules.units[unit.prototype].population_cost)
     city.residents.extend(Resident(citizen, unit.nationality, city.id) for _ in range(count))
+    game.cities[city_index] = city
     game.cities = allocate_citizens_result(game.scenario, game.cities, game.players, game.ownership, only_city=city.id)
-    city = next(other for other in game.cities if other.id == city.id)
-    remove_unit(game, unit)
-    recalculate_moods(game, city, corruption_levels(game)[city.id], enter_disorder=None)
+    game, _ = remove_unit_state(game, unit)
+    city = game.cities[city_index]
+    city, _ = recalculate_moods_state(game, city, corruption_levels(game)[city.id], enter_disorder=None)
+    game.cities[city_index] = city
+    return game, city
 
 
 def advance_city_growth(game: GameState, city: City, hydro: Hydrology | None = None) -> int:
@@ -135,6 +142,6 @@ def advance_city_growth_result(game: GameState, city: City, hydro: Hydrology | N
     city = game.cities[city_index]
     if corruption is None:
         corruption = corruption_levels(game, owner=city.owner)[city.id]
-    recalculate_moods(game, city, corruption, hydro=hydro, enter_disorder=None)
+    city, _ = recalculate_moods_state(game, city, corruption, hydro=hydro)
     city.food_stored = city.food_stored // 2 if granary else 0
     return city, population

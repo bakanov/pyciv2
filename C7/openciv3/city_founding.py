@@ -4,8 +4,7 @@ from random import Random
 
 from .building_rules import BuildingEffect
 from .cities import City, CityBuilding, Resident
-from .citizen_allocation import allocate_citizens_result
-from .citizen_moods import recalculate_moods
+from .citizen_moods import recalculate_moods_state
 from .city_culture import refresh_ownership_state
 from .city_roads import connect_city_roads
 from .corruption import corruption_levels
@@ -66,17 +65,11 @@ def found_city_state(game: GameState, settler: Unit, name: str, *, rng: Random) 
     game.world = replace(game.world, tiles=tuple(cleared if other == tile else other for other in game.world.tiles))
     game.world = connect_city_roads(game.world, (city,), game.players, rules)
     game.scenario.world = game.world
-    # A new center can have been worked by another city of the same owner.
-    for other in game.cities:
-        for resident in other.residents:
-            if resident.tile_worked == (city.x, city.y):
-                resident.tile_worked = None
-    game = refresh_ownership_state(game)
-    game.cities = allocate_citizens_result(game.scenario, game.cities, game.players, game.ownership)
+    game = refresh_ownership_state(game, allocate_unassigned=True)
     city = next(candidate for candidate in game.cities if candidate.id == city.id)
     workers = worker_production_types(game)
     corruption = corruption_levels(game)[city.id]
-    recalculate_moods(game, city, corruption, enter_disorder=None)
+    city, _ = recalculate_moods_state(game, city, corruption)
     city = choose_production(game, city, corruption, rng=rng,
                              worker_types=workers, founding_settler=settler.id).apply(city)
     city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)

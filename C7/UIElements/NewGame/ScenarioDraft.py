@@ -9,7 +9,7 @@ from py4godot.classes.ImageTexture import ImageTexture
 from py4godot.classes.Node import Node
 from py4godot.classes.Texture2D import Texture2D
 from openciv3.atlas import crop_region
-from openciv3.godot_media import set_scenario_media, load_descriptor
+from Textures.godot_media import set_scenario_media, load_descriptor
 from openciv3.media import MediaCatalog, TextureSpec, case_insensitive_file
 from openciv3.pedia import PediaIcons
 from openciv3.runtime import services

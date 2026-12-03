@@ -34,13 +34,12 @@ class DomesticCity:
         if not self.production_name:
             return 'No production selected'
         turns = self.production.turns
+        status = 'Stalled'
         if self.ongoing:
             status = 'Ongoing'
         elif self.production.population_needed is not None:
             status = f'Needs pop. {self.production.population_needed}'
-        elif turns is None:
-            status = 'Stalled'
-        else:
+        elif turns is not None:
             status = '1 turn' if turns == 1 else f'{turns} turns'
         return f'{self.production_name}\n{status}'
 
@@ -82,6 +81,7 @@ def domestic_report(game: GameState, owner: int) -> DomesticReport:
             continue
         fraction = corruption[city.id]
         commerce = city_commerce(game, city, fraction, hydro)
+        production_name = ""
         if city.producing_unit is not None:
             production_name = rules.units[city.producing_unit].name
         elif city.producing_building is not None:
@@ -89,16 +89,19 @@ def domestic_report(game: GameState, owner: int) -> DomesticReport:
         else:
             production_name = city.producing_inflow.value if city.producing_inflow is not None else ''
         moods = laborer_moods(game, city, fraction, network.luxury_count(city), hydro)
-        laborers = iter(moods)
-        residents = tuple(
-            (resident.citizen_type, next(laborers) if rules.citizens[resident.citizen_type].default_citizen else resident.mood)
-            for resident in city.residents
-        )
+        residents: list[tuple[int, CitizenMood]] = []
+        laborer = 0
+        for resident in city.residents:
+            mood = resident.mood
+            if rules.citizens[resident.citizen_type].default_citizen:
+                mood = moods[laborer]
+                laborer += 1
+            residents.append((resident.citizen_type, mood))
         rows.append(DomesticCity(city.id, city.name, city.x, city.y,
             city_food(game, city, hydro), city_production(game, city, fraction, hydro), production_name,
             commerce.corrupted, commerce.taxes + commerce.beakers + commerce.happiness,
             commerce.beakers, commerce.taxes, city_maintenance(game, city),
-            moods.count(CitizenMood.HAPPY), moods.count(CitizenMood.CONTENT), residents,
+            moods.count(CitizenMood.HAPPY), moods.count(CitizenMood.CONTENT), tuple(residents),
             city.producing_inflow is not None))
     return DomesticReport(rules.governments[player.government].name, player.gold,
                           player.science_rate, player.luxury_rate, player_commerce(game, player, hydro=hydro), tuple(rows))

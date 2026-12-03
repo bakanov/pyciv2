@@ -2,6 +2,7 @@ from dataclasses import replace
 from random import Random
 import unittest
 
+from civ3_ai.civilization_ai import CivilizationAI
 from civ3_ai.defender_ai import defense_scores, plan_city_defense, advance_defense_plan, defend_in_place
 from openciv3.unit_lifecycle import remove_unit
 from openciv3.unit_rules import UnitDomain
@@ -48,6 +49,23 @@ class DefenderAITests(unittest.TestCase):
         plan = plan_city_defense(game, unit)
         self.assertEqual(plan.city, second.id)
         self.assertEqual(unit.defender_destination, (second.x, second.y))
+
+    def test_detached_defender_plan_persists_city_reservation(self):
+        game, unit = self.fixture()
+        planner = CivilizationAI()
+        game, plan = planner.choose_plan_state(game, replace(unit))
+
+        self.assertEqual(plan.city, 0)
+        self.assertEqual(game.units[0].defender_destination, (10, 10))
+        following = replace(unit, id=game.allocate_unit_id(), defender_destination=None)
+        game.units.append(following)
+        _, second = planner.choose_plan_state(game, replace(following))
+
+        self.assertEqual(second.city, 1)
+
+        game, cleared = planner._clear(game, replace(game.units[0]))
+        self.assertIsNone(cleared.defender_destination)
+        self.assertIsNone(game.units[0].defender_destination)
 
     def test_no_city_or_nonpositive_score_and_forced_assignment(self):
         game,unit = self.fixture()

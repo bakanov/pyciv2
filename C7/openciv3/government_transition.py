@@ -31,7 +31,7 @@ def anarchy_duration(game: GameState, owner: int, *, rng: Random) -> int:
 
 
 def start_revolution_state(game: GameState, owner: int, *, rng: Random) -> tuple[GameState, int]:
-    from .citizen_moods import recalculate_all_moods
+    from .citizen_moods import recalculate_all_moods_state
     player = game.players[owner]
     if not player.included or player.defeated:
         raise ValueError('Revolution requires an active civilization')
@@ -49,7 +49,7 @@ def start_revolution_state(game: GameState, owner: int, *, rng: Random) -> tuple
     players = game.players
     players[owner] = player
     game.players = players
-    recalculate_all_moods(game)
+    game = recalculate_all_moods_state(game)
     return game, duration
 
 
@@ -59,7 +59,7 @@ def start_revolution(game: GameState, owner: int, *, rng: Random) -> int:
 
 
 def select_government_state(game: GameState, owner: int, government: int) -> GameState:
-    from .citizen_moods import recalculate_all_moods
+    from .citizen_moods import recalculate_all_moods_state
     player = game.players[owner]
     if not player.included or player.defeated:
         raise ValueError('Government selection requires an active civilization')
@@ -74,8 +74,7 @@ def select_government_state(game: GameState, owner: int, government: int) -> Gam
     players = game.players
     players[owner] = player
     game.players = players
-    recalculate_all_moods(game)
-    return game
+    return recalculate_all_moods_state(game)
 
 
 def select_government(game: GameState, owner: int, government: int) -> None:

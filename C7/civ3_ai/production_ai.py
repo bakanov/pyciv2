@@ -13,7 +13,8 @@ from openciv3.city_growth import forecast_growth
 from .combat_ai import is_naval_combat_prototype, plan_combat
 from .explorer_ai import plan_exploration
 from openciv3.game_state import GameState
-from strategy.grid import distance, within_rank
+from strategy.grid_geometry import distance
+from openciv3.world_grid import within_rank
 from openciv3.hydrology import Hydrology, is_water
 from openciv3.naval_risk import movement_allowance
 from openciv3.players import Player
@@ -339,7 +340,8 @@ def score_building(game: GameState, city: City, index: int, corruption: float, *
         if center is None:
             raise ValueError('City is outside the map')
         owners = {other.id: other.owner for other in game.cities}
-        unclaimed = foreign = 0
+        unclaimed = 0
+        foreign = 0
         for tile in within_rank(game.world, center, rules.workable_rank):
             owner = owners.get(game.ownership.get((tile.x, tile.y), -1))
             if owner is None:

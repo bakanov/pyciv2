@@ -4,7 +4,7 @@ from py4godot.classes import gdclass
 from py4godot.classes.CenterContainer import CenterContainer
 from py4godot.classes.TextureRect import TextureRect
 from py4godot.classes.AcceptDialog import AcceptDialog
-from openciv3.godot_media import load_texture
+from Textures.godot_media import load_texture
 
 
 @gdclass

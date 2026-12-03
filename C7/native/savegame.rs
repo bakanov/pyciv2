@@ -308,6 +308,11 @@ fn python_world(
             cities: vec![],
             units: vec![],
             starts,
+            biq_river_crossings: if fields.contains_key("biq_river_crossings") {
+                python_bool(fields, "biq_river_crossings")?
+            } else {
+                false
+            },
         }),
     ))
 }
@@ -399,6 +404,11 @@ fn python_city(
                 built_by: python_int(fields, "built_by")?,
                 year: python_int(fields, "year")?,
                 total_culture: python_int(fields, "total_culture")?,
+                unit_production_progress: if fields.contains_key("unit_production_progress") {
+                    python_int(fields, "unit_production_progress")?
+                } else {
+                    0
+                },
             })
         })
         .collect::<Result<Vec<_>, SaveError>>()?;
@@ -487,6 +497,15 @@ fn python_mission(
             destination: python_optional_point(fields, "destination")?,
             escort: python_option_int(fields, "escort")?,
             excluded: python_points(python_field(fields, "excluded")?)?,
+            remaining_steps: match fields.get("remaining_steps") {
+                Some(steps) => steps
+                    .as_array()
+                    .ok_or_else(|| SaveError("Invalid remaining settler steps".into()))?
+                    .iter()
+                    .map(python_point)
+                    .collect::<Result<Vec<_>, _>>()?,
+                None => Vec::new(),
+            },
         },
     ))
 }

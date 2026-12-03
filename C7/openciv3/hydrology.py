@@ -1,7 +1,7 @@
 """Water-body classification and river crossings on the staggered map."""
 from dataclasses import dataclass
 
-from strategy.grid import axis_delta
+from strategy.grid_geometry import axis_delta
 from .world import Tile, WorldMap
 
 Point = tuple[int, int]

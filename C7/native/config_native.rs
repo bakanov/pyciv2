@@ -25,21 +25,71 @@ pub fn parse_ini(source: &str) -> BTreeMap<(String, String), String> {
     values
 }
 
+pub fn civ3_install_root(project: &Path) -> Option<PathBuf> {
+    let locations = ("locations".to_owned(), "civ3InstallDir".to_owned());
+    let configured = std::env::var_os("OPENCIV3_CONFIG_ROOT").map(PathBuf::from);
+    for directory in [configured.as_deref(), Some(project), project.parent()].into_iter().flatten() {
+        let Ok(contents) = std::fs::read_to_string(directory.join("C7.ini")) else {
+            continue;
+        };
+        let settings = parse_ini(contents.trim_start_matches('\u{feff}'));
+        if let Some(value) = settings.get(&locations).filter(|path| !path.is_empty()) {
+            let path = directory.join(value);
+            return Some(path.canonicalize().unwrap_or(path));
+        }
+    }
+    if let Some(path) = std::env::var_os("CIV3_HOME").filter(|path| !path.is_empty()) {
+        let path = PathBuf::from(path);
+        return Some(path.canonicalize().unwrap_or(path));
+    }
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".local/share"));
+    [
+        data.join("Steam"),
+        home.join(".steam/steam"),
+        home.join(".var/app/com.valvesoftware.Steam/data/Steam"),
+    ]
+    .into_iter()
+    .map(|steam| steam.join("steamapps/common/Sid Meier's Civilization III Complete"))
+    .find(|root| case_insensitive_file(root, "Conquests/conquests.biq").is_some())
+}
+
 pub fn case_insensitive_file(root: &Path, relative: &str) -> Option<PathBuf> {
+    use std::path::Component;
+
+    let relative = Path::new(relative);
     let direct = root.join(relative);
-    if direct.is_file() {
+    if !relative
+        .components()
+        .any(|part| part == Component::ParentDir)
+        && direct.is_file()
+    {
         return Some(direct);
     }
     let mut current = root.to_path_buf();
-    for part in Path::new(relative).components() {
-        let name = part.as_os_str().to_string_lossy();
-        let entries = current.read_dir().ok()?;
-        let mut matches = entries.filter_map(Result::ok).filter(|entry| {
-            entry
-                .file_name()
-                .to_string_lossy()
-                .eq_ignore_ascii_case(&name)
-        });
+    for part in relative.components() {
+        let name = match part {
+            Component::CurDir => continue,
+            Component::ParentDir => {
+                current.pop();
+                continue;
+            }
+            Component::Normal(name) => name,
+            _ => return None,
+        };
+        let exact = current.join(name);
+        if exact.exists() {
+            current = exact;
+            continue;
+        }
+        let folded = name.to_string_lossy().to_lowercase();
+        let mut matches = current
+            .read_dir()
+            .ok()?
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().to_lowercase() == folded);
         let selected = matches.next()?;
         if matches.next().is_some() {
             return None;

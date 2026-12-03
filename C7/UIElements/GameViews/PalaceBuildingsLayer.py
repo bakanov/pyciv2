@@ -8,7 +8,7 @@ from py4godot.classes.InputEvent import InputEvent
 from py4godot.classes.InputEventMouseButton import InputEventMouseButton
 from py4godot.classes.InputEventMouseMotion import InputEventMouseMotion
 from py4godot.classes.core import Vector2, Color, Rect2
-from openciv3.godot_media import load_descriptor
+from Textures.godot_media import load_descriptor
 from openciv3.media import TextureSpec
 from openciv3.palace import PalaceState, load_palace
 from openciv3.runtime import services

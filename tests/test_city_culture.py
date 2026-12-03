@@ -2,7 +2,7 @@ from dataclasses import replace
 import unittest
 
 from openciv3.city_culture import advance_city_culture
-from openciv3.cities import CityBuilding
+from openciv3.cities import CityBuilding, Resident
 from openciv3.building_rules import BuildingEffect
 from openciv3.game_state import GameState
 from openciv3.rules import Resource, ResourceKind, WorkerJob, Yield
@@ -95,6 +95,27 @@ class CityCultureTests(unittest.TestCase):
         before = game.ownership
         self.assertFalse(advance_city_culture(game, city))
         self.assertIs(game.ownership, before)
+
+    def test_expansion_reassigns_a_worker_displaced_by_a_rival_city(self):
+        game, city = self.fixture()
+        contested = (12, 10)
+        worker = next(index for index, resident in enumerate(city.residents) if resident.tile_worked == contested)
+        rival = replace(city, id=1, owner=1, x=14, capital=False, culture={1: 9},
+                        residents=[Resident(0, 1, 1)], buildings=[CityBuilding(0, 1, 0)])
+        game.cities.append(rival)
+        self.assertEqual(game.ownership[contested], city.id)
+        unaffected = [resident.tile_worked for index, resident in enumerate(city.residents) if index != worker]
+
+        self.assertTrue(advance_city_culture(game, rival))
+
+        self.assertEqual(game.ownership[contested], rival.id)
+        updated = game.cities[0].residents
+        reassigned = updated[worker].tile_worked
+        self.assertIsNotNone(reassigned)
+        self.assertNotEqual(reassigned, contested)
+        self.assertEqual(game.ownership[reassigned], city.id)
+        self.assertEqual([resident.tile_worked for index, resident in enumerate(updated) if index != worker],
+                         unaffected)
 
     def test_virtual_wonder_grant_adds_culture_without_constructing_building(self):
         game, city = self.fixture()

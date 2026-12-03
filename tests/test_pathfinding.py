@@ -187,3 +187,11 @@ class PathfindingTests(unittest.TestCase):
         self.assertTrue(path.reachable)
         self.assertGreater(len(path.steps), 1)
         self.assertEqual(find_goto_path(game, unit, game.world.tile_at(12,10)), path)
+
+        game.players[unit.owner].human = True
+        game.visibility[unit.owner].known.remove((10, 8))
+        destinations = [(12, 10), (10, 8), (13, 9), (12, 10)]
+        targets = [game.world.tile_at(*point) for point in destinations]
+        paths = list(find_paths(game, unit, targets))
+        self.assertEqual([result.destination for result in paths], destinations)
+        self.assertTrue(all(result.reachable for result in paths))

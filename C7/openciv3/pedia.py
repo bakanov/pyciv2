@@ -19,14 +19,16 @@ _CONQUESTS_LEADER_PORTRAITS = {
 }
 
 
-def _add_fallback_text(primary: dict[str, str], fallback: dict[str, str]) -> None:
+def _add_fallback_text(primary: dict[str, str], fallback: dict[str, str]) -> dict[str, str]:
     for key, value in fallback.items():
         primary.setdefault(key, value)
+    return primary
 
 
-def _add_fallback_int(primary: dict[str, int], fallback: dict[str, int]) -> None:
+def _add_fallback_int(primary: dict[str, int], fallback: dict[str, int]) -> dict[str, int]:
     for key, value in fallback.items():
         primary.setdefault(key, value)
+    return primary
 
 
 @dataclass(frozen=True)
@@ -55,13 +57,13 @@ class PediaIcons:
         result = cls()
         for path in paths:
             layer = cls.load(path, encoding)
-            _add_fallback_text(result.unit_animations, layer.unit_animations)
-            _add_fallback_text(result.technology_icons, layer.technology_icons)
-            _add_fallback_text(result.leader_portraits, layer.leader_portraits)
-            _add_fallback_int(result.building_rows, layer.building_rows)
-            _add_fallback_text(result.large_icons, layer.large_icons)
-            _add_fallback_text(result.small_icons, layer.small_icons)
-            _add_fallback_int(result.unit_icons, layer.unit_icons)
+            result.unit_animations = _add_fallback_text(result.unit_animations, layer.unit_animations)
+            result.technology_icons = _add_fallback_text(result.technology_icons, layer.technology_icons)
+            result.leader_portraits = _add_fallback_text(result.leader_portraits, layer.leader_portraits)
+            result.building_rows = _add_fallback_int(result.building_rows, layer.building_rows)
+            result.large_icons = _add_fallback_text(result.large_icons, layer.large_icons)
+            result.small_icons = _add_fallback_text(result.small_icons, layer.small_icons)
+            result.unit_icons = _add_fallback_int(result.unit_icons, layer.unit_icons)
         return result
 
     @classmethod

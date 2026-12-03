@@ -6,7 +6,13 @@ if [[ ! -x "$godot_bin" ]]; then
     echo "Set GODOT_BIN to a standard Godot 4.7.2 executable." >&2
     exit 1
 fi
-cd "$project_root/C7/native_standalone"
+native_project="$project_root/build/native"
+if [[ ! -f "$native_project/project.godot" ]]; then
+    echo "Build the staged game with scripts/build-native.py first." >&2
+    exit 1
+fi
+export OPENCIV3_CONFIG_ROOT="${OPENCIV3_CONFIG_ROOT:-$project_root/C7}"
+cd "$native_project"
 if [[ ! -d .godot/imported ]]; then
     "$godot_bin" --path . --headless --import
 fi

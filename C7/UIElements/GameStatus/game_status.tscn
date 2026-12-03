@@ -1,7 +1,6 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=2 format=3]
 
 [ext_resource type="Script" path="res://UIElements/GameStatus/game_status.gd" id="1"]
-[ext_resource type="Script" path="res://UIElements/Civ3TextureRect.py" id="2"]
 
 [node name="StatusPanel" type="Control"]
 offset_right = 294.0
@@ -13,8 +12,6 @@ script = ExtResource("1")
 offset_right = 294.0
 offset_bottom = 137.0
 mouse_filter = 2
-script = ExtResource("2")
-textureConfigKey = "lower_right_infobox.box"
 
 [node name="Inspect" type="Button" parent="."]
 offset_left = 40.0

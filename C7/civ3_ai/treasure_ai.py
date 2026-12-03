@@ -9,16 +9,18 @@ from openciv3.game_state import GameState
 from openciv3.hydrology import is_water
 from openciv3.naval_risk import movement_allowance, safe_sea_travel
 from openciv3.pathfinding import EPSILON, UnitPath, find_paths
-from openciv3.treasure import can_escort_treasure, deliver_treasure, is_treasure, seize_treasure
+from openciv3.treasure import can_escort_treasure, deliver_treasure_state, is_treasure, seize_treasure_state
 from openciv3.unit_entry import EntryIntent, can_carry, free_capacity, resolve_entry, transported_units
-from openciv3.unit_missions import clear_unit_missions
-from openciv3.unit_movement import MoveResult, MoveStatus, board_transport, follow_path, move_unit
+from openciv3.unit_missions import clear_unit_missions_state
+from openciv3.unit_movement import (
+    MoveResult, MoveStatus, board_transport_state, follow_path_state, move_unit_state, store_moved_unit,
+)
 from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder, UnitPrototype
 from openciv3.units import Unit
-from openciv3.victory import check_victory_point_limit
+from openciv3.victory import check_victory_point_limit_state
 from openciv3.visibility import update_visibility
 from openciv3.world import Tile
-from strategy.grid import distance
+from strategy.grid_geometry import distance
 
 
 @dataclass(frozen=True)
@@ -71,53 +73,71 @@ def _best_landing(game: GameState, ship: Unit, escort: Unit, ports: Sequence[Til
     return min(choices, key=lambda landing: landing.sailing.cost + landing.inland.cost, default=None)
 
 
-def _travel(game: GameState, unit: Unit, path: UnitPath, moves: list[MoveResult], rng: Random) -> bool:
+def _travel(game: GameState, unit: Unit, path: UnitPath, moves: list[MoveResult],
+            rng: Random) -> tuple[GameState, Unit, list[MoveResult], bool]:
     if path.steps and unit.movement_remaining > EPSILON:
         unit.fortified = False
-        progress = follow_path(game, unit, path, rng=rng)
+        game = store_moved_unit(game, unit)
+        game, unit, progress = follow_path_state(game, unit, path, rng=rng)
         moves.extend(progress.moves)
         if progress.stopped is not None and progress.stopped not in progress.moves:
             moves.append(progress.stopped)
-    return unit.hit_points > 0 and (unit.x, unit.y) == path.destination
+    return game, unit, moves, unit.hit_points > 0 and (unit.x, unit.y) == path.destination
 
 
-def _deliver_here(game: GameState, escort: Unit, moves: list[MoveResult]) -> None:
-    delivery = deliver_treasure(game, escort, transported_units(game, escort))
+def _deliver_here(game: GameState, escort: Unit, moves: list[MoveResult]) -> tuple[GameState, list[MoveResult]]:
+    game, delivery = deliver_treasure_state(game, escort, transported_units(game, escort))
     if delivery is not None:
-        victory = check_victory_point_limit(game) if delivery.points else None
+        if delivery.points:
+            game, victory = check_victory_point_limit_state(game)
+            delivery = replace(delivery, victory=victory)
         moves.append(MoveResult(MoveStatus.MOVED, EntryIntent.MOVE_FREELY,
-                                treasure_delivery=replace(delivery, victory=victory)))
+                                treasure_delivery=delivery))
+    return game, moves
 
 
-def _take_land_route(game: GameState, escort: Unit, path: UnitPath, moves: list[MoveResult], rng: Random) -> None:
-    if _travel(game, escort, path, moves, rng) and not game.game_over:
-        _deliver_here(game, escort, moves)
+def _take_land_route(game: GameState, escort: Unit, path: UnitPath, moves: list[MoveResult],
+                     rng: Random) -> tuple[GameState, list[MoveResult]]:
+    game, escort, moves, arrived = _travel(game, escort, path, moves, rng)
+    if arrived and not game.game_over:
+        return _deliver_here(game, escort, moves)
+    return game, moves
 
 
 def _take_landing(game: GameState, escort: Unit, ship: Unit, landing: Landing,
-                  reports: dict[int, list[MoveResult]], rng: Random, *, safe_sea: bool) -> None:
+                  reports: dict[int, list[MoveResult]], rng: Random,
+                  *, safe_sea: bool) -> tuple[GameState, dict[int, list[MoveResult]]]:
     kind = game.scenario.rules.units[ship.prototype]
     if not safe_naval_route(game, ship, kind, landing.sailing, safe_sea=safe_sea):
-        return
+        return game, reports
     escorts = {unit.transported_by for unit in transported_units(game, ship) if is_treasure(game, unit)}
-    if not _travel(game, ship, landing.sailing, reports.setdefault(ship.id, []), rng):
-        return
+    game, ship, sailing_moves, arrived = _travel(game, ship, landing.sailing, reports.get(ship.id, []), rng)
+    reports[ship.id] = sailing_moves
+    if not arrived:
+        return game, reports
     shore = landing.shore.x, landing.shore.y
     moves = reports[escort.id]
+    escort = next(unit for unit in game.units if unit.id == escort.id)
     if (ship.x, ship.y) == shore:
-        for passenger in game.units:
+        for index in range(len(game.units)):
+            passenger = game.units[index]
             if passenger.id in escorts and passenger.transported_by == ship.id:
                 passenger.transported_by = None
                 passenger.fortified = False
+                game.units[index] = passenger
+        escort = next(unit for unit in game.units if unit.id == escort.id)
         game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules,
                                             game.ownership, game.visibility, only_owner=escort.owner)
     else:
-        step = move_unit(game, escort, game.world.tile_at(*shore), rng=rng)
+        game, escort, step = move_unit_state(game, escort, game.world.tile_at(*shore), rng=rng)
         moves.append(step)
         if step.status != MoveStatus.MOVED:
-            return
+            reports[escort.id] = moves
+            return game, reports
     if not game.game_over:
-        _take_land_route(game, escort, landing.inland, moves, rng)
+        game, moves = _take_land_route(game, escort, landing.inland, moves, rng)
+    reports[escort.id] = moves
+    return game, reports
 
 
 def _rendezvous(game: GameState, escort: Unit, ports: Sequence[Tile], goals: Sequence[Tile], safe_sea: bool,
@@ -195,6 +215,7 @@ def replacement_treasure_transport(game: GameState, city: City, construction: di
         source = game.world.tile_at(prize.x, prize.y)
         if source is None or is_water(source):
             continue
+        escort: Unit | None = None
         if prize.transported_by is not None:
             escort = units.get(prize.transported_by)
             if escort is None or escort.transported_by is not None:
@@ -220,25 +241,33 @@ def replacement_treasure_transport(game: GameState, city: City, construction: di
                 _, approach, pickup, landing = trip
                 choices.append((turns + approach.cost + pickup.cost + landing.sailing.cost + landing.inland.cost, index))
         if choices:
-            return min(choices)[1]
+            return min(choices, key=lambda choice: (choice[0], choice[1]))[1]
     return None
 
 
 def move_treasure_escorts(game: GameState, owner: int, rng: Random) -> dict[int, list[MoveResult]]:
+    _, reports = move_treasure_escorts_state(game, owner, rng)
+    return reports
+
+
+def move_treasure_escorts_state(
+    game: GameState, owner: int, rng: Random,
+) -> tuple[GameState, dict[int, list[MoveResult]]]:
     """Use live cargo links to continue each trip after saving or a blocked route."""
     capture = game.scenario.flag_capture_rules
     if capture is None or game.game_over:
-        return {}
+        return game, {}
     prizes = [unit for unit in game.units if unit.owner == owner and is_treasure(game, unit)]
     if not prizes:
-        return {}
+        return game, {}
     ports, goals = _ports_and_goals(game, owner, deliver_to_location=capture.deliver_to_location)
     if not goals:
-        return {}
+        return game, {}
     safe_sea = safe_sea_travel(game, owner)
     reports: dict[int, list[MoveResult]] = {}
-    for prize in sorted(prizes, key=lambda unit: unit.transported_by is None):
-        if game.game_over or prize.hit_points <= 0:
+    for scheduled in sorted(prizes, key=lambda unit: unit.transported_by is None):
+        prize = next((unit for unit in game.units if unit.id == scheduled.id), None)
+        if game.game_over or prize is None or prize.hit_points <= 0:
             continue
         if prize.transported_by is None:
             if not capture.capture_any_flag:
@@ -248,48 +277,60 @@ def move_treasure_escorts(game: GameState, owner: int, rng: Random) -> dict[int,
             available = [unit for unit in game.units if unit.owner == owner and unit.id not in reports
                          and unit.transported_by is None and unit.escorting is None and can_escort_treasure(game, unit)
                          and not game.scenario.rules.units[unit.prototype].abilities & UnitAbility.KING
-                         and not any(unit.id == other.transported_by for other in prizes)]
+                         and not any(unit.id == other.transported_by and is_treasure(game, other) for other in game.units)]
             def pickup_distance(unit: Unit) -> int:
                 tile = game.world.tile_at(unit.x, unit.y)
                 assert tile is not None
                 return distance(game.world, tile, source)
 
-            available.sort(key=pickup_distance)
-            for escort in available:
-                pickup = _land_route(game, escort, (source,))
+            available = sorted(available, key=lambda unit: pickup_distance(unit))
+            for pickup_unit in available:
+                pickup = _land_route(game, pickup_unit, (source,))
                 if pickup is not None:
-                    clear_unit_missions(game, escort)
-                    if _travel(game, escort, pickup, reports.setdefault(escort.id, []), rng):
-                        seized = seize_treasure(game, escort)
+                    game, pickup_unit = clear_unit_missions_state(game, pickup_unit)
+                    game = store_moved_unit(game, pickup_unit)
+                    game, pickup_unit, pickup_moves, arrived = _travel(game, pickup_unit, pickup, [], rng)
+                    if arrived:
+                        game, seized = seize_treasure_state(game, pickup_unit)
                         if seized is not None:
-                            reports[escort.id].append(MoveResult(MoveStatus.MOVED, EntryIntent.MOVE_FREELY,
-                                                                 treasure_seized=seized.name))
+                            pickup_moves.append(MoveResult(MoveStatus.MOVED, EntryIntent.MOVE_FREELY,
+                                                           treasure_seized=seized.name))
+                    reports[pickup_unit.id] = pickup_moves
                     break
+            latest = next((unit for unit in game.units if unit.id == prize.id), None)
+            if latest is None:
+                continue
+            prize = latest
         escort = next((unit for unit in game.units if unit.id == prize.transported_by), None)
         if escort is None:
             continue
-        moves = reports.setdefault(escort.id, [])
+        if escort.id not in reports:
+            reports[escort.id] = []
         if escort.transported_by is not None:
             ship = next((unit for unit in game.units if unit.id == escort.transported_by), None)
             if ship is not None and ship.id not in reports and game.scenario.rules.units[ship.prototype].domain == UnitDomain.SEA:
                 reports[ship.id] = []
                 landing = _best_landing(game, ship, escort, ports, goals, safe_sea)
                 if landing is not None:
-                    _take_landing(game, escort, ship, landing, reports, rng, safe_sea=safe_sea)
+                    game, reports = _take_landing(game, escort, ship, landing, reports, rng, safe_sea=safe_sea)
             continue
         land_path = _land_route(game, escort, goals)
         if land_path is not None:
-            clear_unit_missions(game, escort)
-            _take_land_route(game, escort, land_path, moves, rng)
+            game, cleared_escort = clear_unit_missions_state(game, escort)
+            game = store_moved_unit(game, cleared_escort)
+            game, land_moves = _take_land_route(game, cleared_escort, land_path, reports[escort.id], rng)
+            reports[escort.id] = land_moves
             continue
         trip = _rendezvous(game, escort, ports, goals, safe_sea,
                            [unit for unit in game.units if unit.owner == owner and unit.id not in reports])
         if trip is None:
             continue
         ship, shore_path, pickup_path, landing = trip
-        at_port = _travel(game, escort, shore_path, moves, rng)
-        ship_ready = _travel(game, ship, pickup_path, reports.setdefault(ship.id, []), rng)
-        if at_port and ship_ready and escort.movement_remaining > EPSILON:
-            board_transport(game, escort, ship)
-            _take_landing(game, escort, ship, landing, reports, rng, safe_sea=safe_sea)
-    return reports
+        game, port_escort, land_moves, at_port = _travel(game, escort, shore_path, reports[escort.id], rng)
+        reports[escort.id] = land_moves
+        game, ship, sea_moves, ship_ready = _travel(game, ship, pickup_path, [], rng)
+        reports[ship.id] = sea_moves
+        if at_port and ship_ready and port_escort.movement_remaining > EPSILON:
+            game = board_transport_state(game, port_escort, ship)
+            game, reports = _take_landing(game, port_escort, ship, landing, reports, rng, safe_sea=safe_sea)
+    return game, reports

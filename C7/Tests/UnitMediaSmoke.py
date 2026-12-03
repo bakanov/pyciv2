@@ -1,6 +1,6 @@
 from py4godot.classes import gdclass
 from py4godot.classes.Node import Node
-from openciv3.godot_media import clear_textures, load_unit_frame
+from Textures.godot_media import clear_textures, load_unit_frame
 
 
 @gdclass

@@ -3,7 +3,8 @@ import unittest
 
 from openciv3.city_roads import connect_city_roads
 from openciv3.game_state import GameState
-from openciv3.rules import WorkerJob
+from openciv3.research import acquire_technology_result
+from openciv3.rules import Technology, TechnologyEffect, WorkerJob
 from openciv3.trade_network import TradeNetwork
 from openciv3.world import Overlay
 import test_trade_network
@@ -49,6 +50,31 @@ class CityRoadTests(unittest.TestCase):
         self.assertEqual(self.connect(game), Overlay.ROAD)
         game.scenario.rules = replace(game.scenario.rules, worker_jobs=())
         self.assertEqual(self.connect(game), Overlay.ROAD)
+
+    def test_discovery_updates_city_road_and_visible_knowledge(self):
+        game = self.fixture()
+        city = game.cities[0]
+        point = (city.x, city.y)
+        road = replace(game.scenario.rules.worker_jobs[0], prerequisite=0)
+        advance = Technology('Roadbuilding', '', 10, 0, 0, 0, 0, (), TechnologyEffect(0), 0)
+        game.scenario.rules = replace(game.scenario.rules, technologies=(advance,), worker_jobs=(road,))
+        test_trade_network.TradeNetworkTests().tile(game, (12, 10))
+        player = replace(game.players[city.owner], known_technologies=set())
+        game.players[city.owner].known_technologies.clear()
+        visible = game.visibility[city.owner]
+        visible.observe(game.world, {point})
+        hidden = game.visibility[0]
+        hidden.reveal(game.world, {point})
+        hidden.visible.clear()
+
+        game, player, acquired = acquire_technology_result(game, player, 0)
+
+        self.assertTrue(acquired)
+        self.assertIn(0, player.known_technologies)
+        self.assertEqual(game.world.tile_at(*point).overlays, Overlay.ROAD)
+        self.assertIs(game.scenario.world, game.world)
+        self.assertEqual(game.visibility[city.owner].known_overlays[point], Overlay.ROAD)
+        self.assertEqual(game.visibility[0].known_overlays[point], Overlay(0))
 
     def test_city_preserves_prebuilt_rail_without_the_required_advance(self):
         game = self.fixture()

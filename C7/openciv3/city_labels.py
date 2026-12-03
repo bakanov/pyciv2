@@ -42,11 +42,16 @@ def city_label(city: City, rules: RuleCatalog, growth: int | None, production_tu
                         population_needed=population_needed)
 
 
-def city_labels(game: GameState, *, disordered: frozenset[int] = frozenset()) -> dict[int, CityLabel]:
+def city_labels(game: GameState, *, disordered: frozenset[int] = frozenset(),
+                city_ids: frozenset[int] | None = None) -> dict[int, CityLabel]:
+    if city_ids is not None and not city_ids:
+        return {}
     hydro = Hydrology.from_world(game.world)
     corruption = corruption_levels(game)
     result = {}
     for city in game.cities:
+        if city_ids is not None and city.id not in city_ids:
+            continue
         food = city_food(game, city, hydro)
         growth = forecast_growth(game, city, food, hydro)
         production = city_production(game, city, corruption[city.id], hydro, disorder=city.disorder or city.id in disordered)

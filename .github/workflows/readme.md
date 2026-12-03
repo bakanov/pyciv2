@@ -2,6 +2,7 @@
 
 `test-action.yml` runs the Python unit tests.
 
-`export-c7.yml` builds the Linux x86-64 game using standard Godot and the
-bundled py4godot runtime. The uploaded artifact contains the distributable
-`.tgz` archive. See the [build instructions](../../doc/build.md).
+`export-c7.yml` transpiles the game with the pinned `PY2RUST_REVISION`,
+builds the shared Rust GDExtension, and packages it with standard Godot
+for Linux x86-64. The uploaded `.tgz` runs without Python.
+See the [build instructions](../../doc/build.md#github-actions).

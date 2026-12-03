@@ -9,7 +9,7 @@ from py4godot.classes.Node import Node
 from py4godot.classes.ProjectSettings import ProjectSettings
 
 from openciv3.civ3_paths import case_insensitive_file
-from openciv3.godot_media import clear_textures, set_scenario_media
+from Textures.godot_media import clear_textures, set_scenario_media
 from openciv3.legacy_import import load_legacy_game
 from openciv3.legacy_json_save import load_legacy_json, repair_legacy_building_icons
 from openciv3.runtime import initialize, services

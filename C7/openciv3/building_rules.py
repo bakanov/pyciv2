@@ -69,7 +69,7 @@ class BuildingEffect(IntFlag):
     REDUCED_WAR_WEARINESS = 1 << 60
     ALLOW_DIPLOMATIC_VICTORY = 1 << 61
     TOWNS_ONLY = 1 << 62
-    TOURIST_ATTRACTION = -(1 << 63)
+    TOURIST_ATTRACTION = 1 << 63
 
 
 TRAIT_FLAGS = {'Militaristic': BuildingEffect.MILITARISTIC, 'Commercial': BuildingEffect.COMMERCIAL,
@@ -151,8 +151,7 @@ def decode_biq_building_effects(record: Record) -> BuildingEffect:
     result = 0
     for byte, bit, flag in _BIQ_EFFECT_FLAGS:
         if mask[byte] & (1 << bit):
-            # Keep the existing signed enum constant, but accumulate its unsigned bit.
-            result |= int(flag) & ((1 << 64) - 1)
+            result |= int(flag)
     return BuildingEffect(result)
 
 

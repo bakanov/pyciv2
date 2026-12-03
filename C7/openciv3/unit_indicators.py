@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from .game_state import GameState
 from .naval_risk import movement_allowance
 from .treasure import is_treasure
+from .unit_entry import has_hidden_nationality
 from .unit_turns import max_hit_points
 from .units import Unit
 
@@ -29,31 +30,51 @@ def format_movement_points(points: float) -> str:
     return f'{points:g}'
 
 
+def describe_stack_unit(game: GameState, unit: Unit) -> str:
+    rules = game.scenario.rules
+    prototype = rules.units[unit.prototype]
+    attack = f'{prototype.attack}({prototype.bombard_strength})' if prototype.bombard_strength else str(prototype.attack)
+    movement = str(movement_allowance(game, unit))
+    own_unit = unit.owner == game.human_player
+    if game.observer_mode or own_unit:
+        movement = f'{format_movement_points(unit.movement_remaining)}/{movement}'
+    name = unit.name
+    if unit.nationality != unit.owner and (game.observer_mode or own_unit or not has_hidden_nationality(game, unit)):
+        name = f'{game.scenario.civilizations[unit.nationality].adjective} {name}'
+    if prototype.attack or prototype.defense:
+        rank = rules.experience_levels[unit.experience].name
+        name = f'{rank} {unit.hit_points}/{max_hit_points(game, unit)} {name}'
+    return f'{name} ({attack}.{prototype.defense}.{movement})'
+
+
 def selected_unit_status(game: GameState, unit: Unit) -> str:
     rules = game.scenario.rules
     kind = rules.units[unit.prototype]
+    combatant = kind.attack > 0 or kind.defense > 0
     name = unit.name
     if unit.nationality != unit.owner:
         nationality = game.scenario.civilizations[unit.nationality].name
         name = f'{name} ({nationality})'
-    if kind.attack > 0 or kind.defense > 0:
+    if combatant:
         name = f'{rules.experience_levels[unit.experience].name} {name}'
 
     moves = format_movement_points(unit.movement_remaining)
     bomb = f'({kind.bombard_strength})' if kind.bombard_strength > 0 else ''
     stats = f'{kind.attack}{bomb}.{kind.defense}  ·  Moves {moves}/{movement_allowance(game, unit)}'
-    if kind.attack > 0 or kind.defense > 0:
+    if combatant:
         stats += f'\nHP {unit.hit_points}/{max_hit_points(game, unit)}'
     if any(other.transported_by == unit.id and is_treasure(game, other) for other in game.units):
-        stats += '\nCarrying treasure'
+        stats += ' · Carrying treasure' if combatant else '\nCarrying treasure'
 
     city = next((city for city in game.cities if city.owner == unit.owner
                  and (city.x, city.y) == (unit.x, unit.y)), None)
+    location = ''
     if city is not None:
         location = city.name
     else:
         tile = game.world.tile_at(unit.x, unit.y)
-        location = rules.terrains[tile.overlay_terrain].name if tile is not None else ''
+        if tile is not None:
+            location = rules.terrains[tile.overlay_terrain].name
     return f'{name}\n{stats}\n{location}'.rstrip()
 
 

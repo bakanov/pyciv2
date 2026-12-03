@@ -4,7 +4,7 @@ extends Control
 func show_tile(tile_center: Vector2, camera_zoom: float, terrain: String, overlay: String,
         resource: String, yields: String, notes: String) -> Vector2:
     var background := $Box/Background as TextureRect
-    var frame_size := background.texture.get_size()
+    var frame_size := background.texture.get_size() if background.texture != null else Vector2(196, 173)
     background.size = frame_size
     $Box/Close.position.x = frame_size.x - 25
     $Box/Yields.position.x = frame_size.x / 2 + 26

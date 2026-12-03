@@ -2,7 +2,7 @@ from dataclasses import replace
 from random import Random
 import unittest
 
-from openciv3.treasury import settle_treasury
+from openciv3.treasury import settle_treasury, settle_treasury_state
 from openciv3.player_economy import player_commerce
 from openciv3.research import advance_research
 from openciv3.cities import CityBuilding
@@ -112,6 +112,21 @@ class TreasuryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'insolvent'):
             settle_treasury(game,player,rng=Random(0))
         self.assertEqual(player.gold,0)
+
+    def test_spending_cuts_reach_city_commerce_with_a_detached_player(self):
+        game, player = self.fixture()
+        game.units.clear()
+        player.gold = 0
+        player.science_rate, player.tax_rate, player.luxury_rate = 10, 0, 0
+        source = test_cities.CityInitializationTests().definition().rules.buildings[0]
+        game.scenario.rules = replace(game.scenario.rules, buildings=(replace(source, effects=0, maintenance_cost=1),))
+        game.cities[0].buildings = [CityBuilding(0, player.civilization)]
+
+        updated, budget, result = settle_treasury_state(game, replace(player), rng=Random(0))
+
+        self.assertGreater(result.science_cuts, 0)
+        self.assertGreaterEqual(budget.gold, 0)
+        self.assertEqual(updated.players[budget.civilization].science_rate, budget.science_rate)
 
     def test_barbarian_finance_is_noop(self):
         game,player = self.fixture()

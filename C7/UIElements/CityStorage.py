@@ -1,7 +1,7 @@
 """Draw city food or production storage with the original Civ III icons."""
 from math import ceil, sqrt
 
-from openciv3.godot_media import load_texture
+from Textures.godot_media import load_texture
 from py4godot.classes import gdclass
 from py4godot.classes.Control import Control
 from py4godot.classes.Label import Label

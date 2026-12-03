@@ -1,5 +1,4 @@
 """City tile yields and timing calculations used by the UI and turn engine."""
-from bisect import bisect_right
 from dataclasses import dataclass
 from math import floor
 
@@ -140,6 +139,8 @@ def city_production(game: GameState, city: City, corruption: float,
     total = city_tile_yields(game, city, hydro)
     yield_ = after_corruption(total.shields, corruption,
         disabled=(city.disorder if disorder is None else disorder) or game.scenario.rules.governments[player.government].transition_type)
+    cost = 0
+    population_cost = 0
     if city.producing_unit is not None:
         unit = rules.units[city.producing_unit]
         cost = city_unit_cost(game, city, unit)
@@ -173,19 +174,30 @@ def split_commerce(useful: int, science_rate: int, luxury_rate: int) -> tuple[in
     return useful - science - luxury, science, luxury
 
 
+def _tourism_bonus(age: int) -> int:
+    bonus = 0
+    for threshold in _TOURISM_AGES:
+        if age < threshold:
+            break
+        bonus += 2
+    return bonus
+
+
 def city_commerce(game: GameState, city: City, corruption: float,
                   hydro: Hydrology | None = None, *, disorder: bool | None = None,
                   respect_disorder: bool = True) -> Commerce:
     player = game.players[city.owner]
     rules = game.scenario.rules
-    tourism = sum(2 * bisect_right(_TOURISM_AGES, game.year - item.year) for item in city.buildings
+    tourism = sum(_tourism_bonus(game.year - item.year) for item in city.buildings
                   if rules.buildings[item.building].effects & BuildingEffect.TOURIST_ATTRACTION)
     gross = city_tile_yields(game, city, hydro).commerce + tourism
     adjusted = after_corruption(gross, corruption, disabled=rules.governments[player.government].transition_type
                                 or ((city.disorder if disorder is None else disorder) and respect_disorder))
     taxes, science, luxury = split_commerce(adjusted.useful, player.science_rate, player.luxury_rate)
     # Only locally constructed, nonobsolete buildings supply these bonuses.
-    tax_bonus = science_bonus = happiness_bonus = 0.0
+    tax_bonus = 0.0
+    science_bonus = 0.0
+    happiness_bonus = 0.0
     for item in city.buildings:
         building = rules.buildings[item.building]
         if building.rendered_obsolete_by in player.known_technologies:

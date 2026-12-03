@@ -6,7 +6,7 @@ from itertools import count
 
 from .game_state import GameState
 from .hydrology import is_water, land_strip, river_edges
-from .naval_risk import movement_allowance
+from .naval_risk import SINKING_FLAGS, hazardous_waters, movement_allowance, safe_sea_travel
 from .rules import TechnologyEffect, Terrain
 from .unit_entry import EntryIndex, EntryIntent, resolve_entry
 from .unit_rules import UnitAbility, UnitDomain
@@ -180,6 +180,30 @@ def find_goto_path(game: GameState, unit: Unit, destination: Tile) -> UnitPath:
     return find_path(game, unit, destination)
 
 
+def describe_route(
+    game: GameState, unit: Unit, destination: Tile,
+) -> tuple[Point, list[Point], int, list[Point], bool]:
+    """Describe the preview using only information visible or known to the player."""
+    point = destination.x, destination.y
+    path = find_goto_path(game, unit, destination)
+    turns, stops = path.estimate(game, unit)
+    steps = [(unit.x, unit.y), *path.steps] if path.reachable and path.steps else []
+    knowledge = game.visibility[unit.owner]
+    encounter = point in knowledge.visible and resolve_entry(game, unit, destination) in (
+        EntryIntent.FIGHT, EntryIntent.WAR_DECLARATION, EntryIntent.NOTICE_CITY,
+        EntryIntent.NOTICE_UNIT, EntryIntent.NOTICE_ALLIANCE,
+    )
+    kind = game.scenario.rules.units[unit.prototype]
+    hazards: list[Point] = []
+    if stops and kind.abilities & SINKING_FLAGS:
+        safe_sea = safe_sea_travel(game, unit.owner)
+        for stop in stops:
+            target = game.world.tile_at(stop[0], stop[1])
+            if stop in knowledge.known and target is not None and hazardous_waters(kind, target, safe_sea=safe_sea):
+                hazards.append(stop)
+    return point, steps, turns, hazards, encounter
+
+
 def find_paths(game: GameState, unit: Unit, destinations: Sequence[Tile],
                *, passage: frozenset[int] = frozenset(), blocked: frozenset[Point] = frozenset()) -> Iterator[UnitPath]:
     """Yield the shortest route to each destination in the given order.
@@ -197,10 +221,18 @@ def find_paths(game: GameState, unit: Unit, destinations: Sequence[Tile],
         check = kind.domain == UnitDomain.SEA and (not human or (tile.x, tile.y) in known)
         by_strip_check.setdefault(check, []).append(tile)
         strip_checks.append(check)
-    searches = {check: _search_paths(game, unit, group, passage, blocked, check_land_strips=check)
-                for check, group in by_strip_check.items()}
-    for check in strip_checks:
-        yield next(searches[check])
+    if len(by_strip_check) == 1:
+        for check, group in by_strip_check.items():
+            for path in _search_paths(game, unit, group, passage, blocked, check_land_strips=check):
+                yield path
+    elif by_strip_check:
+        paths_by_check = {check: list(_search_paths(game, unit, group, passage, blocked, check_land_strips=check))
+                          for check, group in by_strip_check.items()}
+        offsets = {False: 0, True: 0}
+        for check in strip_checks:
+            offset = offsets[check]
+            yield paths_by_check[check][offset]
+            offsets[check] = offset + 1
 
 
 def _search_paths(game: GameState, unit: Unit, destinations: Sequence[Tile], passage: frozenset[int],

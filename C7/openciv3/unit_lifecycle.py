@@ -8,7 +8,7 @@ from .game_state import CivilizationDefeat, GameState
 from .hydrology import is_water
 from .scenario_model import REGICIDE_MODES
 from .treasure import is_treasure
-from .unit_missions import clear_unit_missions
+from .unit_missions import clear_unit_missions_state
 from .unit_rules import UnitAbility, UnitDomain, UnitOrder
 from .units import Unit
 from .visibility import update_visibility
@@ -50,14 +50,21 @@ def remove_units(game: GameState, units: Sequence[Unit]) -> RemovalResult:
     return result
 
 
-def _mark_defeated(game: GameState, owner: int) -> None:
-    game.civilization_defeats.append(CivilizationDefeat(owner, game.diplomacy.at_war(game.human_player, owner)))
-    game.players[owner].defeated = True
+def _mark_defeated(game: GameState, owner: int) -> GameState:
+    was_at_war = game.diplomacy.at_war(game.human_player, owner)
+    game.civilization_defeats.append(CivilizationDefeat(owner, was_at_war))
     # Keep the defeated civilization's knowledge for the victory report.
-    for player in game.players:
+    for index in range(len(game.players)):
+        player = game.players[index]
+        if index == owner:
+            player.defeated = True
         player.contacts.discard(owner)
-    game.diplomacy.relationships = {pair: relation for pair, relation in game.diplomacy.relationships.items()
-                                   if owner not in pair}
+        game.players[index] = player
+    diplomacy = game.diplomacy
+    diplomacy.relationships = {pair: relation for pair, relation in diplomacy.relationships.items()
+                               if owner not in pair}
+    game.diplomacy = diplomacy
+    return game
 
 
 def remove_units_state(game: GameState, units: Sequence[Unit]) -> tuple[GameState, RemovalResult]:
@@ -85,18 +92,20 @@ def remove_units_state(game: GameState, units: Sequence[Unit]) -> tuple[GameStat
         tile = game.world.tile_at(dead.x, dead.y)
         land_escort = (tile is not None and not is_water(tile)
                        and game.scenario.rules.units[dead.prototype].domain == UnitDomain.LAND)
-        for other in game.units:
+        for index in range(len(game.units)):
+            other = game.units[index]
             if other.transported_by != dead.id or other.id == dead.id:
                 continue
             if land_escort and is_treasure(game, other):
                 other.transported_by = None
                 other.fortified = False
+                game.units[index] = other
             else:
                 pending.append(other)
         affected.add(dead.owner)
         if regicide and _king(game, dead):
             lost_kings.add(dead.owner)
-        clear_unit_missions(game, dead)
+        game, dead = clear_unit_missions_state(game, dead)
         dead.hit_points = 0
         dead.movement_remaining = 0.0
         dead.transported_by = None
@@ -117,13 +126,13 @@ def remove_units_state(game: GameState, units: Sequence[Unit]) -> tuple[GameStat
             if regicide and _has_king(game, owner):
                 continue
             if owner in lost_kings:
-                from .city_lifecycle import raze_cities
-                raze_cities(game, [city for city in game.cities if city.owner == owner])
+                from .city_lifecycle import raze_cities_state
+                game = raze_cities_state(game, [city for city in game.cities if city.owner == owner])
             elif (any(city.owner == owner and city.size > 0 for city in game.cities)
                   or any(other.owner == owner and game.scenario.rules.units[other.prototype].orders & UnitOrder.BUILD_CITY
                          for other in game.units)):
                 continue
-            _mark_defeated(game, owner)
+            game = _mark_defeated(game, owner)
             defeated.append(owner)
             pending.extend(other for other in game.units if other.owner == owner)
     game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
@@ -131,16 +140,25 @@ def remove_units_state(game: GameState, units: Sequence[Unit]) -> tuple[GameStat
 
 
 def disband_unit(game: GameState, unit: Unit, *, shield_rate: float | None = None) -> RemovalResult:
+    _, result = disband_unit_state(game, unit, shield_rate=shield_rate)
+    return result
+
+
+def disband_unit_state(game: GameState, unit: Unit, *, shield_rate: float | None = None) -> tuple[GameState, RemovalResult]:
     """Convert an owned-city unit to shields, then remove it from play."""
     if not any(other.id == unit.id for other in game.units):
         raise ValueError("Unit is not in this game")
     reward = disband_reward(game, unit, shield_rate=shield_rate)
-    city = next((city for city in game.cities if city.owner == unit.owner
-                 and (city.x, city.y) == (unit.x, unit.y)), None)
-    result = remove_unit(game, unit)
-    if city is not None:
-        city.shields_stored += reward
-    return RemovalResult(result.removed, result.defeated, reward)
+    city_id = next((city.id for city in game.cities if city.owner == unit.owner
+                    and (city.x, city.y) == (unit.x, unit.y)), None)
+    game, result = remove_unit_state(game, unit)
+    if city_id is not None and reward:
+        for index, city in enumerate(game.cities):
+            if city.id == city_id:
+                city.shields_stored += reward
+                game.cities[index] = city
+                break
+    return game, RemovalResult(result.removed, result.defeated, reward)
 
 
 def disband_reward(game: GameState, unit: Unit, *, shield_rate: float | None = None) -> int:
@@ -161,15 +179,20 @@ def disband_reward(game: GameState, unit: Unit, *, shield_rate: float | None = N
 
 
 def eliminate_if_needed(game: GameState, owner: int, *, force: bool = False) -> RemovalResult:
+    _, result = eliminate_if_needed_state(game, owner, force=force)
+    return result
+
+
+def eliminate_if_needed_state(game: GameState, owner: int, *, force: bool = False) -> tuple[GameState, RemovalResult]:
     """Apply elimination after loss of a city, including when no units remain."""
     player = game.players[owner]
     if player.barbarian or player.defeated:
-        return RemovalResult((), ())
+        return game, RemovalResult((), ())
     if not force and (game.scenario.options.victory_flags & REGICIDE_MODES and _has_king(game, owner)
                       or any(city.owner == owner and city.size > 0 for city in game.cities)
                       or any(unit.owner == owner and game.scenario.rules.units[unit.prototype].orders & UnitOrder.BUILD_CITY
                              for unit in game.units)):
-        return RemovalResult((), ())
-    _mark_defeated(game, owner)
-    result = remove_units(game, [unit for unit in game.units if unit.owner == owner])
-    return RemovalResult(result.removed, (owner, *result.defeated))
+        return game, RemovalResult((), ())
+    game = _mark_defeated(game, owner)
+    game, result = remove_units_state(game, [unit for unit in game.units if unit.owner == owner])
+    return game, RemovalResult(result.removed, (owner, *result.defeated))

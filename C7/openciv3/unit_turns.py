@@ -4,7 +4,7 @@ from .building_rules import BuildingEffect as E
 from .game_state import GameState
 from .global_rules import HealingRates as HealingRates
 from .naval_risk import movement_allowance
-from .unit_animation import queue_unit_sound
+from .unit_animation import queue_unit_sound_state
 from .unit_rules import UnitDomain
 from .units import Unit
 
@@ -51,23 +51,31 @@ def healing_rate(game: GameState, unit: Unit, rates: HealingRates | None = None)
     return rates.hostile
 
 
-def skip_unit_turn(game: GameState, unit: Unit) -> None:
+def skip_unit_turn(game: GameState, unit: Unit) -> Unit:
     unit.skipped_with_full_movement |= unit.movement_remaining >= movement_allowance(game, unit)
     unit.movement_remaining = 0.0
-
-
-def fortify_unit_state(unit: Unit, *, game: GameState | None = None) -> Unit:
-    was_fortified = unit.fortified
-    unit.fortified = True
-    unit.facing_override = 'SE'
-    if game is not None and not was_fortified:
-        queue_unit_sound(game, unit, 'FORTIFY')
     return unit
 
 
+def fortify_unit_state(unit: Unit) -> Unit:
+    unit.fortified = True
+    unit.facing_override = 'SE'
+    return unit
+
+
+def fortify_on_map_state(game: GameState, unit: Unit) -> tuple[GameState, Unit]:
+    was_fortified = unit.fortified
+    unit = fortify_unit_state(unit)
+    if not was_fortified:
+        game = queue_unit_sound_state(game, unit, 'FORTIFY')
+    return game, unit
+
+
 def fortify_unit(unit: Unit, *, game: GameState | None = None) -> None:
-    fortify_unit_state(unit, game=game)
-    return
+    if game is None:
+        fortify_unit_state(unit)
+    else:
+        fortify_on_map_state(game, unit)
 
 
 def wake_unit_state(unit: Unit) -> Unit:

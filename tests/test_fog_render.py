@@ -1,7 +1,10 @@
+from contextlib import chdir
 from dataclasses import replace
 from itertools import product
+from pathlib import Path
 import unittest
 
+from civ3_console import native_api
 from openciv3.fog_render import fog_draws, fog_sprite
 from openciv3.map_view import MapCamera
 import test_borders
@@ -47,6 +50,60 @@ class FogRenderTests(unittest.TestCase):
         explored = known - {(0, 0)}
         self.assertTrue(fog_draws(world, camera, known, explored))
         self.assertEqual(fog_draws(world, camera, known, explored, target=(world.width, world.height)), [])
+
+    def test_inspector_draw_plan_brightens_explored_fog_and_masks_only_covered_sprites(self):
+        with chdir(Path(__file__).resolve().parents[1] / "C7"):
+            session, _ = native_api.advance(native_api.create_session("Rome", "Chieftain"))
+            session, _ = native_api.execute(session, "select 0")
+            session, _ = native_api.execute(session, "found Rome")
+            game = session.game
+            world = game.world
+            camera = MapCamera(world.width, world.height, world.wrap_x, world.wrap_y, 850, 580)
+            camera.center_on(54, 52)
+            known = game.visibility[game.human_player]
+            explored = (58, 50)
+            unknown = (60, 50)
+            self.assertNotIn(explored, known.visible)
+            known.reveal(world, {explored})
+            self.assertNotIn(unknown, known.known)
+
+            def frame(tile=None, anchor=None):
+                inspection = (tile, anchor or camera.screen_position(*tile)) if tile is not None else None
+                commands, names = native_api.render_data(
+                    session, camera.x, camera.y, 1, 850, 580, 1, inspection=inspection,
+                )
+                rows = [commands[offset:offset + 16] for offset in range(0, len(commands), 16)]
+                return [(draw, names[int(draw[9])] if draw[9] >= 0 else "") for draw in rows]
+
+            def fog(frame_rows):
+                return [draw[:9] for draw, name in frame_rows if draw[0] == 0 and "fog" in name.lower()]
+
+            def sprites(frame_rows, opcode):
+                return [name for draw, name in frame_rows if draw[0] == opcode]
+
+            def city_art(frame_rows):
+                return [name for draw, name in frame_rows if draw[0] == 0 and "/cities/" in name.lower()]
+
+            baseline = frame()
+            self.assertTrue(fog(baseline))
+            self.assertTrue(city_art(baseline))
+            visibility_before = known.visible.copy()
+            known_before = known.known.copy()
+            self.assertNotEqual(fog(frame(explored)), fog(baseline))
+            self.assertEqual(fog(frame(unknown)), fog(baseline))
+            self.assertEqual(known.known, known_before)
+            self.assertEqual(known.visible, visibility_before)
+
+            self.assertTrue(any(label.startswith("Rome") for label in sprites(baseline, 2)))
+            self.assertTrue(sprites(baseline, 1))
+            over_city = frame((54, 52))
+            self.assertFalse(sprites(over_city, 2))
+            self.assertFalse(sprites(over_city, 1))
+            self.assertFalse(city_art(over_city))
+            below_city = frame((54, 52), camera.screen_position(54, 54))
+            self.assertFalse(sprites(below_city, 2))
+            self.assertEqual(city_art(below_city), city_art(baseline))
+            self.assertEqual(sprites(below_city, 1), sprites(baseline, 1))
 
     def test_map_edges_remain_unexplored(self):
         world = test_borders.world_map()

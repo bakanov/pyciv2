@@ -8,9 +8,9 @@ choices use the injected RNG so saves and replays remain deterministic.
 from dataclasses import dataclass
 from random import Random
 
-from openciv3.diplomacy_actions import WarDeclaration, declare_war
+from openciv3.diplomacy_actions import WarDeclaration, declare_war_state
 from openciv3.game_state import GameState
-from strategy.grid import distance
+from strategy.grid_geometry import distance
 from openciv3.player_economy import unit_support
 from openciv3.players import Player, StrategicPriority
 from .settler_locations import settlement_scores
@@ -87,12 +87,12 @@ def rank_priorities(weights: tuple[tuple[StrategicPriority, float], ...], rng: R
 
 
 def reevaluate_priorities_state(game: GameState, player: Player, *, rng: Random,
-                                automated_human: bool = False) -> tuple[Player, StrategyUpdate | None]:
+                                automated_human: bool = False) -> tuple[GameState, Player, StrategyUpdate | None]:
     if (game.is_human_controlled(player) and not automated_human) or player.barbarian or player.defeated or not player.included:
         raise ValueError('Strategic priorities require an active AI civilization')
     if player.turns_until_priority_reevaluation > 0:
         player.turns_until_priority_reevaluation -= 1
-        return player, None
+        return game, player, None
     own_cities = [city for city in game.cities if city.owner == player.civilization]
     percent = game.turn * 100 // 540
     land = available_land_score(game, player) if len(own_cities) >= 2 else 0.0
@@ -106,18 +106,21 @@ def reevaluate_priorities_state(game: GameState, player: Player, *, rng: Random,
             opponents = opponent_scores(game, player.civilization)
             if opponents:
                 opponent = max(opponents, key=lambda other: opponents[other])
-                declaration = declare_war(game, player.civilization, opponent, rng=rng)
+                game, war_declaration = declare_war_state(game, player.civilization, opponent, rng=rng)
+                declaration = war_declaration
                 war = 1000.0
     weights: tuple[tuple[StrategicPriority, float], ...] = (('expansion', expansion), ('exploration', float(100 - 2 * percent)), ('war', war))
     player.strategic_priorities = rank_priorities(weights, rng)
     player.turns_until_priority_reevaluation = 15 + rng.randrange(10)
-    for unit in game.units:
+    for index in range(len(game.units)):
+        unit = game.units[index]
         if unit.owner == player.civilization:
             unit.fortified = False
-    return player, StrategyUpdate(player.strategic_priorities, weights, declaration)
+            game.units[index] = unit
+    return game, player, StrategyUpdate(player.strategic_priorities, weights, declaration)
 
 
 def reevaluate_priorities(game: GameState, player: Player, *, rng: Random,
                           automated_human: bool = False) -> StrategyUpdate | None:
-    _, update = reevaluate_priorities_state(game, player, rng=rng, automated_human=automated_human)
+    _, _, update = reevaluate_priorities_state(game, player, rng=rng, automated_human=automated_human)
     return update

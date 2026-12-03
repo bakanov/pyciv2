@@ -2,6 +2,9 @@ name: Export C7 Game
 on:
   workflow_dispatch:
     inputs:
+      py2rust-revision:
+        description: Full py2rust commit SHA (defaults to the repository variable PY2RUST_REVISION)
+        required: false
       debug-build:
         type: boolean
         description: Checked for debug build, unchecked for release
@@ -19,17 +22,20 @@ on:
         default: true
   pull_request:
     branches:
+    - 'main'
     - 'Development'
-    # Add any long-lived branches that need CI here.
   push:
     branches:
+    - 'main'
     - 'Development'
-    # Add any long-lived branches that need CI here.
 
 
 env:
   GODOT_VERSION: 4.7.2
   EXPORT_NAME: OpenCiv3
+
+permissions:
+  contents: read
 
 jobs:
   Export-C7-Linux:
@@ -39,10 +45,41 @@ jobs:
       FOLDER_SUFFIX: ${{ github.event.inputs.folder-suffix || 'automated_build' }}
       INCLUDE_USERNAME: ${{ inputs.include-username }}
       INCLUDE_DATETIME: ${{ inputs.include-datetime }}
+      PY2RUST_REVISION: ${{ inputs.py2rust-revision || vars.PY2RUST_REVISION }}
+      RUSTUP_TOOLCHAIN: stable
     steps:
+    - name: Validate the compiler revision
+      shell: bash
+      run: |
+        if [[ ! "$PY2RUST_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::Set PY2RUST_REVISION or supply a full py2rust commit SHA when running this workflow."
+          exit 1
+        fi
     - uses: actions/checkout@v4
       with:
         lfs: true
+        persist-credentials: false
+    - name: Check out the pinned py2rust compiler
+      uses: actions/checkout@v4
+      with:
+        repository: bakanov/py2rust
+        ref: ${{ env.PY2RUST_REVISION }}
+        path: .build-tools/py2rust
+        persist-credentials: false
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.13'
+    - name: Install compiler dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        git submodule update --init -- C7/Assets
+        rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --no-self-update
+        python -m venv "$RUNNER_TEMP/py2rust"
+        compiler="$RUNNER_TEMP/py2rust/bin/python"
+        "$compiler" .build-tools/py2rust/tools/build_frontend_wheel.py --fetch --output "$RUNNER_TEMP/frontend-wheels"
+        "$compiler" -m pip install --find-links "$RUNNER_TEMP/frontend-wheels" .build-tools/py2rust
+        echo "PY2RUST_PYTHON=$compiler" >> "$GITHUB_ENV"
     - name: Install standard Godot and the Linux export template
       shell: bash
       run: |
@@ -62,21 +99,43 @@ jobs:
         chmod +x "$template_dir/$template"
         echo "GODOT_BIN=$RUNNER_TEMP/${archive}_linux.x86_64" >> "$GITHUB_ENV"
         echo "EXPORT_CONFIG=$config" >> "$GITHUB_ENV"
-    - name: Import Python project and export the Linux build
+    - name: Transpile the game and export the Rust build
       shell: bash
       run: |
         set -euo pipefail
+        if [[ "$FOLDER_SUFFIX" == */* || "$FOLDER_SUFFIX" == *$'\n'* || "$FOLDER_SUFFIX" == *$'\r'* ]]; then
+          echo "::error::The folder suffix must fit on one line and cannot contain slashes."
+          exit 1
+        fi
         folder="${EXPORT_NAME}${FOLDER_SUFFIX}"
         if [[ "$INCLUDE_USERNAME" == true ]]; then folder+="-${GITHUB_ACTOR}"; fi
         if [[ "$INCLUDE_DATETIME" == true ]]; then folder+="$(date -u +-%Y-%m-%dT%H-%M)"; fi
         echo "FOLDER_NAME=$folder" >> "$GITHUB_ENV"
-        python3 scripts/setup_py4godot.py
-        scripts/run-godot.sh --headless --import
-        mkdir -p "build/$folder"
-        scripts/run-godot.sh --headless "--export-$EXPORT_CONFIG" "Linux/X11" "$PWD/build/$folder/$EXPORT_NAME.x86_64"
-        python3 scripts/stage-python-export.py "build/$folder"
-        pack_check_dir=$(mktemp -d "$RUNNER_TEMP/openciv3-pack-check.XXXXXX")
-        "$GODOT_BIN" --headless --path "$pack_check_dir" --script "$PWD/scripts/check-linux-pack.gd" -- "$PWD/build/$folder/$EXPORT_NAME.pck"
+        python3 scripts/build-native.py
+        export_args=()
+        if [[ "$EXPORT_CONFIG" == debug ]]; then export_args+=(--debug); fi
+        python3 scripts/export-native.py "build/$folder" "${export_args[@]}"
+    - name: Play two turns in the packaged game without Python
+      shell: bash
+      run: |
+        set -euo pipefail
+        isolated=$(mktemp -d "$RUNNER_TEMP/openciv3-smoke.XXXXXX")
+        cd "build/$FOLDER_NAME"
+        log="$isolated/startup.log"
+        if ! timeout 90 env -i HOME="$isolated" PATH="$isolated" \
+            "./$EXPORT_NAME.x86_64" --headless --quit-after 3 -- --native --parity2 >"$log" 2>&1 ||
+            grep -qE 'SCRIPT ERROR:|Native turn error:' "$log" ||
+            ! grep -Fq 'OpenCiv3 native game host ready' "$log" ||
+            ! grep -Fq ' | Turn 2 | ' "$log"; then
+          cat "$log"
+          exit 1
+        fi
+        grep -Fm1 ' | Turn 2 | ' "$log"
+    - name: Archive the Linux bundle
+      shell: bash
+      run: |
+        set -euo pipefail
+        folder="$FOLDER_NAME"
         tar -C build -czf "build/$folder.tgz" -- "$folder"
     - name: Upload Linux artifact
       uses: actions/upload-artifact@v4

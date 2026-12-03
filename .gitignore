@@ -58,8 +58,6 @@ mono_crash.*.blob
 # Generated at build time
 /C7/Text/asset_credits.md
 
-# The Linux export preset contains no credentials and is required for CI.
-!C7/export_presets.cfg
 
 # Local agent/contributor notes
 /doc/agent/

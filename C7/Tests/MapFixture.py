@@ -8,7 +8,7 @@ from openciv3.cities import CityBuilding
 from openciv3.city_lifecycle import destroy_city, raze_cities
 from openciv3.city_production import create_city_unit
 from openciv3.game_state import GameState
-from openciv3.godot_media import set_scenario_media
+from Textures.godot_media import set_scenario_media
 from openciv3.history import record_player_history
 from openciv3.hydrology import is_water
 from openciv3.scenario_model import CITY_ELIMINATION, VICTORY_POINT_SCORING, WONDER_VICTORY, ScenarioDefinition
@@ -183,14 +183,14 @@ class MapFixture(Node):
     def borders_tinted(self) -> bool:
         import base64
         from py4godot.classes.Marshalls import Marshalls
-        from openciv3.godot_media import load_border_texture
+        from Textures.godot_media import load_border_texture
         texture = load_border_texture('NORTHWEST', False, 1)
         data = base64.b64decode(Marshalls.instance().raw_to_base64(texture.get_image().get_data()))
         colors = {data[i:i + 3] for i in range(0, len(data), 4) if data[i + 3] == 255}
         return bytes((236, 255, 0)) not in colors
 
     def city_atlas_valid(self) -> bool:
-        from openciv3.godot_media import load_city_texture
+        from Textures.godot_media import load_city_texture
         for era in range(4):
             for rank, walls in ((0, False), (1, False), (2, False), (0, True)):
                 texture = load_city_texture(rank, era, walls)

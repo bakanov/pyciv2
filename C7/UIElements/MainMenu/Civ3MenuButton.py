@@ -7,7 +7,7 @@ from py4godot.classes.Label import Label
 from py4godot.classes.TextureRect import TextureRect
 from py4godot.classes.Control import LayoutPreset, MouseFilter, SizeFlags
 from py4godot.classes.Texture2D import Texture2D
-from openciv3.godot_media import load_optional_texture
+from Textures.godot_media import load_optional_texture
 
 
 @gdclass

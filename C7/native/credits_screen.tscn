@@ -1,0 +1,87 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://native/credits_screen.gd" id="1_script"]
+[ext_resource type="Texture2D" path="res://title-screen.png" id="2_background"]
+[ext_resource type="FontFile" path="res://Fonts/NotoSans-Regular.ttf" id="3_regular"]
+[ext_resource type="FontFile" path="res://Fonts/NotoSans-Bold.ttf" id="4_bold"]
+[ext_resource type="FontFile" path="res://Fonts/NotoSans-Italic.ttf" id="5_italic"]
+[ext_resource type="FontFile" path="res://Fonts/NotoSans-BoldItalic.ttf" id="6_bold_italic"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_Parchment"]
+bg_color = Color(0.98, 0.93, 0.81, 0.93)
+border_color = Color(0.55, 0.41, 0.25, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+content_margin_left = 26.0
+content_margin_top = 16.0
+content_margin_right = 26.0
+content_margin_bottom = 16.0
+
+[node name="CreditsScreen" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_script")
+
+[node name="Background" type="TextureRect" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+texture = ExtResource("2_background")
+expand_mode = 1
+stretch_mode = 6
+mouse_filter = 2
+
+[node name="Margins" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_constants/margin_left = 30
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 30
+theme_override_constants/margin_bottom = 24
+
+[node name="Rows" type="VBoxContainer" parent="Margins"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Panel" type="PanelContainer" parent="Margins/Rows"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("StyleBox_Parchment")
+
+[node name="CreditsScroll" type="ScrollContainer" parent="Margins/Rows/Panel"]
+unique_name_in_owner = true
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="CreditsLabel" type="RichTextLabel" parent="Margins/Rows/Panel/CreditsScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/default_color = Color(0.21, 0.14, 0.08, 1)
+theme_override_fonts/normal_font = ExtResource("3_regular")
+theme_override_fonts/bold_font = ExtResource("4_bold")
+theme_override_fonts/italics_font = ExtResource("5_italic")
+theme_override_fonts/bold_italics_font = ExtResource("6_bold_italic")
+theme_override_font_sizes/normal_font_size = 16
+bbcode_enabled = true
+fit_content = true
+scroll_active = false
+focus_mode = 0
+mouse_filter = 1
+
+[node name="Back" type="Button" parent="Margins/Rows"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(140, 38)
+layout_mode = 2
+size_flags_horizontal = 8
+text = "Back"

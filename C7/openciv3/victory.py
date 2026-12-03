@@ -70,7 +70,7 @@ def victory_name(game: 'GameState', owner: int) -> str:
 def victory_statuses(game: 'GameState', *, report_owner: int | None = None) -> tuple[VictoryStatus, ...]:
     """Evaluate living contenders and, on request, the eliminated viewer's standings."""
     groups: dict[int, list[int]] = {}
-    alliance_points: dict[int, int] = defaultdict(int)
+    alliance_points: dict[int, int] = {}
     for player in game.players_in_order():
         if not player.included or player.barbarian:
             continue
@@ -78,7 +78,7 @@ def victory_statuses(game: 'GameState', *, report_owner: int | None = None) -> t
         alliance = victory_alliance(game, owner)
         if alliance is not None:
             # Earned points stay with the alliance after a member is defeated.
-            alliance_points[alliance] += player.victory_points
+            alliance_points[alliance] = alliance_points.get(alliance, 0) + player.victory_points
         if not player.defeated:
             groups.setdefault(owner if alliance is None else -alliance, []).append(owner)
 
@@ -105,7 +105,8 @@ def victory_statuses(game: 'GameState', *, report_owner: int | None = None) -> t
         culture = [city.culture.get(city.owner, 0) for city in cities]
         player = game.players[owner]
         alliance = victory_alliance(game, owner)
-        points = alliance_points[alliance] if alliance is not None and not player.defeated else player.victory_points
+        points = (alliance_points.get(alliance, 0)
+                  if alliance is not None and not player.defeated else player.victory_points)
         result.append(VictoryStatus(owner, rivals,
             area * 100 // len(eligible_tiles) if eligible_tiles else None,
             sum(city.size for city in cities) * 100 // total_population if total_population else None,
@@ -141,12 +142,17 @@ def held_victory_locations(game: 'GameState') -> dict[tuple[int, int], int]:
 
 
 def score_unit_defeat(game: 'GameState', owner: int, prototype: int) -> None:
+    score_unit_defeat_state(game, owner, prototype)
+
+
+def score_unit_defeat_state(game: 'GameState', owner: int, prototype: int) -> 'GameState':
     if owner == 0 or game.game_over:
-        return
+        return game
     scoring = game.scenario.victory_point_rules
     if scoring is not None:
         shield_cost = game.scenario.rules.units[prototype].shield_cost
         game.players[owner].victory_points += scoring.unit * max(0, shield_cost) // 10
+    return game
 
 
 def score_victory_locations(game: 'GameState') -> None:
@@ -167,50 +173,69 @@ def can_launch_spaceship(game: 'GameState', owner: int) -> bool:
     cities = [city for city in game.cities if city.owner == owner]
     built = spaceship_parts_built(rules, cities)
     return bool(required) and any(city.capital for city in cities) and all(
-        built[index] >= count for index, count in required.items())
+        built.get(index, 0) >= count for index, count in required.items())
 
 
 def launch_spaceship(game: 'GameState', owner: int) -> VictoryResult:
-    if not can_launch_spaceship(game, owner):
-        raise ValueError('This civilization cannot launch a spaceship')
-    return _declare_victory(game, owner, VictoryKind.SPACE_RACE)
-
-
-def _declare_victory(game: 'GameState', owner: int, kind: VictoryKind) -> VictoryResult:
-    result = VictoryResult(owner, kind, game.turn)
-    game.winner = result
-    game.game_over = True
+    _, result = launch_spaceship_state(game, owner)
     return result
 
 
+def launch_spaceship_state(game: 'GameState', owner: int) -> tuple['GameState', VictoryResult]:
+    if not can_launch_spaceship(game, owner):
+        raise ValueError('This civilization cannot launch a spaceship')
+    return _declare_victory_state(game, owner, VictoryKind.SPACE_RACE)
+
+
+def _declare_victory_state(game: 'GameState', owner: int, kind: VictoryKind) -> tuple['GameState', VictoryResult]:
+    result = VictoryResult(owner, kind, game.turn)
+    game.winner = result
+    game.game_over = True
+    return game, result
+
+
 def check_victory_point_limit(game: 'GameState', statuses: tuple[VictoryStatus, ...] | None = None) -> VictoryResult | None:
+    _, result = check_victory_point_limit_state(game, statuses)
+    return result
+
+
+def check_victory_point_limit_state(
+    game: 'GameState', statuses: tuple[VictoryStatus, ...] | None = None,
+) -> tuple['GameState', VictoryResult | None]:
     flags = game.scenario.options.victory_flags
     if game.game_over or not flags & (VICTORY_POINT_SCORING | REVERSE_CAPTURE_THE_FLAG):
-        return None
+        return game, None
     points = game.scenario.victory_point_rules
     if points is None:
-        return None
+        return game, None
     if statuses is None:
         statuses = victory_statuses(game)
     leader = max(statuses, key=lambda status: victory_rank(status, count_victory_points=True), default=None)
     if leader is not None and leader.victory_points >= points.limit:
-        return _declare_victory(game, leader.owner, VictoryKind.VICTORY_POINTS)
-    return None
+        game, winner = _declare_victory_state(game, leader.owner, VictoryKind.VICTORY_POINTS)
+        return game, winner
+    return game, None
 
 
 def check_victory(game: 'GameState') -> VictoryResult | None:
+    _, result = check_victory_state(game)
+    return result
+
+
+def check_victory_state(game: 'GameState') -> tuple['GameState', VictoryResult | None]:
     """Declare at most once, after history updates; return only a new declaration.
 
     AI civilizations launch completed ships at this checkpoint. The human
     player launches from the advisor. Time limit is always enabled.
     """
     if game.game_over:
-        return None
+        return game, None
     flags = game.scenario.options.victory_flags
     if flags & SPACE_RACE_VICTORY:
         for player in game.players_in_order():
             if not game.is_human_controlled(player) and can_launch_spaceship(game, player.civilization):
-                return launch_spaceship(game, player.civilization)
+                game, winner = launch_spaceship_state(game, player.civilization)
+                return game, winner
     area_limit, population_limit = game.scenario.domination_limits if flags & 1 else (66, 66)
     candidates: list[tuple[VictoryStatus, VictoryKind]] = []
     statuses = victory_statuses(game)
@@ -220,10 +245,11 @@ def check_victory(game: 'GameState') -> VictoryResult | None:
         wonders = {index for index, building in enumerate(game.scenario.rules.buildings)
                    if building.effects & BuildingEffect.WONDER}
         if flags & WONDER_VICTORY and wonders and wonders <= game.great_wonders_built:
-            return _declare_victory(game, leader.owner, VictoryKind.WONDER)
-    point_victory = check_victory_point_limit(game, statuses)
+            game, winner = _declare_victory_state(game, leader.owner, VictoryKind.WONDER)
+            return game, winner
+    game, point_victory = check_victory_point_limit_state(game, statuses)
     if point_victory is not None:
-        return point_victory
+        return game, point_victory
     city_limit, empire_limit = game.scenario.cultural_limits if flags & CULTURAL_VICTORY else (0, 0)
     for status in statuses:
         if (flags & 1 and status.area_percent is not None and status.population_percent is not None
@@ -243,8 +269,9 @@ def check_victory(game: 'GameState') -> VictoryResult | None:
         elif game.turn >= game.scenario.options.turn_limit:
             candidates.append((status, VictoryKind.TIME_LIMIT))
     if not candidates:
-        return None
+        return game, None
     # Stable player order breaks equal-score ties, matching the legacy OrderBy.
     status, kind = max(candidates, key=lambda candidate: victory_rank(
         candidate[0], count_victory_points=points is not None))
-    return _declare_victory(game, status.owner, kind)
+    game, winner = _declare_victory_state(game, status.owner, kind)
+    return game, winner

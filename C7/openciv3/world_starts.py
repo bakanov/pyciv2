@@ -4,7 +4,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from strategy.grid import distance, within_rank
+from strategy.grid_geometry import distance
+from .world_grid import within_rank
 from .hydrology import is_water, river_edges
 from strategy.random import MapRandom, seed32
 from .rules import Resource, ResourceKind, Yield

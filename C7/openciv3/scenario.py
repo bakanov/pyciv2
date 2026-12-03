@@ -89,6 +89,7 @@ class Scenario:
                     raise ValueError(f"Invalid {name} record at byte {offset}")
                 records.append(data[offset:offset + size])
                 offset += size
+            sections[name] = records
         if encoding is None:
             encoding = civ3_encoding(_named_fields(data, sections))
         return cls(_text(data[672:736], encoding), _text(data[32:672], encoding), sections, encoding)

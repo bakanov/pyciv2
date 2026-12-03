@@ -11,13 +11,13 @@ from random import Random
 
 from openciv3.city_founding import can_found_city, found_city_state
 from openciv3.city_names import next_city_name
-from openciv3.city_growth import can_join_city, join_city
+from openciv3.city_growth import can_join_city, join_city_state
 from openciv3.unit_entry import can_defend_on_land
 from openciv3.game_state import GameState
 from openciv3.pathfinding import EPSILON, UnitPath, find_path, find_paths
-from openciv3.unit_lifecycle import remove_unit
-from openciv3.unit_missions import assign_escort, clear_unit_missions, plan_settler
-from openciv3.unit_movement import MoveResult, MoveStatus, follow_path, move_unit
+from openciv3.unit_lifecycle import remove_unit_state
+from openciv3.unit_missions import assign_escort_state, clear_unit_missions_state, plan_settler
+from openciv3.unit_movement import MoveResult, MoveStatus, follow_path_state, move_unit_state
 from openciv3.units import Unit
 from .movement import repair_path
 
@@ -45,9 +45,10 @@ def _retarget(game: GameState, settler: Unit, movement: MoveResult | None = None
     assert mission is not None
     if mission.destination is not None:
         mission.excluded.add(mission.destination)
-    plan_settler(game, settler)
+    settler.settler_mission = mission
+    settler.settler_mission = plan_settler(game, settler)
     settler.movement_remaining = 0.0
-    return SettlerStep(SettlerStatus.RETARGETED, movement, settler=settler)
+    return SettlerStep(SettlerStatus.RETARGETED, movement, game=game, settler=settler)
 
 
 def advance_settler(game: GameState, settler: Unit, *, rng: Random) -> SettlerStep:
@@ -56,6 +57,7 @@ def advance_settler(game: GameState, settler: Unit, *, rng: Random) -> SettlerSt
     if settler.movement_remaining <= EPSILON:
         return SettlerStep(SettlerStatus.WAITING, settler=settler)
     mission = settler.settler_mission or plan_settler(game, settler)
+    settler.settler_mission = mission
     if mission.goal == 'join_city':
         cities = {(city.x, city.y): city for city in game.cities if can_join_city(game, settler, city)}
         join_tiles = [tile for point in cities if (tile := game.world.tile_at(*point)) is not None]
@@ -65,23 +67,24 @@ def advance_settler(game: GameState, settler: Unit, *, rng: Random) -> SettlerSt
         if route is not None:
             city = cities[route.destination]
             if not route.steps:
-                join_city(game, settler, city)
-                return SettlerStep(SettlerStatus.REMOVED, city=city.id, settler=settler)
+                game, city = join_city_state(game, settler, city)
+                return SettlerStep(SettlerStatus.REMOVED, city=city.id, game=game, settler=settler)
             mission.destination = route.destination
-            movement = move_unit(game, settler, game.world.tile_at(*route.steps[0]), rng=rng)
+            settler.settler_mission = mission
+            game, settler, movement = move_unit_state(game, settler, game.world.tile_at(*route.steps[0]), rng=rng)
             if movement.status == MoveStatus.MOVED:
-                return SettlerStep(SettlerStatus.MOVED, movement, settler=settler)
+                return SettlerStep(SettlerStatus.MOVED, movement, game=game, settler=settler)
             if movement.status == MoveStatus.KILLED:
-                return SettlerStep(SettlerStatus.REMOVED, movement, settler=settler)
+                return SettlerStep(SettlerStatus.REMOVED, movement, game=game, settler=settler)
             settler.movement_remaining = 0.0
-            return SettlerStep(SettlerStatus.WAITING, movement, settler=settler)
-        remove_unit(game, settler)
-        return SettlerStep(SettlerStatus.REMOVED, settler=settler)
+            return SettlerStep(SettlerStatus.WAITING, movement, game=game, settler=settler)
+        game, _ = remove_unit_state(game, settler)
+        return SettlerStep(SettlerStatus.REMOVED, game=game, settler=settler)
     target = game.world.tile_at(*mission.destination) if mission.destination is not None else None
     centers = {(city.x, city.y) for city in game.cities}
     if target is None or (target.x, target.y) in centers or any((tile.x, tile.y) in centers for tile in game.world.neighbors(target)):
-        clear_unit_missions(game, settler)
-        return SettlerStep(SettlerStatus.REPLAN, settler=settler)
+        game, settler = clear_unit_missions_state(game, settler)
+        return SettlerStep(SettlerStatus.REPLAN, game=game, settler=settler)
     if (settler.x, settler.y) == mission.destination:
         if not can_found_city(game, settler):
             return _retarget(game, settler)
@@ -94,25 +97,31 @@ def advance_settler(game: GameState, settler: Unit, *, rng: Random) -> SettlerSt
     path = repair_path(game, settler, previous_path)
     if path is None:
         return _retarget(game, settler)
-    movement = move_unit(game, settler, game.world.tile_at(*path.steps[0]), rng=rng)
+    game, settler, movement = move_unit_state(game, settler, game.world.tile_at(*path.steps[0]), rng=rng)
     if movement.status == MoveStatus.MOVED:
         mission.remaining_steps = path.steps[1:]
-        return SettlerStep(SettlerStatus.MOVED, movement, settler=settler)
+        settler.settler_mission = mission
+        return SettlerStep(SettlerStatus.MOVED, movement, game=game, settler=settler)
     if movement.status == MoveStatus.KILLED:
-        return SettlerStep(SettlerStatus.REMOVED, movement, settler=settler)
+        return SettlerStep(SettlerStatus.REMOVED, movement, game=game, settler=settler)
     return _retarget(game, settler, movement)
 
 
 def recruit_escort(game: GameState, escort: Unit) -> Unit | None:
+    _, settler = recruit_escort_state(game, escort)
+    return settler
+
+
+def recruit_escort_state(game: GameState, escort: Unit) -> tuple[Unit, Unit | None]:
     if escort.escorting is not None or not can_defend_on_land(game, escort):
-        return None
+        return escort, None
     for settler in game.units:
         if (settler.id != escort.id and settler.owner == escort.owner and (settler.x, settler.y) == (escort.x, escort.y)
                 and settler.transported_by is None and settler.settler_mission is not None
                 and settler.settler_mission.goal == 'build_city' and settler.settler_mission.escort is None):
-            assign_escort(game, settler, escort)
-            return settler
-    return None
+            settler, escort = assign_escort_state(game, settler, escort)
+            return escort, settler
+    return escort, None
 
 
 def play_escort_state(game: GameState, escort: Unit, *, rng: Random) -> tuple[GameState, Unit, Unit, tuple[MoveResult, ...]]:
@@ -132,6 +141,7 @@ def play_escort_state(game: GameState, escort: Unit, *, rng: Random) -> tuple[Ga
         if result.movement is not None:
             moves.append(result.movement)
         if result.status in (SettlerStatus.FOUNDED, SettlerStatus.REMOVED, SettlerStatus.REPLAN):
+            escort = next((unit for unit in game.units if unit.id == escort.id), escort)
             return game, escort, settler, tuple(moves)
         if result.status != SettlerStatus.MOVED:
             break
@@ -146,7 +156,7 @@ def play_escort_state(game: GameState, escort: Unit, *, rng: Random) -> tuple[Ga
     tile = game.world.tile_at(settler.x, settler.y)
     assert tile is not None
     path = find_path(game, escort, tile)
-    progress = follow_path(game, escort, path, rng=rng)
+    game, escort, progress = follow_path_state(game, escort, path, rng=rng)
     moves.extend(progress.moves)
     if (escort.x, escort.y) == (settler.x, settler.y):
         escort.movement_remaining = 0.0

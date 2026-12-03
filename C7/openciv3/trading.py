@@ -1,7 +1,7 @@
 """Immutable trade offers and validated agreed-deal execution."""
 from dataclasses import dataclass, replace
 
-from .citizen_moods import recalculate_all_moods
+from .citizen_moods import recalculate_all_moods_state
 from .deal_lifecycle import register_deal_state
 from .diplomacy_actions import accepts_contact, establish_contact_state, sign_peace_state
 from .game_state import GameState
@@ -199,8 +199,8 @@ def execute_deal_state(game: GameState, deal: TradeDeal) -> GameState:
     left, right = game.players[deal.proposer], game.players[deal.recipient]
     left.gold += deal.receives.gold - deal.gives.gold
     right.gold += deal.gives.gold - deal.receives.gold
-    right = acquire_technologies_state(game, right, deal.gives.technologies)
-    left = acquire_technologies_state(game, left, deal.receives.technologies)
+    game, right = acquire_technologies_state(game, right, deal.gives.technologies)
+    game, left = acquire_technologies_state(game, left, deal.receives.technologies)
     game.players[deal.proposer] = left
     game.players[deal.recipient] = right
     for seller, buyer, offer in ((left, right, deal.gives), (right, left, deal.receives)):
@@ -216,7 +216,7 @@ def execute_deal_state(game: GameState, deal: TradeDeal) -> GameState:
                 DealKind.LUXURY_PER_TURN if luxury else DealKind.RESOURCE_PER_TURN,
                 DealDirection.OUTBOUND, resource=resource.name, duration=duration, start=game.turn))
     if deal.gives.resources or deal.receives.resources or deal.embargo_target is not None:
-        recalculate_all_moods(game, enter_disorder=None)
+        game = recalculate_all_moods_state(game)
     return game
 
 

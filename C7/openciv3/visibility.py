@@ -3,11 +3,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from .cities import City
-from strategy.grid import ring
+from .world_grid import ring
 from .rules import RuleCatalog, Terrain
 from .unit_rules import UnitAbility
 from .units import Unit
-from .world import Overlay, Tile, WorldMap
+from .world import Overlay, Tile, UnitSightKey, WorldMap
 
 Point = tuple[int, int]
 DIRECTIONS: tuple[Point, ...] = ((0, -2), (1, -1), (2, 0), (1, 1), (0, 2), (-1, 1), (-2, 0), (-1, -1))
@@ -61,11 +61,24 @@ class TileKnowledge:
             newly_known = self.known
         else:
             self.frontier.difference_update(newly_known)
-        self.frontier.update((neighbor.x, neighbor.y) for point in newly_known
-                             if (tile := world.tile_at(*point)) is not None
-                             for neighbor in world.neighbors(tile)
-                             if (neighbor.x, neighbor.y) not in self.known)
+        frontier_points = {(neighbor.x, neighbor.y) for point in newly_known
+                           if (tile := world.tile_at(*point)) is not None
+                           for neighbor in world.neighbors(tile)
+                           if (neighbor.x, neighbor.y) not in self.known}
+        self.frontier.update(frontier_points)
         return self
+
+
+def revealed_knowledge(world: WorldMap) -> TileKnowledge:
+    """Create a read-only map view of the current world for Observer Mode."""
+    points = {(tile.x, tile.y) for tile in world.tiles}
+    return TileKnowledge(
+        known=points,
+        visible=points,
+        known_overlays={(tile.x, tile.y): tile.overlays for tile in world.tiles},
+        known_ruins={(tile.x, tile.y) for tile in world.tiles if tile.ruin > 0},
+        known_terrain={(tile.x, tile.y): tile.overlay_terrain for tile in world.tiles},
+    )
 
 
 def unit_sight(world: WorldMap, center: Tile, *, radar: bool = False, radar_radius: int = 2,
@@ -122,8 +135,9 @@ def update_visibility(world: WorldMap, cities: Sequence[City], units: Sequence[U
         raise ValueError("Radar radius must be nonnegative")
     terrain_heights = tuple(terrain.sight_height for terrain in rules.terrains)
     sight_cache = world.unit_sight_cache
+    empty_heights: tuple[int | None, ...] = ()
     for (owner, point), radar in occupied.items():
-        sight_key = (point, radar_radius, ()) if radar else (point, None, terrain_heights)
+        sight_key: UnitSightKey = (point, radar_radius, empty_heights) if radar else (point, None, terrain_heights)
         unit_tiles = sight_cache.get(sight_key)
         if unit_tiles is None:
             center = world.tile_at(*point)
@@ -132,7 +146,10 @@ def update_visibility(world: WorldMap, cities: Sequence[City], units: Sequence[U
             unit_tiles = frozenset(unit_sight(world, center, radar=radar, radar_radius=radar_radius,
                                              terrains=rules.terrains))
             sight_cache[sight_key] = unit_tiles
-        visible[owner].update(unit_tiles)
+        sight = visible[owner]
+        observed: frozenset[Point] = unit_tiles
+        sight.update(observed)
+        visible[owner] = sight
     for point, city_id in ownership.items():
         owner = cities_by_id[city_id].owner
         if only_owner is not None and owner != only_owner:

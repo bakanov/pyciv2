@@ -4,11 +4,11 @@ from math import ceil
 
 from .building_rules import BuildingEffect as E
 from .game_state import GameState
-from strategy.grid import within_rank
+from .world_grid import within_rank
 from .production_cost import city_building_cost, city_unit_cost
 from .rules import WorkerEffect
-from .unit_animation import queue_unit_sound, worker_animation
-from .unit_lifecycle import remove_unit
+from .unit_animation import queue_unit_sound_state, worker_animation
+from .unit_lifecycle import remove_unit_state
 from .units import Unit
 from .visibility import update_visibility
 from .worker_rules import INSTALLATION_FLAGS, can_work, improvement_for, improvement_layer, meets_job_requirements, order_key, worker_job_cost, worker_speed
@@ -50,7 +50,8 @@ def turns_to_finish(game: GameState, unit: Unit, job: int) -> int | None:
 
 
 def assign_worker_job_state(game: GameState, unit: Unit, job: int) -> tuple[GameState, Unit, JobCompletion | None]:
-    if not any(other.id == unit.id for other in game.units) or not can_work(game, unit, job):
+    unit_index = next((index for index, other in enumerate(game.units) if other.id == unit.id), None)
+    if unit_index is None or not can_work(game, unit, job):
         raise ValueError('Worker cannot perform this job')
     if unit.worker_job != job:
         unit.worker_progress = 0.0
@@ -58,7 +59,8 @@ def assign_worker_job_state(game: GameState, unit: Unit, job: int) -> tuple[Game
     unit.movement_remaining = 0.0
     unit.fortified = False
     worker_job = game.scenario.rules.worker_jobs[job]
-    queue_unit_sound(game, unit, worker_animation(worker_job))
+    game.units[unit_index] = unit
+    game = queue_unit_sound_state(game, unit, worker_animation(worker_job))
     tile = game.world.tile_at(unit.x, unit.y)
     assert tile is not None
     workers = _workers(game, unit, job)
@@ -68,6 +70,8 @@ def assign_worker_job_state(game: GameState, unit: Unit, job: int) -> tuple[Game
     # Match the immediate-completion check used when assigning extra workers.
     if pending == worker_job_cost(game, tile, worker_job):
         game, completion = _complete_state(game, unit, job, tile)
+        unit.worker_job = None
+        unit.worker_progress = 0.0
         return game, unit, completion
     return game, unit, None
 
@@ -156,10 +160,14 @@ def _complete_state(game: GameState, unit: Unit, job: int, tile: Tile) -> tuple[
                     connected if (other.x, other.y) == (center.x, center.y) else other for other in game.world.tiles))
     game.scenario.world = game.world
     workers = _workers(game, unit, job)
-    for other in workers:
-        cancel_worker_job(other)
+    completed_ids = {worker.id for worker in workers}
+    for index, other in enumerate(game.units):
+        if other.id in completed_ids:
+            other.worker_job = None
+            other.worker_progress = 0.0
+            game.units[index] = other
     if improvement & INSTALLATION_FLAGS:
-        remove_unit(game, unit)
+        game, _ = remove_unit_state(game, unit)
     else:
         game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership, game.visibility)
     return game, JobCompletion(job, (tile.x, tile.y), tuple(other.id for other in workers), shield_city, shields)
@@ -175,16 +183,22 @@ def advance_worker_game_state(game: GameState, unit: Unit) -> tuple[GameState, U
     if unit.worker_job is None:
         return game, unit, None
     job = unit.worker_job
+    index = next((index for index, other in enumerate(game.units) if other.id == unit.id), None)
     if not can_work(game, unit, job):
-        cancel_worker_job(unit)
+        unit.worker_job = None
+        unit.worker_progress = 0.0
+        if index is not None:
+            game.units[index] = unit
         return game, unit, None
     tile = game.world.tile_at(unit.x, unit.y)
     assert tile is not None
     unit.worker_progress += worker_speed(game, unit)
     unit.movement_remaining = 0.0
+    if index is not None:
+        game.units[index] = unit
     progress = 0.0
     for other in _workers(game, unit, job):
-        progress += unit.worker_progress if other.id == unit.id else other.worker_progress
+        progress += other.worker_progress
     if int(progress) >= worker_job_cost(game, tile, game.scenario.rules.worker_jobs[job]):
         game, completion = _complete_state(game, unit, job, tile)
         unit.worker_job = None

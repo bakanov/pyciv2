@@ -4,7 +4,7 @@ from random import Random
 from struct import pack, unpack
 
 from .game_state import GameState
-from strategy.grid import ring
+from .world_grid import ring
 from .hydrology import Hydrology, is_water
 from .unit_rules import UnitDomain
 from .units import Unit

@@ -64,9 +64,10 @@ class TradeRouteCache:
 
     def update_map(self, world: WorldMap, ownership: dict[Point, int], city_owners: dict[int, int],
                    center_owners: dict[Point, int], colonies: dict[Point, int]) -> None:
+        previous = self.world
         if (ownership == self.ownership and city_owners == self.city_owners
                 and center_owners == self.center_owners and colonies == self.colonies
-                and (world is self.world or self.world is not None and _same_route_layout(self.world, world))):
+                and previous is not None and (world == previous or _same_route_layout(previous, world))):
             self.world = world
             return
         self.world = world
@@ -94,7 +95,7 @@ class TradeNetwork:
     segments: dict[int, dict[int, TradeNetworkSegment]] = field(default_factory=dict)
     _routed_deals: Counter[ResourceAgreement] = field(default_factory=Counter)
     _delivered_deals: Counter[ResourceAgreement] = field(default_factory=Counter)
-    _domestic_stock: dict[int, Counter[int]] = field(default_factory=dict)
+    _domestic_stock: dict[int, dict[int, int]] = field(default_factory=dict)
     _resource_indexes: dict[str, int] = field(default_factory=dict)
     _embargoes: set[tuple[int, int]] = field(default_factory=set)
     _capitals: dict[int, TradeNetworkSegment] = field(default_factory=dict)
@@ -187,7 +188,7 @@ class TradeNetwork:
                 if city.id in networks:
                     continue
                 segment = TradeNetworkSegment(network_id=city.id)
-                networks[city.id] = segment
+                connected_cities = [city.id]
                 tiles: set[Point] = set()
                 center = game.world.tile_at(city.x, city.y)
                 if center is None:
@@ -203,7 +204,7 @@ class TradeNetwork:
                     if tile.resource >= 0 and controlling_player == player.civilization:
                         segment.resource_counts[tile.resource] = segment.resource_counts.get(tile.resource, 0) + 1
                     if point in centers:
-                        networks[centers[point].id] = segment
+                        connected_cities.append(centers[point].id)
                     if point in airports:
                         segment.has_airport = True
                         for airport in sorted(airports - seen):
@@ -235,23 +236,30 @@ class TradeNetwork:
                             seen.add(position)
                             pending.append(neighbor)
                 segment.tiles = frozenset(tiles)
+                for city_id in connected_cities:
+                    networks[city_id] = segment
             cache.routes[key] = conditions, networks
             self.segments[player.civilization] = _copy_segments(networks)
         self._capitals = {}
         for owner, networks in self.segments.items():
-            cities = cities_by_owner[owner].values()
+            cities = list(cities_by_owner[owner].values())
             capital = next((city for city in cities if city.capital), None)
             # Some original scenarios place cities without marking a capital.
             if capital is None:
-                capital = next(iter(cities))
+                capital = cities[0]
             self._capitals[owner] = networks[capital.id]
-        self._apply_resource_deals(deals)
-        for partner in self.segments.keys() - requested:
-            del self.segments[partner]
+        if deals:
+            self = self._apply_resource_deals(deals)
+            # A delivery updates the whole capital component, including other cities on it.
+            self.segments = {
+                owner: {
+                    city: self._capitals[owner] if segment.network_id == self._capitals[owner].network_id else segment
+                    for city, segment in networks.items()
+                }
+                for owner, networks in self.segments.items() if owner in requested
+            }
 
-    def _apply_resource_deals(self, deals: list[tuple[int, int, RecurringDeal]]) -> None:
-        if not deals:
-            return
+    def _apply_resource_deals(self, deals: list[tuple[int, int, RecurringDeal]]) -> "TradeNetwork":
         game = self.game
         capitals = self._capitals
         inbound: Counter[ResourceAgreement] = Counter()
@@ -270,23 +278,34 @@ class TradeNetwork:
                 outbound[key] += 1
         # Each agreement can appear on both sides of an imported relationship.
         # Allocate only connected domestic stock, with older agreements first.
-        stock = {owner: Counter(segment.resource_counts) for owner, segment in capitals.items()}
-        self._domestic_stock = stock
-        self._routed_deals = inbound | outbound
+        stock = {owner: segment.resource_counts.copy() for owner, segment in capitals.items()}
+        for key, count in outbound.items():
+            inbound[key] = max(inbound.get(key, 0), count)
+        self._routed_deals = inbound
         for key, copies in sorted(self._routed_deals.items()):
             _, seller, buyer, resource, _ = key
-            amount = min(copies, stock[seller][resource]) if self._known(seller, resource) else 0
+            amount = min(copies, stock[seller].get(resource, 0)) if self._known(seller, resource) else 0
             if not amount:
                 continue
             self._delivered_deals[key] = amount
             seller_stock = stock[seller]
             seller_stock[resource] -= amount
-            supplied = capitals[seller].resource_counts
+            stock[seller] = seller_stock
+            seller_capital = capitals[seller]
+            supplied = seller_capital.resource_counts
             supplied[resource] -= amount
             if supplied[resource] == 0:
                 del supplied[resource]
-            received = capitals[buyer].resource_counts
+            seller_capital.resource_counts = supplied
+            capitals[seller] = seller_capital
+            buyer_capital = capitals[buyer]
+            received = buyer_capital.resource_counts
             received[resource] = received.get(resource, 0) + amount
+            buyer_capital.resource_counts = received
+            capitals[buyer] = buyer_capital
+        self._capitals = capitals
+        self._domestic_stock = stock
+        return self
 
     def _resource_agreement(self, owner: int, partner: int, deal: RecurringDeal) -> ResourceAgreement | None:
         resource = self._resource_indexes.get(deal.resource.casefold())
@@ -314,10 +333,10 @@ class TradeNetwork:
         key = self._resource_agreement(owner, partner, deal)
         if key is None:
             return 'Resource unavailable'
-        expected = self._routed_deals[key]
+        expected = self._routed_deals.get(key, 0)
         if not expected:
             return 'Route interrupted'
-        delivered = self._delivered_deals[key]
+        delivered = self._delivered_deals.get(key, 0)
         if not delivered:
             return 'Supply unavailable'
         return 'Delivering' if delivered == expected else f'{delivered} of {expected} copies delivered'

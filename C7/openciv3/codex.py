@@ -2,12 +2,50 @@
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-import re
 
 from .text_encoding import read_civ3_text
 
-_LINK = re.compile(r'\$LINK<([^=<>]+)=([^>]+)>')
-_MARKDOWN_LINK = re.compile(r'\[([^\]]+)\]\(key:[^)]+\)')
+
+def _partition(text: str, separator: str) -> tuple[str, str, str]:
+    position = text.find(separator)
+    if position < 0:
+        return text, '', ''
+    return text[:position], separator, text[position + len(separator):]
+
+
+def _format_links(text: str) -> str:
+    pieces: list[str] = []
+    remaining = text
+    while '$LINK<' in remaining:
+        prefix, _, found = _partition(remaining, '$LINK<')
+        label, equal, target = _partition(found, '=')
+        key, end, tail = _partition(target, '>')
+        if equal and end and label and key and '<' not in label and '>' not in label:
+            pieces.append(prefix + f'[{label}](key:{key.strip()})')
+            remaining = tail
+        else:
+            pieces.append(prefix + '$LINK<')
+            remaining = found
+    pieces.append(remaining)
+    return ''.join(pieces)
+
+
+def _plain(text: str) -> str:
+    text = text.removeprefix('## ').replace('\n## ', '\n')
+    pieces: list[str] = []
+    remaining = text
+    while '[' in remaining:
+        prefix, _, found = _partition(remaining, '[')
+        label, end, target = _partition(found, ']')
+        key, close, tail = _partition(target, ')')
+        if label and end and key.startswith('(key:') and len(key) > 5 and close:
+            pieces.append(prefix + label)
+            remaining = tail
+        else:
+            pieces.append(prefix + '[')
+            remaining = found
+    pieces.append(remaining)
+    return ''.join(pieces)
 
 
 @dataclass
@@ -18,16 +56,24 @@ class CodexEntry:
 
     @property
     def summary(self) -> str:
-        paragraph = (self.body or self.description).partition('\n\n')[0]
-        return self._plain(paragraph)
+        paragraph = _partition(self.body or self.description, '\n\n')[0]
+        return _plain(paragraph)
 
     @property
     def article(self) -> str:
-        return self._plain('\n\n'.join(filter(None, (self.body, self.description))))
+        return _plain('\n\n'.join([part for part in (self.body, self.description) if part]))
 
-    @staticmethod
-    def _plain(text: str) -> str:
-        return _MARKDOWN_LINK.sub(r'\1', text.removeprefix('## ').replace('\n## ', '\n'))
+
+def _flush(entry: CodexEntry, paragraph: list[str], description: bool) -> CodexEntry:
+    if paragraph:
+        content = _format_links(' '.join(paragraph))
+        if content.startswith('{') and content.endswith('}') and len(content) > 2 and '\t' not in content:
+            content = '## ' + content[1:-1].strip()
+        if description:
+            entry.description = entry.description + '\n\n' + content if entry.description else content
+        else:
+            entry.body = entry.body + '\n\n' + content if entry.body else content
+    return entry
 
 
 @dataclass
@@ -37,52 +83,47 @@ class Codex:
 
     @classmethod
     def parse(cls, text: str) -> 'Codex':
-        codex = cls()
-        entry: CodexEntry | None = None
+        entries: dict[str, CodexEntry] = {}
+        concept_keys: list[str] = []
+        key = ''
+        entry = CodexEntry()
         paragraph: list[str] = []
-        description = concepts = False
-
-        def flush() -> None:
-            if entry is None or not paragraph:
-                return
-            content = _LINK.sub(lambda match: f'[{match[1]}](key:{match[2].strip()})', ' '.join(paragraph))
-            if content.startswith('{') and content.endswith('}') and len(content) > 2 and '\t' not in content:
-                content = '## ' + content[1:-1].strip()
-            if description:
-                entry.description = '\n\n'.join(filter(None, (entry.description, content)))
-            else:
-                entry.body = '\n\n'.join(filter(None, (entry.body, content)))
-            paragraph.clear()
+        description = False
+        concepts = False
 
         for line in text.splitlines():
             if line.startswith(';') or not line.strip():
                 continue
             if line.startswith('#'):
-                flush()
+                if key:
+                    entries[key] = _flush(entry, paragraph, description)
+                paragraph = []
                 key = line[1:].strip()
                 concepts = key == 'GAME_CONCEPTS_KEYS'
                 description = key.startswith('DESC_')
-                entry = None if concepts else codex.entries.setdefault(key.removeprefix('DESC_').strip(), CodexEntry())
+                key = '' if concepts else key.removeprefix('DESC_').strip()
+                entry = entries.get(key, CodexEntry())
             elif concepts:
-                codex.concept_keys.append(line.strip())
-            elif entry is not None:
+                concept_keys.append(line.strip())
+            elif key:
                 if line.startswith('^'):
-                    flush()
-                    if line[1:]:
-                        paragraph.append(line[1:])
+                    entry = _flush(entry, paragraph, description)
+                    paragraph = [line[1:]] if len(line) > 1 else []
                 elif not (description or paragraph or entry.body or entry.display_name):
                     entry.display_name = line.strip()
                 else:
                     paragraph.append(line)
-        flush()
-        codex.entries = {key: item for key, item in codex.entries.items()
-                         if item.display_name or item.body or item.description}
-        return codex
+        if key:
+            entries[key] = _flush(entry, paragraph, description)
+        entries = {item_key: item for item_key, item in entries.items()
+                   if item.display_name or item.body or item.description}
+        return cls(entries, concept_keys)
 
     @classmethod
     def load_layers(cls, paths: Iterable[Path], encoding: str | None = None) -> 'Codex':
         codex = cls()
         for path in paths:
+            source = cls()
             try:
                 source = cls.parse(read_civ3_text(path, encoding))
             except OSError:

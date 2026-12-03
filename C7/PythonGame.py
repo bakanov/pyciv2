@@ -36,10 +36,11 @@ from openciv3.diplomacy_actions import (
     establish_contact,
 )
 from openciv3.game_state import GameState
-from openciv3.godot_media import (
+from Textures.godot_media import (
     WORKER_BUTTONS,
     load_descriptor,
     load_leader_portrait,
+    load_optional_texture,
     load_player_rgb,
     load_popup_background,
     load_texture,
@@ -94,16 +95,14 @@ from openciv3.turn_controller import (
     TurnController,
     TurnEvent,
 )
-from openciv3.unit_entry import EntryIntent, has_hidden_nationality, resolve_entry
+from openciv3.unit_entry import EntryIntent, has_hidden_nationality, movement_denial_message, resolve_entry
 from openciv3.unit_animation import record_unit_action
-from openciv3.naval_risk import movement_allowance
-from openciv3.unit_indicators import format_movement_points, selected_unit_status
-from openciv3.unit_lifecycle import regicide_survival_after_removal
+from openciv3.unit_indicators import describe_stack_unit, selected_unit_status
+from openciv3.city_lifecycle import abandonment_warning
 from openciv3.unit_media import unit_icon_index
 from openciv3.unit_movement import MoveResult, MoveStatus, PathProgress
 from openciv3.unit_render import original_prototype_art, original_unit_art
 from openciv3.unit_rules import UnitDomain, UnitOrder
-from openciv3.unit_turns import max_hit_points
 from openciv3.units import Unit
 from openciv3.treasure import is_treasure
 from openciv3.victory import VictoryResult, victory_alliance, victory_name
@@ -160,14 +159,6 @@ REPORTS = {
     'show_space_race_view': ('SpaceRaceView', 'GameViews/space_race_view'),
     'show_demographics_view': ('DemographicsView', 'GameViews/demographics_view'),
 }
-
-MOVEMENT_DENIALS = {
-    EntryIntent.NOTICE_UNIT: 'Non-combat units cannot attack.',
-    EntryIntent.NOTICE_CITY: 'Only combat units can capture cities and improvements.',
-    EntryIntent.NOTICE_ALLIANCE: 'You cannot attack a member of your alliance.',
-    EntryIntent.NOTICE_AMPHIBIOUS: 'Only amphibious units can attack from a transport at sea.',
-}
-
 
 @dataclass(frozen=True)
 class Negotiation:
@@ -282,8 +273,14 @@ class PythonGame(Node):
         self._unit_status = cast(Label, self.get_node("HUD/Units/UnitStatus"))
         self._status_panel = cast(Control, self.get_node('HUD/StatusPanel'))
         self._status = cast(Label, self._status_panel.get_node('Status'))
+        frame = load_optional_texture('lower_right_infobox.box')
+        if frame is not None:
+            self._status_panel.get_node('Frame').call('set_texture', frame)
         self._status_panel.call('set_turn_art', *(load_texture('lower_right_infobox.next_turn.' + key)
                                                    for key in ('off', 'on', 'blink')))
+        tile_info = self.get_node('HUD/TileInfo/Box')
+        tile_info.get_node('Background').call('set_texture', load_texture('tileinfo.box'))
+        set_button_textures(cast(TextureButton, tile_info.get_node('Close')), 'ui.cancel')
         self._end = cast(Button, self.get_node('HUD/Bar/EndTurn'))
         self._map = self.get_node('Map')
         self.get_window().connect('focus_exited', Callable.create(self, 'cancel_map_drag'))
@@ -1006,8 +1003,8 @@ class PythonGame(Node):
             runtime.animation_replays.append(result.camp_replay)
 
     def show_movement_denial(self, intent: EntryIntent, x: int, y: int) -> str:
-        message = MOVEMENT_DENIALS.get(intent)
-        if message is None:
+        message = movement_denial_message(intent)
+        if not message:
             return ''
         game = self._controller.game
         tile = game.world.tile_at(x, y)
@@ -1419,7 +1416,7 @@ class PythonGame(Node):
         cast(Label, panel.get_node('Capacity')).text = f'{carrier.name}  ·  {len(members) - 1}/{capacity}'
         for unit in members:
             base, clothing, tint = self.unit_thumbnail(game, unit)
-            roster.call('add_unit', unit.id, unit.name, self.describe_stack_unit(unit),
+            roster.call('add_unit', unit.id, unit.name, describe_stack_unit(game, unit),
                         base, clothing, tint, unit is carrier, unit is selected)
 
     def center_selected_unit(self) -> None:
@@ -1903,12 +1900,12 @@ class PythonGame(Node):
                     indent = '    ' if unit.transported_by is not None else ''
                     if observing:
                         nation = game.scenario.civilizations[unit.owner].name
-                        add(f'{indent}{nation} · {self.describe_stack_unit(unit)}')
+                        add(f'{indent}{nation} · {describe_stack_unit(game, unit)}')
                     elif is_treasure(game, unit):
                         add(unit.name)
                     else:
                         order = 'Wake' if unit.fortified else 'Activate'
-                        add(f'{indent}{order} {self.describe_stack_unit(unit)}', 'unit', unit.id)
+                        add(f'{indent}{order} {describe_stack_unit(game, unit)}', 'unit', unit.id)
         if stack and not observing:
             selected = self._units.current()
             escort = (selected if selected in stack and self._units.treasure_target(selected) is not None else
@@ -1933,7 +1930,7 @@ class PythonGame(Node):
             for unit in shown:
                 hidden = has_hidden_nationality(game, unit)
                 prefix = '' if hidden else game.scenario.civilizations[unit.owner].adjective + ' '
-                add(prefix + self.describe_stack_unit(unit))
+                add(prefix + describe_stack_unit(game, unit))
             contacts = dict.fromkeys(unit.owner for unit in shown if unit.owner != 0 and not has_hidden_nationality(game, unit))
             if city is not None and city.owner not in (0, owner):
                 contacts[city.owner] = None
@@ -1942,22 +1939,6 @@ class PythonGame(Node):
         self._map_context = (*point, game.turn, position)
         menu.popup_on_parent(Rect2i.new4(round(position.x), round(position.y), 0, 0))
         return True
-
-    def describe_stack_unit(self, unit: Unit) -> str:
-        game = self._controller.game
-        rules = game.scenario.rules
-        prototype = rules.units[unit.prototype]
-        attack = f'{prototype.attack}({prototype.bombard_strength})' if prototype.bombard_strength else str(prototype.attack)
-        movement = str(movement_allowance(game, unit))
-        if game.observer_mode or unit.owner == game.human_player:
-            movement = f'{format_movement_points(unit.movement_remaining)}/{movement}'
-        name = unit.name
-        if unit.nationality != unit.owner and (game.observer_mode or unit.owner == game.human_player
-                                              or not has_hidden_nationality(game, unit)):
-            name = game.scenario.civilizations[unit.nationality].adjective + ' ' + name
-        rank = f'{rules.experience_levels[unit.experience].name} {unit.hit_points}/{max_hit_points(game, unit)} ' if (
-            prototype.attack or prototype.defense) else ''
-        return f'{rank}{name} ({attack}.{prototype.defense}.{movement})'
 
     def select_tile_context_action(self, item: int) -> None:
         request, self._map_context = self._map_context, None
@@ -2165,31 +2146,13 @@ class PythonGame(Node):
         try:
             city = self._cities.city(request)
             self._production_options = self._cities.options(request)
-            tree = cast(Tree, panel.get_node('Choices'))
-            tree.clear()
-            tree.set_column_expand(1, False)
-            tree.set_column_custom_minimum_width(1, 66)
-            root = tree.create_item()
+            panel.call('reset_choices')
             details = self._cities.production_details(request, self._production_options)
             for index, (option, detail) in enumerate(zip(self._production_options, details, strict=True)):
-                row = tree.create_item(root)
-                row.set_text(0, detail.caption)
-                row.set_text(1, detail.estimate if detail.cost is not None else 'Ongoing')
-                row.set_autowrap_mode(0, 3)
-                row.set_tooltip_text(0, detail.label())
-                row.set_tooltip_text(1, detail.label())
-                row.set_text_alignment(1, 2)
-                row.set_custom_minimum_height(39)
-                row.set_metadata(0, index)
-                texture = self.production_icon(city, option)
-                if texture is not None:
-                    row.set_icon(0, texture)
-                    row.set_icon_max_width(0, 32)
-            if not self._production_options:
-                row = tree.create_item(root)
-                row.set_text(0, 'No production available')
-                row.set_selectable(0, False)
-                row.set_selectable(1, False)
+                panel.call('add_choice', index, detail.caption,
+                           detail.estimate if detail.cost is not None else 'Ongoing',
+                           detail.label(), self.production_icon(city, option))
+            panel.call('show_empty_if_needed')
             panel.show()
         except ValueError as error:
             cast(Label, self.get_node('City/Contents/Error')).text = str(error)
@@ -2457,7 +2420,7 @@ class PythonGame(Node):
                 details = f'{details}\nNext {unit} in {turns} {"turn" if turns == 1 else "turns"}'
             add_row(improvements, building.name, catalog.atlas_texture('building_icons.small', row), details)
         for unit in self._units.owned_stack(city.x, city.y):
-            add_row(garrison, unit.name, self.unit_icon_spec(unit.prototype, unit.owner), self.describe_stack_unit(unit))
+            add_row(garrison, unit.name, self.unit_icon_spec(unit.prototype, unit.owner), describe_stack_unit(game, unit))
 
     def select_resident(self, index: int) -> None:
         if self._city_request is None or not 0 <= index < len(self._residents):
@@ -2502,11 +2465,8 @@ class PythonGame(Node):
         if self._city_request is None or self._failed:
             return
         try:
-            tree = cast(Tree, self.get_node('City/Contents/ProductionPicker/Choices'))
-            row = tree.get_selected()
-            if row is None:
-                return
-            index = row.get_metadata(0)
+            picker = cast(Control, self.get_node('City/Contents/ProductionPicker'))
+            index = picker.call('selected_index')
             if not isinstance(index, int) or not 0 <= index < len(self._production_options):
                 return
             request = self._city_request
@@ -2524,21 +2484,7 @@ class PythonGame(Node):
     def show_abandon_prompt(self, request: CityRequest) -> None:
         try:
             city = self._cities.city(request)
-            game = self._controller.game
-            garrison = {unit.id for unit in game.units
-                        if unit.owner == city.owner and (unit.x, unit.y) == (city.x, city.y)}
-            message = f'Abandon {city.name} permanently?'
-            if garrison:
-                message += f'\nUnits in the city will be lost ({len(garrison)}).'
-            survives = regicide_survival_after_removal(game, city.owner, garrison)
-            if survives is None:
-                survives = (any(other.owner == city.owner and other.id != city.id and other.size > 0
-                                for other in game.cities)
-                            or any(unit.owner == city.owner and unit.id not in garrison
-                                   and game.scenario.rules.units[unit.prototype].orders & UnitOrder.BUILD_CITY
-                                   for unit in game.units))
-            if not survives:
-                message += '\nThis will eliminate your civilization.'
+            message = abandonment_warning(self._controller.game, city)
             self._abandon_request = request
             self.open_city_order_dialog(self._abandon_dialog, request, message)
         except ValueError as error:

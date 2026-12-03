@@ -3,7 +3,8 @@ from dataclasses import dataclass
 
 from .players import Player
 from .research import (
-    available_technologies, claim_free_technology, queue_research, research_path, start_queued_research,
+    available_technologies, claim_free_technology_state, queue_research_state, research_path,
+    start_queued_research_state,
 )
 from .turn_controller import TurnController
 
@@ -65,30 +66,34 @@ class HumanResearch:
 
     def choose(self, request: ResearchRequest, technology: int, *, append: bool = False,
                plan_only: bool = False) -> None:
+        self.controller = self.choose_state(request, technology, append=append, plan_only=plan_only)
+
+    def choose_state(self, request: ResearchRequest, technology: int, *, append: bool = False,
+                     plan_only: bool = False) -> TurnController:
         player = self.player(request)
         if technology not in self.options(request):
             raise ValueError('This technology is no longer available')
         game = self.controller.game
         if request.free and not plan_only:
-            if not claim_free_technology(game, player, technology):
+            game, player, claimed = claim_free_technology_state(game, player, technology)
+            if not claimed:
                 raise ValueError('Free technology cannot be claimed')
+        elif append:
+            player = queue_research_state(game, player, technology, append=True)
         else:
-            if append:
-                queue_research(game, player, technology, append=True)
-                return
+            keep_queue = False
             if player.research_queue and player.research_queue[0] == technology:
-                if player.researching == technology or start_queued_research(game, player):
-                    return
-            path = research_path(game, player, technology)
-            # Confirming an unchanged target must not discard invested research.
-            if player.research_queue == path and player.researching == path[0]:
-                return
-            if len(path) == 1 and path[0] == player.researching:
+                player, started = start_queued_research_state(game, player)
+                keep_queue = started or player.researching == technology
+            if not keep_queue:
+                path = research_path(game, player, technology)
+                # Confirming an unchanged target must not discard invested research.
+                preserve = player.researching == path[0] and (player.research_queue == path or len(path) == 1)
                 player.research_queue = path
-                return
-            player.research_queue = path
-            player.researching = path[0]
-            player.beakers = 0
-            player.turns_researched = 0
-            game.players[player.civilization] = player
-            self.controller.game = game
+                if not preserve:
+                    player.researching = path[0]
+                    player.beakers = 0
+                    player.turns_researched = 0
+        game.players[game.human_player] = player
+        self.controller.game = game
+        return self.controller

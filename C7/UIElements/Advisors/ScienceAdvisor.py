@@ -19,7 +19,7 @@ from openciv3.runtime import services
 from openciv3.pedia import PediaIcons
 from openciv3.codex import Codex, CodexEntry
 from openciv3.science_report import science_report, crowded_tree
-from openciv3.godot_media import load_texture, load_descriptor
+from Textures.godot_media import load_texture, load_descriptor
 from UIElements.Advisors.TechBox import create_card, ERA_KEYS
 
 

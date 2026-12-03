@@ -12,7 +12,7 @@
 "openciv3.legacy_sav" = { path = "native/binary.rs", module = "legacy_sav" }
 "openciv3.savegame" = { path = "native/savegame.rs", module = "savegame" }
 "openciv3.save_codec" = { path = "native/savegame.rs", module = "save_codec" }
-"openciv3.godot_media" = { path = "native/media_native.rs", module = "godot_media" }
+"Textures.godot_media" = { path = "native/media_native.rs", module = "godot_media" }
 "openciv3.media" = { path = "native/media_native.rs", module = "media" }
 "openciv3.unit_media" = { path = "native/media_native.rs", module = "unit_media" }
 "openciv3.sprites" = { path = "native/media_native.rs", module = "sprites" }

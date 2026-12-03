@@ -1,0 +1,61 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://UIElements/production_picker.gd" id="picker"]
+
+[sub_resource type="StyleBoxEmpty" id="dialog_clear"]
+
+[sub_resource type="StyleBoxFlat" id="deal_selection"]
+bg_color = Color(0.35, 0.22, 0.12, 1)
+
+[sub_resource type="StyleBoxFlat" id="city_production_picker"]
+bg_color = Color(0.984, 0.953, 0.879, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.54, 0.4, 0.2, 1)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+shadow_color = Color(0.12, 0.08, 0.04, 0.4)
+shadow_size = 8
+shadow_offset = Vector2(0, 3)
+
+[node name="ProductionPicker" type="Panel"]
+offset_right = 375.0
+offset_bottom = 357.0
+mouse_filter = 0
+theme_override_styles/panel = SubResource("city_production_picker")
+script = ExtResource("picker")
+
+[node name="Heading" type="Label" parent="."]
+anchor_right = 1.0
+offset_left = 14.0
+offset_top = 5.0
+offset_right = -16.0
+offset_bottom = 33.0
+mouse_filter = 2
+vertical_alignment = 1
+theme_override_font_sizes/font_size = 16
+text = "Change production"
+
+[node name="Choices" type="Tree" parent="."]
+theme_override_colors/font_color = Color(0.16, 0.1, 0.05, 1)
+theme_override_colors/font_selected_color = Color(1, 0.95, 0.83, 1)
+theme_override_font_sizes/font_size = 12
+theme_override_styles/panel = SubResource("dialog_clear")
+theme_override_styles/selected = SubResource("deal_selection")
+theme_override_styles/selected_focus = SubResource("deal_selection")
+columns = 2
+select_mode = 1
+hide_root = true
+hide_folding = true
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 8.0
+offset_top = 37.0
+offset_right = -8.0
+offset_bottom = -10.0
+
+[connection signal="item_selected" from="Choices" to="." method="_on_item_selected"]

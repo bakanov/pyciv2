@@ -9,21 +9,12 @@ from .media import MediaCatalog
 from .pcx import Pcx
 from .pedia import PediaIcons, art_name
 from .text_encoding import read_civ3_text
-from .unit_rules import UnitPrototype
+from .unit_render import unit_icon_index
 
 __all__ = ('DIRECTIONS', 'UnitMedia', 'art_name', 'frame_layers', 'unit_icon_index')
 
 # FLC row order, clockwise from southwest in Civ III's screen coordinates.
 DIRECTIONS = ('SW', 'S', 'SE', 'E', 'NE', 'N', 'NW', 'W')
-
-
-def unit_icon_index(prototype: UnitPrototype, pedia: PediaIcons | None, *, era: str) -> int:
-    for key, index in prototype.icon_variants:
-        if key == era:
-            return index
-    if pedia is not None:
-        return pedia.unit_icon(prototype.civilopedia_entry, prototype.icon, era=era)
-    return prototype.icon
 
 
 def _read_section(source: str, section: str) -> dict[str, str] | None:

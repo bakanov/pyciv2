@@ -3,7 +3,7 @@ from .binary import single_precision
 from .building_effects import effective_buildings
 from .building_rules import BuildingEffect
 from .game_state import GameState
-from strategy.grid import rank_distance
+from strategy.grid_geometry import rank_distance
 
 
 def corruption_fraction(distance: float, max_distance: float, rank: int, city_count: int,

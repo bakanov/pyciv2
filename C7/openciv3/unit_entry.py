@@ -8,7 +8,7 @@ from .cities import City
 from .game_state import GameState
 from .hydrology import is_water
 from .treasure import is_treasure
-from strategy.grid import distance
+from strategy.grid_geometry import distance
 from .unit_rules import UnitAbility, UnitDomain, UnitOrder, UnitPrototype
 from .units import Unit
 from .world import Overlay, Tile
@@ -35,6 +35,15 @@ class EntryIndex:
                 carriers.add(unit.transported_by)
         return cls(cities, units, carriers)
 
+    def city_at(self, point: tuple[int, int]) -> City | None:
+        return self.cities.get(point)
+
+    def units_at(self, point: tuple[int, int]) -> Sequence[Unit]:
+        return self.units.get(point, [])
+
+    def carries_units(self, identifier: int) -> bool:
+        return identifier in self.carriers
+
 
 class EntryIntent(Enum):
     DISABLED = auto()
@@ -59,6 +68,18 @@ class EntryIntent(Enum):
     @property
     def forceable(self) -> bool:
         return self.enterable or self == self.WAR_DECLARATION
+
+
+def movement_denial_message(intent: EntryIntent) -> str:
+    if intent is EntryIntent.NOTICE_UNIT:
+        return "Non-combat units cannot attack."
+    if intent is EntryIntent.NOTICE_CITY:
+        return "Only combat units can capture cities and improvements."
+    if intent is EntryIntent.NOTICE_ALLIANCE:
+        return "You cannot attack a member of your alliance."
+    if intent is EntryIntent.NOTICE_AMPHIBIOUS:
+        return "Only amphibious units can attack from a transport at sea."
+    return ""
 
 
 def can_defend_on_land(game: GameState, unit: Unit) -> bool:
@@ -123,7 +144,7 @@ def can_carry(transport: UnitPrototype, passenger: UnitPrototype) -> bool:
 def _units_at(game: GameState, point: tuple[int, int], index: EntryIndex | None) -> Sequence[Unit]:
     if index is None:
         return [other for other in game.units if (other.x, other.y) == point]
-    return index.units.get(point, ())
+    return index.units_at(point)
 
 
 def transports_to_board(game: GameState, unit: Unit, tile: Tile, *, index: EntryIndex | None = None) -> list[Unit]:
@@ -133,7 +154,7 @@ def transports_to_board(game: GameState, unit: Unit, tile: Tile, *, index: Entry
             or not kind.orders & UnitOrder.LOAD):
         return []
     has_cargo = (any(other.transported_by == unit.id and not is_treasure(game, other) for other in game.units) if index is None
-                 else unit.id in index.carriers)
+                 else index.carries_units(unit.id))
     if has_cargo:
         return []
     occupants = _units_at(game, (tile.x, tile.y), index)
@@ -193,7 +214,7 @@ def resolve_entry(game: GameState, unit: Unit, tile: Tile | None, *, respect_fog
     if impassable and not camp:
         return EntryIntent.DISABLED
     city = (next((city for city in game.cities if (city.x, city.y) == point), None) if index is None
-            else index.cities.get(point))
+            else index.city_at(point))
     land = tile.base_terrain not in (11, 12, 13)
     if kind.domain == UnitDomain.SEA and land:
         return EntryIntent.MOVE_FREELY if city is not None and city.owner == unit.owner else EntryIntent.DISABLED

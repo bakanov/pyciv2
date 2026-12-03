@@ -80,24 +80,22 @@ def declare_war_state(game: GameState, aggressor: int, defender: int, *, rng: Ra
     refusal = game.turn + rng.randrange(5, 16 if sneak else 12)
     game = establish_contact_state(game, aggressor, defender)
     diplomacy = game.diplomacy
-    outgoing = diplomacy.relationships[aggressor, defender]
-    incoming = diplomacy.relationships[defender, aggressor]
-    broke_passage = outgoing.right_of_passage
-    incoming.war_declaration_count += 1
-    incoming.war_declaration_with_passage_count += int(broke_passage)
-    incoming.was_sneak_attacked = sneak
-    incoming.refuse_contact_until_turn = refusal
-    # Preserve the current engine's absolute-turn halving, not duration halving.
-    outgoing.refuse_contact_until_turn = refusal // 2
+    broke_passage = diplomacy.relationships[aggressor, defender].right_of_passage
     for pair in ((aggressor, defender), (defender, aggressor)):
         relationship = diplomacy.relationships[pair]
         relationship.deals.clear()
         relationship.at_war = True
         relationship.mutual_protection = False
         relationship.right_of_passage = False
+        if pair[0] == defender:
+            relationship.war_declaration_count += 1
+            relationship.war_declaration_with_passage_count += int(broke_passage)
+            relationship.was_sneak_attacked = sneak
+            relationship.refuse_contact_until_turn = refusal
+        else:
+            # Preserve the current engine's absolute-turn halving.
+            relationship.refuse_contact_until_turn = refusal // 2
         diplomacy.relationships[pair] = relationship
-    diplomacy.relationships[defender, aggressor].refuse_contact_until_turn = refusal
-    diplomacy.relationships[aggressor, defender].refuse_contact_until_turn = refusal // 2
     game.players[aggressor].turns_until_priority_reevaluation = 0
     game.players[defender].turns_until_priority_reevaluation = 0
     game.diplomacy = diplomacy
@@ -111,13 +109,19 @@ def declare_war(game: GameState, aggressor: int, defender: int, *, rng: Random) 
 
 def honor_mutual_protection(game: GameState, aggressor: int, defender: int,
                             point: tuple[int, int], *, rng: Random) -> tuple[WarDeclaration, ...]:
+    _, declarations = honor_mutual_protection_state(game, aggressor, defender, point, rng=rng)
+    return declarations
+
+
+def honor_mutual_protection_state(game: GameState, aggressor: int, defender: int,
+                                  point: tuple[int, int], *, rng: Random) -> tuple[GameState, tuple[WarDeclaration, ...]]:
     """Defensive pacts respond to attacks in the protected civilization's territory."""
     if aggressor == 0 or defender == 0 or not game.diplomacy.at_war(aggressor, defender):
-        return ()
+        return game, ()
     claim = game.ownership.get(point)
     if not any(city.owner == defender and (city.id == claim or (city.x, city.y) == point)
                for city in game.cities):
-        return ()
+        return game, ()
     declarations: list[WarDeclaration] = []
     for player in game.players_in_order():
         ally = player.civilization
@@ -127,8 +131,9 @@ def honor_mutual_protection(game: GameState, aggressor: int, defender: int,
         if (pact is None or not pact.mutual_protection or game.diplomacy.at_war(ally, defender)
                 or game.diplomacy.at_war(ally, aggressor) or game.diplomacy.locked_peace(ally, aggressor)):
             continue
-        declarations.append(declare_war(game, ally, aggressor, rng=rng))
-    return tuple(declarations)
+        game, declaration = declare_war_state(game, ally, aggressor, rng=rng)
+        declarations.append(declaration)
+    return game, tuple(declarations)
 
 
 def accepts_contact(game: GameState, receiver: int, sender: int) -> bool:

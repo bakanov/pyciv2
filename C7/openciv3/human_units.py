@@ -2,27 +2,30 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from .air_missions import AirBase, rebase_aircraft
-from .bombardment import BombardResult, BombardTarget, bombard_target, can_bombard, damage_improvement, fire_bombardment
+from .air_missions import AirBase, rebase_aircraft_state
+from .bombardment import BombardResult, BombardTarget, bombard_target, can_bombard, damage_improvement_state, fire_bombardment_state
 from .cities import City
-from .city_growth import can_join_city, join_city
+from .city_growth import can_join_city, join_city_state
 from .city_founding import can_found_city, found_city_state
 from .city_names import next_city_name
-from .diplomacy_actions import declare_war
-from civ3_ai.explorer_ai import ExplorationPlan, advance_exploration_plan, plan_exploration
+from .diplomacy_actions import declare_war_state
+from .game_state import GameState
+from civ3_ai.explorer_ai import ExplorationPlan, advance_exploration_plan, plan_exploration_state
 from .hydrology import is_water, land_strip
 from .pathfinding import EPSILON, find_goto_path, find_path
-from .treasure import deliver_treasure, is_treasure, seizable_treasure, seize_treasure
+from .treasure import deliver_treasure_state, is_treasure, seizable_treasure, seize_treasure_state
 from .turn_controller import TurnController
 from .unit_entry import EntryIntent, entry_opponent, resolve_entry, transported_units, transports_to_board
-from .unit_lifecycle import RemovalResult, disband_reward, disband_unit, regicide_survival_after_removal
-from .unit_missions import clear_unit_missions
-from .unit_movement import MoveResult, MoveStatus, PathProgress, board_transport, follow_path, move_unit
+from .unit_lifecycle import RemovalResult, disband_reward, disband_unit_state, regicide_survival_after_removal
+from .unit_missions import clear_unit_missions, clear_unit_missions_state
+from .unit_movement import (MoveResult, MoveStatus, PathProgress, board_transport_state, follow_path_state,
+                            move_unit_state, store_moved_unit)
 from .unit_rules import UnitAbility, UnitDomain, UnitOrder
-from .unit_turns import fortify_unit, max_hit_points, skip_unit_turn, wake_unit
+from .unit_turns import (fortify_on_map_state, fortify_unit_state, max_hit_points, skip_unit_turn,
+                         wake_unit, wake_unit_state)
 from .unit_upgrade import UpgradeQuote, upgrade_quote
 from .units import Unit
-from .victory import check_victory_point_limit
+from .victory import check_victory_point_limit_state
 from .visibility import update_visibility
 from civ3_ai.worker_ai import WorkerPlan, advance_worker_plan, plan_worker
 from .worker_jobs import JobCompletion, assign_worker_job_state, cancel_worker_job, turns_to_finish
@@ -103,6 +106,14 @@ class WorkerRequest:
     replaced: Overlay
 
 
+@dataclass(frozen=True)
+class ContinuedOrder:
+    unit: int
+    moves: tuple[MoveResult, ...]
+    route: PathProgress | None = None
+    job: JobCompletion | None = None
+
+
 @dataclass
 class HumanUnits:
     controller: TurnController
@@ -125,20 +136,26 @@ class HumanUnits:
                      and unit.owner == game.human_player and unit.hit_points > 0), None)
 
     def begin_turn(self) -> Unit | None:
+        return self.begin_turn_state()[1]
+
+    def begin_turn_state(self) -> tuple["HumanUnits", Unit | None]:
         """Select once per human turn, after persistent orders have run."""
         if not self.active:
-            self.clear_selection()
-            return None
+            return self.clear_selection_state(), None
         turn = self.controller.game.turn
         if self._started_turn == turn:
-            return self.current()
-        self.clear_selection()
+            return self, self.current()
+        self = self.clear_selection_state()
         self._started_turn = turn
-        return self.next_unit()
+        return self.next_unit_state()
 
     def clear_selection(self) -> None:
+        self.clear_selection_state()
+
+    def clear_selection_state(self) -> "HumanUnits":
         self.selected = None
         self._waiting.clear()
+        return self
 
     def select_tile(self, x: int, y: int, *, activate: bool = False) -> Unit | None:
         return self.select_tile_state(x, y, activate=activate)[1]
@@ -155,7 +172,8 @@ class HumanUnits:
         unit = candidates[index] if candidates else None
         if activate:
             if unit is not None:
-                self._activate_map_unit(unit)
+                self, activated = self._activate_map_unit_state(unit)
+                unit = activated
         else:
             self.selected = unit.id if unit else None
         return self, unit
@@ -168,19 +186,28 @@ class HumanUnits:
                      and unit.owner == game.human_player and unit.hit_points > 0)
 
     def activate_stack_unit(self, x: int, y: int, unit_id: int) -> Unit:
+        _, unit = self.activate_stack_unit_state(x, y, unit_id)
+        return unit
+
+    def activate_stack_unit_state(self, x: int, y: int, unit_id: int) -> tuple["HumanUnits", Unit]:
         unit = next((unit for unit in self.owned_stack(x, y) if unit.id == unit_id), None)
         if not self.active or unit is None:
             raise ValueError('This unit is no longer available on the selected tile')
-        self._activate_map_unit(unit)
-        return unit
+        return self._activate_map_unit_state(unit)
 
     def _activate_map_unit(self, unit: Unit) -> None:
+        self._activate_map_unit_state(unit)
+
+    def _activate_map_unit_state(self, unit: Unit) -> tuple["HumanUnits", Unit]:
         if not self._can_activate_map_unit(unit):
             self._clear_missions(unit)
             raise UnitAlreadyMoved('This unit has already moved.')
         if unit.worker_job is None:
-            self._cancel(unit)
+            controller, unit = self._cancel_movement_orders(self.controller.game, unit)
+            controller.game = store_moved_unit(controller.game, unit)
+            self.controller = controller
         self.selected = unit.id
+        return self, unit
 
     def _can_activate_map_unit(self, unit: Unit) -> bool:
         # A spent unit may still need a stop-work confirmation or cargo orders.
@@ -195,22 +222,33 @@ class HumanUnits:
                      and (not fortify or prototypes[unit.prototype].orders & UnitOrder.FORTIFY))
 
     def set_stack_fortification(self, x: int, y: int, *, fortify: bool) -> int:
+        _, count = self.set_stack_fortification_state(x, y, fortify=fortify)
+        return count
+
+    def set_stack_fortification_state(
+        self, x: int, y: int, *, fortify: bool,
+    ) -> tuple["HumanUnits", int]:
         if not self.active:
             raise ValueError('Stack orders require your active turn')
         targets = self.stack_fortification_targets(x, y, fortify=fortify)
+        game = self.controller.game
+        for unit in targets:
+            if fortify:
+                game, unit = fortify_on_map_state(game, unit)
+            else:
+                unit = wake_unit_state(unit)
+            game = store_moved_unit(game, unit)
+        self.controller.game = game
         if fortify:
-            for unit in targets:
-                fortify_unit(unit, game=self.controller.game)
             if any(unit.id == self.selected for unit in targets):
-                self.after_order()
+                updated, _ = self.after_order_state()
+                return updated, len(targets)
         else:
-            for unit in targets:
-                wake_unit(unit)
             awakened = {unit.id for unit in targets}
             ready = next((unit for unit in self.available_units() if unit.id in awakened), None)
             if ready is not None:
                 self.selected = ready.id
-        return len(targets)
+        return self, len(targets)
 
     def transport_roster(self) -> tuple[Unit, ...]:
         selected = self.current()
@@ -226,14 +264,20 @@ class HumanUnits:
             carrier = found
         if game.scenario.rules.units[carrier.prototype].capacity <= 0:
             return ()
-        return (carrier, *(unit for unit in game.units if unit.transported_by == carrier.id
-                           and unit.owner == carrier.owner and unit.hit_points > 0))
+        members = [carrier]
+        members.extend(unit for unit in game.units if unit.transported_by == carrier.id
+                       and unit.owner == carrier.owner and unit.hit_points > 0)
+        return tuple(members)
 
     def select_transport_unit(self, unit_id: int) -> None:
+        self.select_transport_unit_state(unit_id)
+
+    def select_transport_unit_state(self, unit_id: int) -> "HumanUnits":
         unit = next((unit for unit in self.transport_roster() if unit.id == unit_id), None)
         if unit is None:
             raise ValueError('This unit is no longer on the selected transport')
-        self._activate_map_unit(unit)
+        controls, _ = self._activate_map_unit_state(unit)
+        return controls
 
     def transport_order(self) -> str:
         if self._unloading_passengers():
@@ -248,19 +292,29 @@ class HumanUnits:
         return seizable_treasure(game, escort)
 
     def seize_treasure(self, escort: Unit | None = None) -> str:
-        escort = self._require() if escort is None else escort
+        _, message = self.seize_treasure_order(escort)
+        return message
+
+    def seize_treasure_order(self, escort: Unit | None = None) -> tuple["HumanUnits", str]:
+        selected_escort = self._require() if escort is None else escort
         game = self.controller.game
-        if not self.active or escort.owner != game.human_player or escort not in game.units:
+        if not self.active or selected_escort.owner != game.human_player or selected_escort not in game.units:
             raise ValueError('Select one of your units during your turn')
-        prize = seize_treasure(game, escort)
+        game, prize = seize_treasure_state(game, selected_escort)
         if prize is None:
             raise ValueError('This unit has no treasure to seize')
-        self._cancel(escort)
-        self.selected = escort.id
-        delivered = deliver_treasure(game, escort, (prize,))
-        if delivered is not None and delivered.points:
-            check_victory_point_limit(game)
-        return delivered.notice() if delivered is not None else f'{escort.name} seized {prize.name}'
+        controller, updated_escort = self._cancel_movement_orders(game, selected_escort)
+        game = store_moved_unit(controller.game, updated_escort)
+        self.selected = updated_escort.id
+        game, delivered = deliver_treasure_state(game, updated_escort, (prize,))
+        message = f'{updated_escort.name} seized {prize.name}'
+        if delivered is not None:
+            message = delivered.notice()
+            if delivered.points:
+                game, _ = check_victory_point_limit_state(game)
+        controller.game = game
+        self.controller = controller
+        return self, message
 
     def _unloading_passengers(self) -> tuple[Unit, ...]:
         roster = self.transport_roster()
@@ -284,25 +338,35 @@ class HumanUnits:
         return tuple(transports_to_board(game, unit, tile)) if tile is not None else ()
 
     def apply_transport_order(self, carrier_id: int | None = None) -> str:
+        _, message = self.apply_transport_order_state(carrier_id)
+        return message
+
+    def apply_transport_order_state(self, carrier_id: int | None = None, expected: str = "") -> tuple["HumanUnits", str]:
         unit = self._require()
         game = self.controller.game
         passengers = self._unloading_passengers()
-        if passengers:
+        if passengers and (expected == "" or expected == "Unload"):
+            controller = self.controller
             for passenger in passengers:
-                self._cancel(passenger)
+                controller, passenger = self._cancel_movement_orders(controller.game, passenger)
                 passenger.transported_by = None
+                controller.game = store_moved_unit(controller.game, passenger)
+                self.controller = controller
+            game = controller.game
             game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership,
                                                 game.visibility, only_owner=unit.owner)
-            return f'Unloaded {len(passengers)} unit(s)'
+            controller.game = game
+            self.controller = controller
+            return self, f'Unloaded {len(passengers)} unit(s)'
         options = self.boarding_options()
-        if options:
+        if options and (expected == "" or expected == "Load"):
             carrier = options[0] if carrier_id is None else next(
                 (candidate for candidate in options if candidate.id == carrier_id), None)
             if carrier is None:
                 raise ValueError('This transport is no longer available')
-            board_transport(game, unit, carrier)
-            self.controller.ai.plans.pop(unit.id, None)
-            return f'{unit.name} boarded {carrier.name}'
+            self.controller.game = board_transport_state(game, unit, carrier)
+            self._clear_plan(unit.id)
+            return self, f'{unit.name} boarded {carrier.name}'
         raise ValueError('No transport order is available here')
 
     def available_units(self) -> tuple[Unit, ...]:
@@ -388,7 +452,33 @@ class HumanUnits:
 
     def _clear_missions(self, unit: Unit) -> None:
         clear_unit_missions(self.controller.game, unit)
-        self.controller.ai.plans.pop(unit.id, None)
+        self._clear_plan(unit.id)
+
+    def _cancel_movement_orders(self, game: GameState, unit: Unit) -> tuple[TurnController, Unit]:
+        controller, unit = self._clear_mission_state(game, unit)
+        unit.worker_job = None
+        unit.worker_progress = 0.0
+        return controller, wake_unit_state(unit)
+
+    def _clear_mission_state(self, game: GameState, unit: Unit) -> tuple[TurnController, Unit]:
+        game, unit = clear_unit_missions_state(game, unit)
+        controller = self.controller
+        ai = controller.ai
+        plans = ai.plans
+        plans.pop(unit.id, None)
+        ai.plans = plans
+        controller.ai = ai
+        controller.game = game
+        return controller, unit
+
+    def _clear_plan(self, unit_id: int) -> None:
+        controller = self.controller
+        ai = controller.ai
+        plans = ai.plans
+        plans.pop(unit_id, None)
+        ai.plans = plans
+        controller.ai = ai
+        self.controller = controller
 
     def move_to_state(self, x: int, y: int) -> tuple[TurnController, PathProgress]:
         unit = self._require()
@@ -401,11 +491,13 @@ class HumanUnits:
         path = find_goto_path(game, unit, tile)
         if not path.reachable:
             raise ValueError('No available route to this tile')
-        self._cancel(unit)
+        controller, unit = self._cancel_movement_orders(game, unit)
         unit.goto_destination = (tile.x, tile.y)
-        result = follow_path(game, unit, path, rng=self.controller.rng)
-        self._retain_route(unit, result)
-        return self.controller, result
+        game, unit, result = follow_path_state(controller.game, unit, path, rng=controller.rng)
+        unit = self._retain_route(unit, result)
+        controller.game = store_moved_unit(game, unit)
+        self.controller = controller
+        return controller, result
 
     def move_to(self, x: int, y: int) -> PathProgress:
         _, result = self.move_to_state(x, y)
@@ -423,12 +515,16 @@ class HumanUnits:
         unit = self._require()
         game = self.controller.game
         tile = game.world.tile_at(x, y)
-        result = move_unit(game, unit, tile, rng=self.controller.rng)
+        game, unit, result = move_unit_state(game, unit, tile, rng=self.controller.rng)
+        controller = self.controller
+        controller.game = game
         if result.status in (MoveStatus.MOVED, MoveStatus.COMBAT):
-            self._cancel(unit)
+            controller, unit = self._cancel_movement_orders(game, unit)
             if unit.transported_by is not None:
-                fortify_unit(unit)
-        return self.controller, result
+                unit = fortify_unit_state(unit)
+            controller.game = store_moved_unit(controller.game, unit)
+        self.controller = controller
+        return controller, result
 
     def move_step(self, x: int, y: int) -> MoveResult:
         _, result = self.move_step_state(x, y)
@@ -453,12 +549,22 @@ class HumanUnits:
             return None
         return WarMoveRequest(unit.id, game.turn, (unit.x, unit.y), point, opponent)
 
+    def _declare_order_war(self, opponent: int) -> TurnController:
+        controller = self.controller
+        human = controller.game.human_player
+        game, _ = declare_war_state(controller.game, human, opponent, rng=controller.rng)
+        controller.game = game
+        return controller
+
     def confirm_war_move(self, request: WarMoveRequest) -> MoveResult:
+        _, result = self.confirm_war_move_state(request)
+        return result
+
+    def confirm_war_move_state(self, request: WarMoveRequest) -> tuple[TurnController, MoveResult]:
         if self.request_war_move(*request.destination) != request:
             raise ValueError('This movement order has changed')
-        game = self.controller.game
-        declare_war(game, game.human_player, request.opponent, rng=self.controller.rng)
-        return self.move_step(*request.destination)
+        self.controller = self._declare_order_war(request.opponent)
+        return self.move_step_state(*request.destination)
 
     def request_war_bombardment(self, x: int, y: int) -> WarBombardRequest | None:
         unit = self._require()
@@ -472,27 +578,44 @@ class HumanUnits:
         return WarBombardRequest(unit.id, game.turn, (unit.x, unit.y), target)
 
     def confirm_war_bombardment(self, request: WarBombardRequest) -> BombardResult:
+        _, result = self.confirm_war_bombardment_state(request)
+        return result
+
+    def confirm_war_bombardment_state(self, request: WarBombardRequest) -> tuple[TurnController, BombardResult]:
         if self.request_war_bombardment(*request.target.point) != request:
             raise ValueError('This bombardment order has changed')
-        game = self.controller.game
-        declare_war(game, game.human_player, request.opponent, rng=self.controller.rng)
-        return self.bombard(*request.target.point)
+        self.controller = self._declare_order_war(request.opponent)
+        return self.bombard_state(*request.target.point)
 
     def bombard(self, x: int, y: int) -> BombardResult:
+        _, result = self.bombard_state(x, y)
+        return result
+
+    def bombard_state(self, x: int, y: int) -> tuple[TurnController, BombardResult]:
         unit = self._require()
-        game = self.controller.game
-        tile = game.world.tile_at(x, y)
+        controller = self.controller
+        tile = controller.game.world.tile_at(x, y)
         if tile is None:
             raise ValueError('Target is outside the map')
-        return fire_bombardment(game, unit, tile, self.controller.rng)
+        game, result = fire_bombardment_state(controller.game, unit, tile, controller.rng)
+        controller.game = game
+        self.controller = controller
+        return controller, result
 
     def rebase(self, x: int, y: int) -> AirBase:
+        _, base = self.rebase_state(x, y)
+        return base
+
+    def rebase_state(self, x: int, y: int) -> tuple[TurnController, AirBase]:
         unit = self._require()
         game = self.controller.game
         tile = game.world.tile_at(x, y)
         if tile is None:
             raise ValueError('Destination is outside the map')
-        return rebase_aircraft(game, unit, tile)
+        game, base = rebase_aircraft_state(game, unit, tile)
+        self.controller.game = game
+        self._clear_plan(unit.id)
+        return self.controller, base
 
     def available_upgrade(self) -> UpgradeQuote | None:
         unit = self.current()
@@ -534,26 +657,43 @@ class HumanUnits:
         return city if city is not None and can_join_city(game, unit, city) else None
 
     def join_city(self) -> City:
-        unit = self._require()
-        game = self.controller.game
         city = self.joinable_city()
         if city is None:
             raise ValueError('This unit cannot join a city here')
-        join_city(game, unit, city)
+        self.join_city_order()
         return city
 
+    def join_city_order(self) -> tuple[TurnController, City]:
+        unit = self._require()
+        city = self.joinable_city()
+        if city is None:
+            raise ValueError('This unit cannot join a city here')
+        game, updated_city = join_city_state(self.controller.game, unit, city)
+        self.controller.game = game
+        return self.controller, updated_city
+
     def pillage(self) -> str:
+        _, message = self.pillage_state()
+        return message
+
+    def pillage_state(self) -> tuple[TurnController, str]:
         unit = self._require()
         target = self.pillage_target()
         if target is None:
             raise ValueError('No improvement can be pillaged here')
-        self._cancel(unit)
-        unit.movement_remaining = 0
+        controller, unit = self._cancel_movement_orders(self.controller.game, unit)
+        unit.movement_remaining = 0.0
+        game = store_moved_unit(controller.game, unit)
         tile, improvement = target
-        damage_improvement(self.controller.game, tile, improvement)
-        return f'Pillaged {(improvement.name or "improvement").lower().replace("_", " ")}'
+        controller.game = damage_improvement_state(game, tile, improvement)
+        self.controller = controller
+        return controller, f'Pillaged {(improvement.name or "improvement").lower().replace("_", " ")}'
 
     def upgrade(self) -> str:
+        _, message = self.upgrade_state()
+        return message
+
+    def upgrade_state(self) -> tuple[TurnController, str]:
         unit = self._require()
         game = self.controller.game
         player = game.players[unit.owner]
@@ -565,27 +705,30 @@ class HumanUnits:
         source = game.scenario.rules.units[unit.prototype]
         target = game.scenario.rules.units[quote.prototype]
         damage = max_hit_points(game, unit) - unit.hit_points
-        self._cancel(unit)
+        controller, unit = self._cancel_movement_orders(game, unit)
+        game = controller.game
         unit.prototype = quote.prototype
         if unit.name == source.name:
             unit.name = target.name
         unit.hit_points = max(1, max_hit_points(game, unit) - damage)
-        unit.movement_remaining = 0
+        unit.movement_remaining = 0.0
         unit.defensive_bombards_remaining = 0
         player.gold -= quote.gold
-        update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership,
-                          game.visibility, only_owner=unit.owner)
-        return f'{source.name} upgraded to {target.name} for {quote.gold} gold'
+        game.players[unit.owner] = player
+        game = store_moved_unit(game, unit)
+        game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership,
+                                            game.visibility, only_owner=unit.owner)
+        controller.game = game
+        self.controller = controller
+        return controller, f'{source.name} upgraded to {target.name} for {quote.gold} gold'
 
     def skip_state(self) -> TurnController:
         unit = self._require()
-        self._cancel(unit)
-        game = self.controller.game
-        skip_unit_turn(game, unit)
-        unit_index = next(index for index, candidate in enumerate(game.units) if candidate.id == unit.id)
-        game.units[unit_index] = unit
-        self.controller.game = game
-        return self.controller
+        controller, unit = self._cancel_movement_orders(self.controller.game, unit)
+        unit = skip_unit_turn(controller.game, unit)
+        controller.game = store_moved_unit(controller.game, unit)
+        self.controller = controller
+        return controller
 
     def skip(self) -> None:
         self.skip_state()
@@ -594,11 +737,8 @@ class HumanUnits:
         unit = self._require()
         if not self.controller.game.scenario.rules.units[unit.prototype].orders & UnitOrder.FORTIFY:
             raise ValueError('This unit cannot fortify')
-        game = self.controller.game
-        fortify_unit(unit, game=game)
-        unit_index = next(index for index, candidate in enumerate(game.units) if candidate.id == unit.id)
-        game.units[unit_index] = unit
-        self.controller.game = game
+        game, unit = fortify_on_map_state(self.controller.game, unit)
+        self.controller.game = store_moved_unit(game, unit)
         return self.controller
 
     def fortify(self) -> None:
@@ -616,12 +756,19 @@ class HumanUnits:
                                unit.worker_progress, turns_to_finish(game, unit, unit.worker_job))
 
     def confirm_stop_work(self, request: StopWorkRequest) -> None:
+        self.confirm_stop_work_state(request)
+
+    def confirm_stop_work_state(self, request: StopWorkRequest) -> TurnController:
         if self.request_stop_work() != request:
             raise ValueError('The worker or job changed; choose Stop Work again')
         # Stopping work does not refund movement already spent this turn.
         unit = self._require()
-        self._clear_missions(unit)
-        cancel_worker_job(unit)
+        game, unit = clear_unit_missions_state(self.controller.game, unit)
+        unit.worker_job = None
+        unit.worker_progress = 0.0
+        self.controller.game = store_moved_unit(game, unit)
+        self._clear_plan(unit.id)
+        return self.controller
 
     def worker_choices(self) -> tuple[WorkerChoice, ...]:
         unit = self.current()
@@ -645,9 +792,13 @@ class HumanUnits:
                              replaced_improvements(tile, game.scenario.rules.worker_jobs[job]))
 
     def confirm_work(self, request: WorkerRequest) -> JobCompletion | None:
+        _, completion = self.confirm_work_state(request)
+        return completion
+
+    def confirm_work_state(self, request: WorkerRequest) -> tuple[TurnController, JobCompletion | None]:
         if self.request_work(request.job) != request:
             raise ValueError('The worker or tile changed; choose this job again')
-        return self._start_worker_job(request.job)[1]
+        return self._start_worker_job(request.job)
 
     def _start_worker_job(self, job: int) -> tuple[TurnController, JobCompletion | None]:
         unit = self._require()
@@ -678,6 +829,10 @@ class HumanUnits:
         return FoundingRequest(unit.id, game.turn, (unit.x, unit.y), next_city_name(game, unit.owner))
 
     def confirm_founding(self, request: FoundingRequest, name: str) -> City:
+        _, city = self.confirm_founding_state(request, name)
+        return city
+
+    def confirm_founding_state(self, request: FoundingRequest, name: str) -> tuple["HumanUnits", City]:
         unit = self._require()
         if (request.unit != unit.id or request.turn != self.controller.game.turn
                 or request.point != (unit.x, unit.y) or not self.can_found()):
@@ -685,163 +840,259 @@ class HumanUnits:
         updated_game, city = found_city_state(self.controller.game, unit, name.strip(), rng=self.controller.rng)
         self.controller.game = updated_game
         self.selected = None
-        return city
+        return self, city
 
-    def _retain_route(self, unit: Unit, result: PathProgress) -> None:
+    def _retain_route(self, unit: Unit, result: PathProgress) -> Unit:
         if (result.cancelled or result.stopped is None
                 or result.stopped.status != MoveStatus.EXHAUSTED):
             unit.goto_destination = None
+        return unit
 
     def toggle_exploration(self, *, report_move: Callable[[MoveResult], None] = _ignore_move) -> str:
+        _, message, order = self.toggle_automation_state("explore")
+        for movement in order.moves:
+            report_move(movement)
+        return message
+
+    def toggle_worker_automation(self, *, report_move: Callable[[MoveResult], None] = _ignore_move,
+                                 report_job: Callable[[JobCompletion], None] | None = None) -> str:
+        _, message, order = self.toggle_automation_state("automate")
+        for movement in order.moves:
+            report_move(movement)
+        job = order.job
+        if job is not None and report_job is not None:
+            callback: Callable[[JobCompletion], None] = report_job
+            callback(job)
+        return message
+
+    def toggle_automation_state(self, action: str) -> tuple["HumanUnits", str, ContinuedOrder]:
         unit = self._require()
         game = self.controller.game
-        if unit.exploring:
-            self._cancel(unit)
-            return 'Exploration stopped'
-        if (unit.transported_by is not None or unit.movement_remaining <= EPSILON
-                or not game.scenario.rules.units[unit.prototype].orders & UnitOrder.EXPLORE):
-            raise ValueError('This unit cannot explore now')
-        self._cancel(unit)
-        unit.action = 'explore'
-        self.continue_exploration(unit, report_move=report_move)
-        return 'Exploring' if unit.exploring else 'Exploration stopped'
+        prototype = game.scenario.rules.units[unit.prototype]
+        if action == "explore":
+            if unit.exploring:
+                controller, unit = self._cancel_movement_orders(game, unit)
+                controller.game = store_moved_unit(controller.game, unit)
+                self.controller = controller
+                return self, "Exploration stopped", ContinuedOrder(unit.id, ())
+            if (unit.transported_by is not None or unit.movement_remaining <= EPSILON
+                    or not prototype.orders & UnitOrder.EXPLORE):
+                raise ValueError("This unit cannot explore now")
+            controller, unit = self._cancel_movement_orders(game, unit)
+            unit.action = action
+            controller.game = store_moved_unit(controller.game, unit)
+            self.controller = controller
+            controls, order = self.continue_exploration_state(unit)
+            current = controls.current()
+            message = "Exploring" if current is not None and current.exploring else "Exploration stopped"
+            return controls, message, order
+        if action != "automate":
+            raise ValueError("Unknown automation order")
+        if unit.automating:
+            controller, unit = self._clear_mission_state(game, unit)
+            controller.game = store_moved_unit(controller.game, unit)
+            self.controller = controller
+            return self, "Worker automation stopped", ContinuedOrder(unit.id, ())
+        if (unit.transported_by is not None or not prototype.orders & UnitOrder.AUTOMATE
+                or (unit.worker_job is None and unit.movement_remaining <= EPSILON)):
+            raise ValueError("This unit cannot start automation now")
+        controller, unit = self._clear_mission_state(game, unit)
+        unit = wake_unit_state(unit)
+        unit.action = action
+        controller.game = store_moved_unit(controller.game, unit)
+        self.controller = controller
+        controls, order = self.continue_automated_work_state(unit)
+        current = controls.current()
+        message = "Worker automated" if current is not None and current.automating else "No reachable improvements"
+        return controls, message, order
 
-    def continue_exploration(self, unit: Unit, *, report_move: Callable[[MoveResult], None] = _ignore_move) -> None:
+    def _finish_automation(self, game: GameState, unit: Unit) -> "HumanUnits":
+        controller, unit = self._clear_mission_state(game, unit)
+        controller.game = store_moved_unit(controller.game, unit)
+        self.controller = controller
+        return self
+
+    def _remember_exploration(self, unit: Unit, plan: ExplorationPlan) -> "HumanUnits":
+        controller = self.controller
+        ai = controller.ai
+        ai.plans[unit.id] = plan
+        controller.ai = ai
+        self.controller = controller
+        return self
+
+    def continue_exploration_state(self, unit: Unit) -> tuple["HumanUnits", ContinuedOrder]:
         game = self.controller.game
+        moves: list[MoveResult] = []
         if unit.movement_remaining <= EPSILON:
-            return
+            return self, ContinuedOrder(unit.id, ())
         plans = self.controller.ai.plans
-        stored = plans.get(unit.id)
-        plan = None
-        if isinstance(stored, ExplorationPlan):
-            target = stored.path.destination
-            knowledge = game.visibility[unit.owner]
-            tile = game.world.tile_at(*target)
-            if tile is not None and target not in knowledge.known:
-                path = find_path(game, unit, tile)
-                if path.steps:
-                    plan = ExplorationPlan(path, stored.score)
-                    knowledge.exploration_targets[unit.id] = target
+        plan: ExplorationPlan | None = None
+        if unit.id in plans:
+            stored = plans[unit.id]
+            if isinstance(stored, ExplorationPlan):
+                exploration: ExplorationPlan = stored
+                target = exploration.path.destination
+                knowledge = game.visibility[unit.owner]
+                tile = game.world.tile_at(*target)
+                if tile is not None and target not in knowledge.known:
+                    path = find_path(game, unit, tile)
+                    if path.steps:
+                        plan = ExplorationPlan(path, exploration.score)
+                        knowledge.exploration_targets[unit.id] = target
+                        game.visibility[unit.owner] = knowledge
         if plan is None:
-            plan = plan_exploration(game, unit)
+            game, plan = plan_exploration_state(game, unit)
         while plan is not None and unit.movement_remaining > EPSILON:
             previous_target = plan.path.destination
             step = advance_exploration_plan(game, unit, plan, rng=None)
             if step.game is not None:
-                self.controller.game = game = step.game
+                game = step.game
+            if step.unit is not None:
+                unit = step.unit
             movement = step.movement
             if movement is not None:
-                report_move(movement)
+                moves.append(movement)
             if not unit.exploring or (movement is not None and (
                     movement.status not in (MoveStatus.MOVED, MoveStatus.EXHAUSTED)
                     or movement.combat is not None or movement.raid is not None
                     or movement.camp_cleared)):
-                self._clear_missions(unit)
-                return
+                controls = self._finish_automation(game, unit)
+                return controls, ContinuedOrder(unit.id, tuple(moves))
+            self.controller.game = game
             plan = step.plan
             if plan is not None:
-                plans[unit.id] = plan
+                self = self._remember_exploration(unit, plan)
                 if movement is not None and movement.status is MoveStatus.EXHAUSTED:
-                    return
+                    return self, ContinuedOrder(unit.id, tuple(moves))
                 continue
-            plans.pop(unit.id, None)
+            self._clear_plan(unit.id)
             if unit.movement_remaining <= EPSILON:
-                return
-            plan = plan_exploration(game, unit)
+                return self, ContinuedOrder(unit.id, tuple(moves))
+            game, plan = plan_exploration_state(game, unit)
             if plan is not None and plan.path.destination == previous_target:
                 plan = None
         if plan is None:
-            self._clear_missions(unit)
-
-    def toggle_worker_automation(self, *, report_move: Callable[[MoveResult], None] = _ignore_move,
-                                 report_job: Callable[[JobCompletion], None] | None = None) -> str:
-        unit = self._require()
-        game = self.controller.game
-        if unit.automating:
-            self._clear_missions(unit)
-            return 'Worker automation stopped'
-        prototype = game.scenario.rules.units[unit.prototype]
-        if (unit.transported_by is not None or not prototype.orders & UnitOrder.AUTOMATE
-                or (unit.worker_job is None and unit.movement_remaining <= EPSILON)):
-            raise ValueError('This unit cannot start automation now')
-        self._clear_missions(unit)
-        wake_unit(unit)
-        unit.action = 'automate'
-        self.continue_automated_work(unit, report_move=report_move, report_job=report_job)
-        return 'Worker automated' if unit.automating else 'No reachable improvements'
+            self = self._finish_automation(game, unit)
+        return self, ContinuedOrder(unit.id, tuple(moves))
 
     def continue_automated_work(self, unit: Unit, *, report_move: Callable[[MoveResult], None] = _ignore_move,
                                 report_job: Callable[[JobCompletion], None] | None = None) -> None:
+        _, order = self.continue_automated_work_state(unit)
+        for movement in order.moves:
+            report_move(movement)
+        job = order.job
+        if job is not None and report_job is not None:
+            callback: Callable[[JobCompletion], None] = report_job
+            callback(job)
+
+    def continue_automated_work_state(self, unit: Unit) -> tuple["HumanUnits", ContinuedOrder]:
         game = self.controller.game
+        moves: list[MoveResult] = []
+        completion: JobCompletion | None = None
         if unit.worker_job is not None or unit.movement_remaining <= EPSILON:
-            return
-        stored = self.controller.ai.plans.get(unit.id)
-        plan = None
-        if isinstance(stored, WorkerPlan):
-            tile = game.world.tile_at(*stored.path.destination)
-            claim = game.ownership.get(stored.path.destination)
-            owned = any(city.id == claim and city.owner == unit.owner for city in game.cities)
-            if tile is not None and owned and can_work(game, unit, stored.job, tile):
-                path = find_path(game, unit, tile)
-                if path.reachable:
-                    plan = WorkerPlan(path, stored.job)
+            return self, ContinuedOrder(unit.id, ())
+        plans = self.controller.ai.plans
+        plan: WorkerPlan | None = None
+        if unit.id in plans:
+            stored = plans[unit.id]
+            if isinstance(stored, WorkerPlan):
+                work: WorkerPlan = stored
+                tile = game.world.tile_at(*work.path.destination)
+                claim = game.ownership.get(work.path.destination)
+                owned = any(city.id == claim and city.owner == unit.owner for city in game.cities)
+                if tile is not None and owned and can_work(game, unit, work.job, tile):
+                    path = find_path(game, unit, tile)
+                    if path.reachable:
+                        plan = WorkerPlan(path, work.job)
         if plan is None:
             plan = plan_worker(game, unit)
         if plan is None:
-            self._clear_missions(unit)
-            return
+            controls = self._finish_automation(game, unit)
+            return controls, ContinuedOrder(unit.id, ())
         while unit.movement_remaining > EPSILON:
             step = advance_worker_plan(game, unit, plan, rng=None)
             if step.game is not None:
-                self.controller.game = game = step.game
-            if step.movement is not None:
-                report_move(step.movement)
-            if step.completion is not None and report_job is not None:
-                report_job(step.completion)
-            if step.plan is None or not unit.automating or unit.transported_by is not None or (
-                    step.movement is not None and step.movement.camp_cleared):
-                self._clear_missions(unit)
-                return
-            plan = step.plan
-            self.controller.ai.plans[unit.id] = plan
-            if step.movement is None or step.movement.status is MoveStatus.EXHAUSTED:
-                return
+                game = step.game
+            if step.unit is not None:
+                unit = step.unit
+            movement = step.movement
+            if movement is not None:
+                moves.append(movement)
+            completion = step.completion
+            next_plan = step.plan
+            if next_plan is None or not unit.automating or unit.transported_by is not None or (
+                    movement is not None and movement.camp_cleared):
+                controls = self._finish_automation(game, unit)
+                return controls, ContinuedOrder(unit.id, tuple(moves), job=completion)
+            plan = next_plan
+            controller = self.controller
+            ai = controller.ai
+            ai.plans[unit.id] = plan
+            controller.ai = ai
+            controller.game = game
+            self.controller = controller
+            if movement is None or movement.status is MoveStatus.EXHAUSTED:
+                break
+        return self, ContinuedOrder(unit.id, tuple(moves), job=completion)
 
     def continue_routes(
         self, *, report_automated_move: Callable[[MoveResult], None] = _ignore_move,
         report_automated_job: Callable[[JobCompletion], None] | None = None,
     ) -> tuple[tuple[int, PathProgress], ...]:
+        _, orders = self.continue_routes_state()
+        routes: list[tuple[int, PathProgress]] = []
+        for order in orders:
+            if order.route is not None:
+                routes.append((order.unit, order.route))
+                continue
+            for movement in order.moves:
+                report_automated_move(movement)
+            job = order.job
+            if job is not None and report_automated_job is not None:
+                callback: Callable[[JobCompletion], None] = report_automated_job
+                callback(job)
+        return tuple(routes)
+
+    def continue_routes_state(self) -> tuple["HumanUnits", list[ContinuedOrder]]:
         if not self.active:
             raise ValueError('Movement continuation requires your active turn')
         game = self.controller.game
+        orders: list[ContinuedOrder] = []
         if self._routes_resumed_turn == game.turn:
-            return ()
+            return self, orders
         self._routes_resumed_turn = game.turn
-        results: list[tuple[int, PathProgress]] = []
-        for unit in tuple(game.units):
-            if (unit.owner != game.human_player
-                    or unit.fortified or unit.movement_remaining <= EPSILON
-                    or (unit.goto_destination is None and not (unit.exploring or unit.automating))
-                    or not any(other.id == unit.id for other in game.units)):
+        for original in tuple(game.units):
+            unit = next((candidate for candidate in game.units if candidate.id == original.id), None)
+            if (unit is None or unit.owner != game.human_player or unit.fortified
+                    or unit.movement_remaining <= EPSILON):
                 continue
             if unit.exploring:
-                self.continue_exploration(unit, report_move=report_automated_move)
+                self.controller.game = game
+                self, order = self.continue_exploration_state(unit)
+                orders.append(order)
+                game = self.controller.game
                 continue
             if unit.automating:
-                self.continue_automated_work(unit, report_move=report_automated_move, report_job=report_automated_job)
+                self.controller.game = game
+                self, work = self.continue_automated_work_state(unit)
+                orders.append(work)
+                game = self.controller.game
                 continue
             if unit.goto_destination is None:
                 continue
             destination = game.world.tile_at(*unit.goto_destination)
             if destination is None:
                 unit.goto_destination = None
+                game = store_moved_unit(game, unit)
                 continue
             # Replan against current terrain, ownership and visibility each turn.
             path = find_goto_path(game, unit, destination)
-            result = follow_path(game, unit, path, rng=self.controller.rng)
-            self._retain_route(unit, result)
-            results.append((unit.id, result))
-        return tuple(results)
+            game, moved, result = follow_path_state(game, unit, path, rng=self.controller.rng)
+            moved = self._retain_route(moved, result)
+            game = store_moved_unit(game, moved)
+            orders.append(ContinuedOrder(moved.id, result.moves, result))
+        self.controller.game = game
+        return self, orders
 
     def request_disband(self) -> DisbandRequest:
         unit = self._require()
@@ -851,7 +1102,8 @@ class HumanUnits:
         tile = game.world.tile_at(unit.x, unit.y)
         cargo = tuple(sorted(other.id for other in transported_units(game, unit)
                              if not is_treasure(game, other) or tile is None or is_water(tile)))
-        removed = {unit.id, *cargo}
+        removed = set(cargo)
+        removed.add(unit.id)
         survives = regicide_survival_after_removal(game, unit.owner, removed)
         if survives is None:
             survives = (any(city.owner == unit.owner and city.size > 0 for city in game.cities)
@@ -862,9 +1114,14 @@ class HumanUnits:
                               cargo, not survives)
 
     def confirm_disband(self, request: DisbandRequest) -> RemovalResult:
+        _, result = self.confirm_disband_state(request)
+        return result
+
+    def confirm_disband_state(self, request: DisbandRequest) -> tuple["HumanUnits", RemovalResult]:
         if self.request_disband() != request:
             raise ValueError('The unit or disband outcome changed; choose Disband again')
         unit = self._require()
-        result = disband_unit(self.controller.game, unit)
+        game, result = disband_unit_state(self.controller.game, unit)
+        self.controller.game = game
         self.selected = None
-        return result
+        return self, result

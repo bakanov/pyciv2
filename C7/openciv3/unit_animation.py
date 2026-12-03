@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from .game_state import GameState
 
-from strategy.grid import axis_delta
+from strategy.grid_geometry import axis_delta
 from .rules import WorkerJob
 from .units import Unit, UnitFacing
 from .worker_rules import order_key
@@ -80,14 +80,17 @@ def record_unit_action(game: 'GameState', unit: Unit, action: UnitAction) -> Uni
     return UnitActionReplay(replace(unit), action)
 
 
-def queue_unit_sound(game: 'GameState', unit: Unit, action: str) -> None:
+def queue_unit_sound_state(game: 'GameState', unit: Unit, action: str) -> 'GameState':
     """Record a visible action for the graphical game, including instant jobs."""
     cues = game.unit_sound_cues
     if not action or cues is None or game.observer_mode:
-        return
+        return game
     visible = game.visibility[game.human_player].visible
     if unit.owner == game.human_player or (unit.x, unit.y) in visible or (unit.previous_x, unit.previous_y) in visible:
-        cues.append((replace(unit), action))
+        pending: list[tuple[Unit, str]] = cues
+        pending.append((replace(unit), action))
+        game.unit_sound_cues = pending
+    return game
 
 
 def worker_animation(job: WorkerJob) -> str:

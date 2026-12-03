@@ -11,18 +11,25 @@ from .corruption import corruption_levels
 
 
 def recalculate_all_moods(game: GameState, *, enter_disorder: bool | None = None) -> None:
+    recalculate_all_moods_state(game, enter_disorder=enter_disorder)
+
+
+def recalculate_all_moods_state(game: GameState, *, enter_disorder: bool | None = None) -> GameState:
     """Refresh all cities using shared inputs, preserving disorder by default."""
     if not game.cities:
-        return
+        return game
     corruption = corruption_levels(game)
     network = TradeNetwork(game)
     hydro = Hydrology.from_world(game.world)
-    for city in game.cities:
-        recalculate_moods(game, city, corruption[city.id], network.luxury_count(city),
-                          hydro, enter_disorder=enter_disorder)
+    for index in range(len(game.cities)):
+        city = game.cities[index]
+        city, _ = recalculate_moods_state(game, city, corruption[city.id], network.luxury_count(city),
+                                           hydro, enter_disorder=enter_disorder)
+        game.cities[index] = city
+    return game
 
 
-def first_unhappy_city(game: GameState, owner: int) -> City | None:
+def first_unhappy_city(game: GameState, owner: int, *, refresh: bool = True) -> City | None:
     """Check the owner's current happiness before a turn is committed."""
     cities = [city for city in game.cities if city.owner == owner and city.size > 0]
     if not cities:
@@ -30,40 +37,58 @@ def first_unhappy_city(game: GameState, owner: int) -> City | None:
     corruption = corruption_levels(game)
     network = TradeNetwork(game, owner=owner)
     hydro = Hydrology.from_world(game.world)
-    return next((city for city in cities if recalculate_moods(
-        game, city, corruption[city.id], network.luxury_count(city), hydro, enter_disorder=None)), None)
+    for city in cities:
+        luxury = network.luxury_count(city)
+        unhappy = False
+        if refresh:
+            unhappy = recalculate_moods(game, city, corruption[city.id], luxury, hydro, enter_disorder=None)
+        else:
+            moods = laborer_moods(game, city, corruption[city.id], luxury, hydro)
+            unhappy = moods.count(CitizenMood.UNHAPPY) > moods.count(CitizenMood.HAPPY)
+        if unhappy:
+            return city
+    return None
+
+
+def move_resident_moods(moods: list[CitizenMood], count: int, source: CitizenMood,
+                        target: CitizenMood) -> tuple[list[CitizenMood], int]:
+    moved = 0
+    for index, mood in enumerate(moods):
+        if moved >= count:
+            break
+        if mood == source:
+            moods[index] = target
+            moved += 1
+    return moods, moved
+
+
+def apply_happiness(moods: list[CitizenMood], points: int) -> list[CitizenMood]:
+    happy, content, unhappy = CitizenMood.HAPPY, CitizenMood.CONTENT, CitizenMood.UNHAPPY
+    moods, moved = move_resident_moods(moods, points, content, happy)
+    points -= moved
+    moods, moved = move_resident_moods(moods, points // 2, unhappy, happy)
+    points -= 2 * moved
+    moods, _ = move_resident_moods(moods, points, unhappy, content)
+    return moods
 
 
 def resolve_moods(laborers: int, born_content: int, content_points: int, happy_points: int) -> list[CitizenMood]:
     if laborers < 0 or born_content < 0:
         raise ValueError('Invalid citizen counts')
-    H, C, U = CitizenMood.HAPPY, CitizenMood.CONTENT, CitizenMood.UNHAPPY
-    moods = [C] * min(laborers, born_content) + [U] * max(0, laborers - born_content)
-    def move_residents(count: int, source: CitizenMood, target: CitizenMood) -> int:
-        moved = 0
-        for i, mood in enumerate(moods):
-            if moved >= count:
-                break
-            if mood == source:
-                moods[i] = target
-                moved += 1
-        return moved
-    def happiness(points: int) -> None:
-        points -= move_residents(points, C, H)
-        points -= 2 * move_residents(points // 2, U, H)
-        move_residents(points, U, C)
+    happy, content, unhappy = CitizenMood.HAPPY, CitizenMood.CONTENT, CitizenMood.UNHAPPY
+    moods = [content] * min(laborers, born_content) + [unhappy] * max(0, laborers - born_content)
     if happy_points >= 0:
         if content_points >= 0:
-            move_residents(content_points, U, C)
-            happiness(happy_points)
+            moods, _ = move_resident_moods(moods, content_points, unhappy, content)
+            moods = apply_happiness(moods, happy_points)
         else:
-            happiness(max(0, happy_points + content_points))
-            move_residents(max(0, -content_points - happy_points), H, C)
+            moods = apply_happiness(moods, max(0, happy_points + content_points))
+            moods, _ = move_resident_moods(moods, max(0, -content_points - happy_points), happy, content)
     elif content_points >= 0:
-        move_residents(max(0, -happy_points - content_points), C, U)
-        move_residents(max(0, content_points + happy_points), U, C)
+        moods, _ = move_resident_moods(moods, max(0, -happy_points - content_points), content, unhappy)
+        moods, _ = move_resident_moods(moods, max(0, content_points + happy_points), unhappy, content)
     else:
-        move_residents(-happy_points, C, U)
+        moods, _ = move_resident_moods(moods, -happy_points, content, unhappy)
     return moods
 
 
@@ -123,17 +148,23 @@ def laborer_moods(game: GameState, city: City, corruption: float, luxury_count: 
 
 def recalculate_moods(game: GameState, city: City, corruption: float, luxury_count: int | None = None,
                       hydro: Hydrology | None = None, *, enter_disorder: bool | None = None) -> bool:
-    """Update resident moods and report whether unhappy laborers outnumber happy.
+    """Update resident moods and report whether unhappy laborers outnumber happy."""
+    _, unhappy = recalculate_moods_state(game, city, corruption, luxury_count, hydro,
+                                        enter_disorder=enter_disorder)
+    return unhappy
 
-    The current disorder state is preserved by default. Pass True to resolve
-    disorder for the round.
-    """
+
+def recalculate_moods_state(game: GameState, city: City, corruption: float, luxury_count: int | None = None,
+                            hydro: Hydrology | None = None, *,
+                            enter_disorder: bool | None = None) -> tuple[City, bool]:
+    """Return the updated city, preserving disorder unless the caller resolves it."""
     citizens = game.scenario.rules.citizens
-    laborers = (resident for resident in city.residents if citizens[resident.citizen_type].default_citizen)
+    laborers = [index for index, resident in enumerate(city.residents)
+                if citizens[resident.citizen_type].default_citizen]
     moods = laborer_moods(game, city, corruption, luxury_count, hydro)
-    for resident, mood in zip(laborers, moods, strict=True):
-        resident.mood = mood
+    for index, mood in zip(laborers, moods, strict=True):
+        city.residents[index].mood = mood
     unhappy = moods.count(CitizenMood.UNHAPPY) > moods.count(CitizenMood.HAPPY)
     if enter_disorder is not None:
         city.disorder = unhappy and enter_disorder
-    return unhappy
+    return city, unhappy

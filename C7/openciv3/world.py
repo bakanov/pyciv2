@@ -153,6 +153,8 @@ class StartingLocation:
     y: int
 
 
+UnitSightKey = tuple[tuple[int, int], int | None, tuple[int | None, ...]]
+
 @dataclass(frozen=True)
 class WorldMap:
     width: int
@@ -185,8 +187,7 @@ class WorldMap:
         return {}
 
     @cached_property
-    def unit_sight_cache(self) -> dict[tuple[tuple[int, int], int | None, tuple[int | None, ...]],
-                                      frozenset[tuple[int, int]]]:
+    def unit_sight_cache(self) -> dict[UnitSightKey, frozenset[tuple[int, int]]]:
         # A replaced world gets a fresh cache, including after a terrain change.
         return {}
 
@@ -254,12 +255,17 @@ class WorldMap:
 
     def neighbors(self, tile: Tile) -> tuple[Tile, ...]:
         point = tile.x, tile.y
-        neighbors = self._neighbors_by_point.get(point)
+        cache = self._neighbors_by_point
+        neighbors = cache.get(point)
         if neighbors is None:
             offsets = ((0, -2), (1, -1), (2, 0), (1, 1), (0, 2), (-1, 1), (-2, 0), (-1, -1))
-            neighbors = tuple(neighbor for dx, dy in offsets
-                              if (neighbor := self.tile_at(tile.x + dx, tile.y + dy)) is not None)
-            self._neighbors_by_point[point] = neighbors
+            adjacent: list[Tile] = []
+            for dx, dy in offsets:
+                neighbor = self.tile_at(tile.x + dx, tile.y + dy)
+                if neighbor is not None:
+                    adjacent.append(neighbor)
+            neighbors = tuple(adjacent)
+            cache[point] = neighbors
         return neighbors
 
 

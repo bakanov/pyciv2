@@ -79,10 +79,14 @@ class GameState:
         return result
 
     def allocate_unit_id(self) -> int:
+        _, unit_id = self.allocate_unit_id_state()
+        return unit_id
+
+    def allocate_unit_id_state(self) -> tuple["GameState", int]:
         self.next_unit_id = max(self.next_unit_id, max((unit.id for unit in self.units), default=-1) + 1)
         result = self.next_unit_id
         self.next_unit_id += 1
-        return result
+        return self, result
 
     @classmethod
     def from_scenario(cls, definition: ScenarioDefinition) -> "GameState":
@@ -117,14 +121,13 @@ class GameState:
                     scenario.seed, scenario.options.start_year, barbarian_activity=barbarian_activity)
         state.validate()
         # Import after the state type is defined: economy helpers consume it.
-        from .citizen_moods import recalculate_all_moods
+        from .citizen_moods import recalculate_all_moods_state
         from .naval_risk import movement_allowance
         from .unit_turns import skip_initial_unit_turns
         for unit in state.units:
             unit.movement_remaining = float(movement_allowance(state, unit))
         skip_initial_unit_turns(state)
-        recalculate_all_moods(state)
-        return state
+        return recalculate_all_moods_state(state)
 
     def validate(self) -> None:
         from .treasure import is_treasure

@@ -2,14 +2,14 @@
 from dataclasses import dataclass
 
 from .game_state import GameState
-from strategy.grid import distance
+from strategy.grid_geometry import distance
 from .pathfinding import EPSILON
 from .unit_entry import can_carry, free_capacity, transported_units
-from .unit_missions import clear_unit_missions
+from .unit_missions import clear_unit_missions_state
+from .unit_movement import store_moved_unit
 from .unit_rules import UnitDomain, UnitOrder
 from .units import Unit
 from .visibility import update_visibility
-from .worker_jobs import cancel_worker_job
 from .world import Overlay, Tile
 
 
@@ -79,19 +79,27 @@ def rebase_options(game: GameState, unit: Unit) -> list[tuple[Tile, AirBase]]:
 
 
 def rebase_aircraft(game: GameState, unit: Unit, tile: Tile) -> AirBase:
+    _, base = rebase_aircraft_state(game, unit, tile)
+    return base
+
+
+def rebase_aircraft_state(game: GameState, unit: Unit, tile: Tile) -> tuple[GameState, AirBase]:
     base = rebase_destination(game, unit, tile)
     if base is None:
         raise ValueError('Choose a friendly air base within rebase range')
-    clear_unit_missions(game, unit)
-    cancel_worker_job(unit)
+    game, unit = clear_unit_missions_state(game, unit)
+    unit.worker_job = None
+    unit.worker_progress = 0.0
     passengers = transported_units(game, unit)
-    for moved in (unit, *passengers):
+    for moved in [unit] + list(passengers):
         moved.previous_x, moved.previous_y = tile.x, tile.y
         moved.x, moved.y = tile.x, tile.y
         moved.facing_override = None
-    unit.transported_by = base.carrier
-    unit.fortified = base.carrier is not None
-    unit.movement_remaining = 0.0
+        if moved.id == unit.id:
+            moved.transported_by = base.carrier
+            moved.fortified = base.carrier is not None
+            moved.movement_remaining = 0.0
+        game = store_moved_unit(game, moved)
     game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules, game.ownership,
                                         game.visibility, only_owner=unit.owner)
-    return base
+    return game, base

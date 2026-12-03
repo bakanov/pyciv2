@@ -1,0 +1,310 @@
+"""Run a Python game session for the Rust Godot host over standard I/O."""
+
+from __future__ import annotations
+
+from contextlib import redirect_stdout
+import json
+import os
+from pathlib import Path
+from random import SystemRandom
+import sys
+from typing import Any
+
+from openciv3.border_render import player_colors
+from openciv3.civ3_paths import case_insensitive_file
+from openciv3.media import MediaCatalog
+from openciv3.pedia import PediaIcons
+from openciv3.savegame import load, save
+from openciv3.scenario_model import ScenarioDefinition
+from openciv3.settings import Settings
+from openciv3.unit_media import UnitMedia
+
+from . import native_api as api
+from .session import ConsoleSession
+
+
+class ReferenceHost:
+    def __init__(self) -> None:
+        self.session: ConsoleSession | None = None
+        self.scenario: ScenarioDefinition | None = None
+        self.media: UnitMedia | None = None
+        self.settings = Settings(Path("C7.ini"))
+        if media_root := os.environ.get("OPENCIV3_SELECTED_MEDIA_ROOT"):
+            self.settings.set("locations", "civ3InstallDir", media_root)
+        self.textures: dict[str, str] = {}
+
+    def prepare_media(self, definition: ScenarioDefinition) -> UnitMedia | None:
+        if definition.source.suffix.casefold() != ".biq":
+            return None
+        catalog = MediaCatalog(Path.cwd(), self.settings)
+        catalog.mod_paths = list(definition.options.mod_paths)
+        return UnitMedia(catalog, encoding=self.settings.scenario_encoding)
+
+    def scenario_frame(self, session: ConsoleSession, args: list[Any], media: UnitMedia) -> tuple[list[float], list[str]]:
+        commands, strings = api.render_data_with_art(session, *args[:7], media.pedia, False, *args[7:])
+        # Resolve paths before handing the ordered draw list to the Rust renderer.
+        # An absolute clip keeps scenario layers distinct in the texture cache.
+        for offset in range(0, len(commands), 16):
+            opcode = commands[offset]
+            if opcode not in (1, 6):
+                continue
+            index = int(commands[offset + 9])
+            source = strings[index]
+            if Path(source).is_absolute():
+                continue
+            if opcode == 6:
+                if source not in self.textures:
+                    textures = media.catalog.resolve_all(source, required=False)
+                    self.textures[source] = str(textures[0]) if textures else source
+                strings[index] = self.textures[source]
+            else:
+                art, _, action = source.rpartition("|")
+                strings[index] = str(media.animation_path(art, action))
+        return commands, strings
+
+    def base_biq(self) -> Path:
+        root = self.settings.civ3_root
+        if root is None:
+            raise ValueError("Configure the Civilization III media directory before loading a scenario")
+        default = case_insensitive_file(root, "Conquests/conquests.biq")
+        if default is None:
+            raise FileNotFoundError("Could not find Conquests/conquests.biq")
+        return default
+
+    def world_definition(self) -> ScenarioDefinition:
+        path = self.base_biq()
+        return api.read_campaign_scenario(path, path, 0, self.settings.scenario_encoding)
+
+    def scenario_picker(self, path: str) -> dict[str, Any]:
+        self.scenario = api.read_campaign_scenario(
+            Path(path), self.base_biq(), SystemRandom().getrandbits(31), self.settings.scenario_encoding,
+        )
+        media = self.prepare_media(self.scenario)
+        if media is None:
+            return json.loads(api.scenario_choices(self.scenario, PediaIcons()))
+        choices = json.loads(api.scenario_choices(self.scenario, media.pedia))
+        for profile in choices["profiles"]:
+            if profile["portrait"]:
+                try:
+                    profile["portrait"] = str(media.catalog.resolve(profile["portrait"]))
+                except FileNotFoundError:
+                    profile["portrait"] = ""
+        return choices
+
+    def start_scenario(self, civilization: str, difficulty: str) -> str:
+        definition = self.scenario
+        if definition is None:
+            raise ValueError("Choose a scenario first")
+        session, message = api.advance(api.create_scenario_session(definition, civilization, difficulty))
+        self.media = self.prepare_media(definition)
+        self.textures.clear()
+        self.session = session
+        return f"{message}\n{api.status(session)}"
+
+    def resolve_playback_clip(self, key: str) -> str:
+        if not key or self.media is None:
+            return ""
+        art, _, action = key.rpartition("|")
+        try:
+            return str(self.media.animation_path(art, action))
+        except (OSError, ValueError):
+            return ""
+
+    def request(self, operation: str, args: list[Any]) -> Any:
+        if operation == "unit_media_settings":
+            return (self.media.catalog.mod_paths, self.media.encoding) if self.media is not None else None
+        if operation == "campaign_assets":
+            paths = [] if self.media is None else self.media.catalog.resolve_all(args[0], required=False)
+            return [str(path) for path in paths]
+        if operation == "campaign_asset":
+            if self.media is None:
+                return ""
+            candidates = self.media.catalog.resolve_all(args[0], required=False)
+            return str(candidates[0]) if candidates else ""
+        if operation == "prepare_scenario":
+            return self.scenario_picker(*args)
+        if operation == "start_scenario":
+            return self.start_scenario(*args)
+        if operation == "world_options":
+            return api.new_world_options(self.world_definition())
+        if operation == "start_world":
+            plan = args[0]
+            definition = self.world_definition()
+            game = api.create_world_game(
+                definition, plan["civilization"], plan["difficulty"], plan["size_id"], plan["seed"],
+                plan["landform"], plan["ocean"], plan["age"], plan["climate"], plan["temperature"],
+                plan["barbarians"], plan["opponents"], plan["domination"], plan["conquest"],
+            )
+            session, message = api.advance(api.session_from_world(game))
+            self.media = self.prepare_media(definition)
+            self.textures.clear()
+            self.session = session
+            return f"{message}\n{api.status(session)}"
+        if operation == "start":
+            civilization, difficulty = args
+            session, _ = api.advance(api.create_session(civilization, difficulty))
+            session, _ = api.execute(session, "select 0")
+            session, founded = api.execute(session, f"found {civilization}")
+            session, research = api.execute(session, "research Pottery")
+            self.session, _ = api.execute(session, "economy 10 0")
+            self.media = None
+            self.textures.clear()
+            return f"{founded}\n{research}\n{api.status(self.session)}"
+
+        if operation == "load":
+            session = ConsoleSession(load(Path(args[0])))
+            if session.units.active:
+                session, _ = api.cycle_unit(session)
+            self.media = self.prepare_media(session.game.scenario)
+            self.textures.clear()
+            self.session = session
+            return f"Loaded Python save\n{api.status(self.session)}"
+
+        session = self.session
+        if session is None:
+            raise ValueError("Start a campaign first")
+        if operation == "trade_options":
+            return api.trade_options(session, *args)
+        if operation == "quote_trade":
+            return api.quote_trade(session, *args)
+        if operation == "save":
+            save(session.controller, Path(args[0]))
+            return f"Saved Python game\n{api.status(session)}"
+        if operation == "snapshot":
+            return (
+                api.map_data(session),
+                api.minimap_data(session),
+                api.selected_unit_id(session),
+                api.unit_interface_data(session),
+                api.status(session),
+            )
+        if operation == "focus":
+            return api.campaign_focus(session.game)
+        if operation == "capital_focus":
+            return api.capital_focus(session.game)
+        if operation == "route_preview":
+            return api.route_preview(session, *args)
+        if operation == "debug_move_barbarian":
+            return api.debug_move_barbarian(session, *args)
+        if operation == "debug_units":
+            return api.debug_units(session)
+        if operation == "unit_order_motion":
+            if self.media is None:
+                return api.standalone_unit_order_motion(session, args[0])
+            return api.unit_order_motion(session, args[0], self.media.pedia, False)
+        if operation == "unit_motion":
+            if self.media is None:
+                return api.unit_motion_data(session)
+            return api.unit_motion_data_with_art(session, self.media.pedia, False)
+        if operation == "frame":
+            return (api.render_data(session, *args) if self.media is None
+                    else self.scenario_frame(session, args, self.media))
+        if operation == "map_options_report":
+            return api.map_options_report(session)
+        if operation == "riot_warning":
+            return api.riot_warning(session)
+        if operation == "victory_interface":
+            return api.victory_interface(session)
+        if operation == "advisor_interface":
+            if self.media is None:
+                return api.advisor_interface(session, *args)
+            return api.advisor_interface_with_art(session, *args, self.media.pedia)
+        if operation == "map_context":
+            return api.map_context_data(session, *args)
+        if operation == "city_plots":
+            return api.city_plot_data(session, *args)
+        if operation == "city":
+            if self.media is None:
+                return api.city_interface_data(session, *args)
+            data = json.loads(api.city_interface_with_art(session, *args, self.media.pedia, False))
+            for option in (data["production"], *data["production_choices"]):
+                if option["art"]:
+                    key = f'{option["art"]}|DEFAULT'
+                    option["art"] = self.resolve_playback_clip(key) or option["art"]
+            return json.dumps(data)
+        if operation == "pedia":
+            return api.civilization_pedia(session, *args)
+        if operation == "select":
+            self.session, message = api.select_tile(session, *args)
+            return message
+        if operation == "cycle":
+            self.session, message = api.cycle_unit(session, *args)
+            return message
+        if operation == "bombard_replay":
+            if self.media is None:
+                self.session, message, battle = api.bombard_replay(session, *args)
+                return message, battle
+            self.session, message, battle = api.bombard_replay_with_art(session, args[0], args[1], self.media.pedia, False, args[2] if len(args) > 2 else "")
+            return message, battle
+        if operation == "move_replay":
+            if self.media is None:
+                self.session, message, movement, battle, notice = api.move_replay(session, *args)
+                return message, movement, battle, notice
+            self.session, message, movement, battle, notice = api.move_replay_with_art(
+                session, args[0], args[1], self.media.pedia, False,
+                args[2] if len(args) > 2 else "", args[3] if len(args) > 3 else False,
+            )
+            return message, movement, battle, notice
+        if operation == "automation_replay":
+            session.game.unit_sound_cues = []
+            if self.media is None:
+                self.session, message, route, notices = api.automation_replay(session, *args)
+            else:
+                self.session, message, route, notices = api.automation_replay_with_art(
+                    session, *args, self.media.pedia, False)
+            return message, route, notices, self.take_unit_audio(self.session)
+        if operation in ("command", "command_audio", "unit_order", "turn_playback"):
+            battles: list[api.TurnBattle] = []
+            routes: list[api.TurnRoute] = []
+            notices: list[api.TurnNotice] = []
+            if operation != "command":
+                session.game.unit_sound_cues = []
+            if operation in ("command", "command_audio"):
+                self.session, message = api.execute(session, *args)
+            elif operation == "unit_order":
+                self.session, message, notices = api.execute_unit_order(session, *args)
+            elif self.media is None:
+                self.session, message, battles, routes, notices = api.turn_playback(session, *args)
+            else:
+                self.session, message, battles, routes, notices = api.turn_playback_with_art(
+                    session, *args, self.media.pedia, False)
+            audio = self.take_unit_audio(self.session) if operation != "command" else []
+            _, cities = api.execute(self.session, "cities")
+            status = f"{message}\n{api.status(self.session)}\n{cities}"
+            if operation == "turn_playback":
+                return status, battles, routes, notices, audio
+            if operation in ("command_audio", "unit_order"):
+                return status, notices, audio
+            return status
+        raise ValueError(f"Unknown reference host operation: {operation}")
+
+    def take_unit_audio(self, session: ConsoleSession) -> list[api.UnitAudioCue]:
+        game = session.game
+        pending = game.unit_sound_cues or []
+        game.unit_sound_cues = None
+        if not pending:
+            return []
+        if self.media is None:
+            return api.unit_audio(game, pending)
+        return api.unit_audio_with_art(game, pending, self.media.pedia, False)
+
+
+def main() -> None:
+    host = ReferenceHost()
+    protocol = sys.stdout
+    with redirect_stdout(sys.stderr):
+        for line in sys.stdin:
+            try:
+                request = json.loads(line)
+                result = {"ok": host.request(request["op"], request["args"])}
+                response = json.dumps(result, ensure_ascii=False, allow_nan=False)
+            except Exception as error:
+                if host.session is not None:
+                    host.session.game.unit_sound_cues = None
+                response = json.dumps({"error": str(error) or type(error).__name__})
+            protocol.write(response + "\n")
+            protocol.flush()
+
+
+if __name__ == "__main__":
+    main()

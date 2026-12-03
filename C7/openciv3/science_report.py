@@ -8,7 +8,7 @@ from .research import available_technologies, estimate_research_turns
 from .rules import TechnologyEffect
 
 
-class TechState(str, Enum):
+class TechState(Enum):
     KNOWN = 'known'
     IN_PROGRESS = 'in_progress'
     POSSIBLE = 'possible'
@@ -52,7 +52,7 @@ class TechCard:
 
     @property
     def tooltip(self) -> str:
-        return '\n'.join((self.name, *(effect.name for effect in self.effects)))
+        return '\n'.join([self.name] + [effect.name for effect in self.effects])
 
 
 def science_report(game: GameState, owner: int, era: int) -> tuple[TechCard, ...]:

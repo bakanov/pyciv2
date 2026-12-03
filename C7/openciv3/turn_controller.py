@@ -13,7 +13,7 @@ from .game_state import GameState
 from .deal_lifecycle import expire_deals_state
 from .trading import TradeDeal
 from .turn_phases import MovementEnd, PlayerRound, advance_economic_round_state, end_player_movement_state
-from .victory import VictoryResult, check_victory, launch_spaceship
+from .victory import VictoryResult, check_victory_state, launch_spaceship_state
 from .worker_jobs import JobCompletion
 
 
@@ -112,14 +112,21 @@ class TurnController:
                 return result
             return CivilizationMoved(player.civilization, result, declaration, tuple(self.ai.last_completed_jobs))
         game, reports = advance_economic_round_state(game, rng=self.rng)
+        game, victory = check_victory_state(game)
         self.game = game
-        return RoundAdvanced(game.turn, game.year, reports, check_victory(game))
+        return RoundAdvanced(game.turn, game.year, reports, victory)
 
     def launch_human_spaceship(self, *, turn: int) -> VictoryResult:
+        _, victory = self.launch_human_spaceship_state(turn=turn)
+        return victory
+
+    def launch_human_spaceship_state(self, *, turn: int) -> tuple["TurnController", VictoryResult]:
         waiting = self.human_turn
         if self.game.observer_mode or waiting is None or waiting.turn != turn or self.game.turn != turn:
             raise ValueError('A spaceship can only launch during your turn')
-        return launch_spaceship(self.game, waiting.owner)
+        game, victory = launch_spaceship_state(self.game, waiting.owner)
+        self.game = game
+        return self, victory
 
     def end_human_turn(self, *, turn: int) -> MovementEnd:
         """Require the presented turn token so duplicate UI commands cannot skip turns."""
@@ -144,8 +151,10 @@ class TurnController:
         self._human_turn = None
         return result
 
-    def agree_to_trade(self, *, counteroffer: TradeDeal | None = None) -> None:
+    def agree_to_trade(self, *, counteroffer: TradeDeal | None = None) -> "TurnController":
+        """Apply the agreement and return the controller with the AI turn still paused."""
         self.game = self.ai.agree_to_trade(self.game, counteroffer=counteroffer)
+        return self
 
     def respond_to_trade(self, *, accept: bool) -> CivilizationMoved | AITradePause:
         pending = self.ai.pending_trade

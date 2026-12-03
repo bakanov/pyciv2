@@ -22,6 +22,8 @@ class CityLabelTests(unittest.TestCase):
         game.scenario.world_size = WorldSize(20, 100, 'Standard', 20, 4, 4, 20)
         before = city_labels(game)[0]
         self.assertEqual(before.population, '3')
+        self.assertEqual(city_labels(game, city_ids=frozenset({0})), {0: before})
+        self.assertEqual(city_labels(game, city_ids=frozenset()), {})
         game.cities[0].name = 'Renamed'
         game.cities[0].producing_unit = None
         after = city_labels(game)[0]

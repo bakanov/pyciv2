@@ -350,12 +350,16 @@ class ScenarioDefinition:
         return max((technology.era for technology in self.rules.technologies), default=0) + 1
 
     def select(self, civilization: str, difficulty: str) -> None:
+        self.select_state(civilization, difficulty)
+
+    def select_state(self, civilization: str, difficulty: str) -> "ScenarioDefinition":
         if civilization not in {civ.name for civ in self.playable}:
             raise ValueError(f"Civilization is not human-playable: {civilization}")
         if difficulty not in {level.name for level in self.difficulties}:
             raise ValueError(f"Unknown difficulty: {difficulty}")
         self.selected_civilization = civilization
         self.selected_difficulty = difficulty
+        return self
 
     @classmethod
     def load(cls, path: Path, default_path: Path, *, seed: int = 0, encoding: str | None = None) -> "ScenarioDefinition":

@@ -2,7 +2,8 @@
 from dataclasses import dataclass
 
 from openciv3.game_state import GameState
-from strategy.grid import distance, tiles_with_rank
+from strategy.grid_geometry import distance
+from openciv3.world_grid import tiles_with_rank
 from openciv3.hydrology import is_water, river_edges
 from openciv3.players import Player
 from openciv3.rules import ResourceKind

@@ -1,3 +1,4 @@
+import ast
 from pathlib import Path
 import struct
 import tempfile
@@ -211,6 +212,30 @@ class SettingsTests(unittest.TestCase):
 
 
 class RuntimeDependencyTests(unittest.TestCase):
+    def test_gameplay_packages_have_no_godot_imports(self) -> None:
+        project = Path(__file__).resolve().parents[1] / "C7"
+        packages = ("openciv3", "civ", "civ3_ai", "civ3_console", "strategy")
+        frontend = {"py4godot", "Audio", "GlobalSingleton", "LogManager", "Map", "PythonGame", "Textures", "UIElements"}
+        for package in packages:
+            for path in (project / package).rglob("*.py"):
+                for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))):
+                    if isinstance(node, ast.Import):
+                        imports = [alias.name for alias in node.names]
+                    elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module is not None:
+                        imports = [node.module]
+                    else:
+                        continue
+                    for module in imports:
+                        self.assertNotIn(module.split(".")[0], frontend, f"{path}:{node.lineno} imports {module}")
+
+    def test_shared_project_does_not_launch_from_the_legacy_source_tree(self) -> None:
+        project = Path(__file__).resolve().parents[1] / "C7"
+        self.assertFalse((project / "project.godot").exists())
+        self.assertFalse((project / "export_presets.cfg").exists())
+        config = (project / "native_standalone/project.godot").read_text(encoding="utf-8")
+        self.assertIn('run/main_scene="res://native/native_shell.tscn"', config)
+        self.assertNotIn("[autoload]", config)
+
     def test_main_menu_resource_closure_contains_no_csharp(self) -> None:
         import re
         project = Path(__file__).resolve().parents[1] / "C7"
@@ -225,7 +250,7 @@ class RuntimeDependencyTests(unittest.TestCase):
                 self.assertFalse(resource.endswith(".cs"), f"{path} still loads {resource}")
                 if resource.endswith((".tscn", ".tres")):
                     pending.append(project / resource)
-        config = (project / "project.godot").read_text()
+        config = (project / "legacy-config/project.godot.txt").read_text()
         self.assertNotIn("[dotnet]", config)
         self.assertNotIn("[mono]", config)
         self.assertNotIn('GlobalSingleton.cs', config)

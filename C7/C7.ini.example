@@ -3,6 +3,9 @@
 # Set an absolute path, use CIV3_HOME, or select the directory at startup.
 civ3InstallDir =
 
+# Optional directory for save dialogs and autosaves. Relative paths start here.
+SaveFolder =
+
 [Audio]
 
 [Preferences]

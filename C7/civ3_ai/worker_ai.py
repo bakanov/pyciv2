@@ -10,12 +10,12 @@ from random import Random
 
 from .movement import repair_path
 from openciv3.game_state import GameState
-from strategy.grid import distance
+from strategy.grid_geometry import distance
 from openciv3.hydrology import Hydrology, is_water, river_edges
 from openciv3.pathfinding import EPSILON, UnitPath, find_path
 from openciv3.rules import ResourceKind, WorkerScore
 from openciv3.trade_network import TradeNetwork
-from openciv3.unit_movement import MoveResult, MoveStatus, apply_move_result, move_unit
+from openciv3.unit_movement import MoveResult, MoveStatus, move_unit_state
 from openciv3.units import Unit
 from openciv3.worker_jobs import JobCompletion, assign_worker_job_state
 from openciv3.worker_rules import can_work, improvement_for, improvement_yield, order_key
@@ -105,8 +105,12 @@ def plan_worker(game: GameState, unit: Unit) -> WorkerPlan | None:
     low: set[tuple[int, int]] = set()
     for tile in game.world.tiles:
         point = (tile.x, tile.y)
-        if game.ownership.get(point) in city_ids:
-            (high if important_resource(game, unit.owner, tile) else low).add(point)
+        if game.ownership.get(point) not in city_ids:
+            continue
+        if important_resource(game, unit.owner, tile):
+            high.add(point)
+        else:
+            low.add(point)
     network, hydro = TradeNetwork(game, owner=unit.owner), Hydrology.from_world(game.world)
     player = game.players[unit.owner]
     def priority(tile: Tile) -> tuple[int, float]:
@@ -143,10 +147,9 @@ def advance_worker_plan(game: GameState, unit: Unit, plan: WorkerPlan, *,
     if path is None:
         return WorkerStep(None)
     point = path.steps[0]
-    movement = move_unit(game, unit, game.world.tile_at(*point), rng=rng)
+    game, unit, movement = move_unit_state(game, unit, game.world.tile_at(*point), rng=rng)
     if movement.status == MoveStatus.EXHAUSTED:
-        return WorkerStep(replace(plan, path=path), movement)
+        return WorkerStep(replace(plan, path=path), movement, unit=unit, game=game)
     if movement.status != MoveStatus.MOVED or movement.combat is not None:
-        return WorkerStep(None, movement)
-    unit = apply_move_result(unit, point, movement)
-    return WorkerStep(replace(plan, path=replace(path, steps=path.steps[1:])), movement, unit=unit)
+        return WorkerStep(None, movement, unit=unit, game=game)
+    return WorkerStep(replace(plan, path=replace(path, steps=path.steps[1:])), movement, unit=unit, game=game)
