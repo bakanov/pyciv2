@@ -29,9 +29,16 @@ class ReferenceHost:
         self.scenario: ScenarioDefinition | None = None
         self.media: UnitMedia | None = None
         self.settings = Settings(Path("C7.ini"))
+        self.experimental_ai = os.environ.get('OPENCIV3_EXPERIMENTAL_AI') == '1'
         if media_root := os.environ.get("OPENCIV3_SELECTED_MEDIA_ROOT"):
             self.settings.set("locations", "civ3InstallDir", media_root)
         self.textures: dict[str, str] = {}
+
+    def configure_session(self, session: ConsoleSession) -> ConsoleSession:
+        if self.experimental_ai:
+            from civ3_ai.experimental_ai import enable_experimental_ai
+            enable_experimental_ai(session.controller)
+        return session
 
     def prepare_media(self, definition: ScenarioDefinition) -> UnitMedia | None:
         if definition.source.suffix.casefold() != ".biq":
@@ -95,7 +102,7 @@ class ReferenceHost:
         definition = self.scenario
         if definition is None:
             raise ValueError("Choose a scenario first")
-        session, message = api.advance(api.create_scenario_session(definition, civilization, difficulty))
+        session, message = api.advance(self.configure_session(api.create_scenario_session(definition, civilization, difficulty)))
         self.media = self.prepare_media(definition)
         self.textures.clear()
         self.session = session
@@ -135,14 +142,14 @@ class ReferenceHost:
                 plan["landform"], plan["ocean"], plan["age"], plan["climate"], plan["temperature"],
                 plan["barbarians"], plan["opponents"], plan["domination"], plan["conquest"],
             )
-            session, message = api.advance(api.session_from_world(game))
+            session, message = api.advance(self.configure_session(api.session_from_world(game)))
             self.media = self.prepare_media(definition)
             self.textures.clear()
             self.session = session
             return f"{message}\n{api.status(session)}"
         if operation == "start":
             civilization, difficulty = args
-            session, _ = api.advance(api.create_session(civilization, difficulty))
+            session, _ = api.advance(self.configure_session(api.create_session(civilization, difficulty)))
             session, _ = api.execute(session, "select 0")
             session, founded = api.execute(session, f"found {civilization}")
             session, research = api.execute(session, "research Pottery")
@@ -152,7 +159,7 @@ class ReferenceHost:
             return f"{founded}\n{research}\n{api.status(self.session)}"
 
         if operation == "load":
-            session = ConsoleSession(load(Path(args[0])))
+            session = self.configure_session(ConsoleSession(load(Path(args[0]), allow_experimental=self.experimental_ai)))
             if session.units.active:
                 session, _ = api.cycle_unit(session)
             self.media = self.prepare_media(session.game.scenario)
@@ -164,6 +171,11 @@ class ReferenceHost:
         if session is None:
             raise ValueError("Start a campaign first")
         if operation == "trade_options":
+            if self.experimental_ai and args[0] == '':
+                from .experimental_treaties import incoming_treaty
+                treaty = incoming_treaty(session)
+                if treaty is not None:
+                    return json.dumps({'experimental_treaty': treaty})
             return api.trade_options(session, *args)
         if operation == "quote_trade":
             return api.quote_trade(session, *args)
@@ -206,6 +218,14 @@ class ReferenceHost:
         if operation == "victory_interface":
             return api.victory_interface(session)
         if operation == "advisor_interface":
+            if self.experimental_ai and args[0] in ('experimental-treaties', 'experimental-quote'):
+                from .experimental_treaties import quote_treaty, treaty_options
+                try:
+                    data = (treaty_options(session, args[1]) if args[0] == 'experimental-treaties'
+                            else quote_treaty(session, json.loads(args[1])))
+                except (ValueError, AttributeError) as error:
+                    data = {'error': str(error)}
+                return json.dumps(data)
             if self.media is None:
                 return api.advisor_interface(session, *args)
             return api.advisor_interface_with_art(session, *args, self.media.pedia)
@@ -259,7 +279,14 @@ class ReferenceHost:
             notices: list[api.TurnNotice] = []
             if operation != "command":
                 session.game.unit_sound_cues = []
-            if operation in ("command", "command_audio"):
+            if self.experimental_ai and operation == 'command' and args[0].startswith('experimental-treaty '):
+                from .experimental_treaties import sign_treaty
+                self.session = session
+                try:
+                    message = sign_treaty(session, json.loads(args[0].removeprefix('experimental-treaty ')))
+                except (ValueError, AttributeError) as error:
+                    message = str(error)
+            elif operation in ("command", "command_audio"):
                 self.session, message = api.execute(session, *args)
             elif operation == "unit_order":
                 self.session, message, notices = api.execute_unit_order(session, *args)

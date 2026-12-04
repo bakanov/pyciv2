@@ -10,6 +10,7 @@ from openciv3.building_rules import BuildingEffect as E
 from openciv3.cities import City, CitizenMood
 from openciv3.city_economy import CityProduction, city_food, city_production, production_turns
 from openciv3.city_growth import forecast_growth
+from openciv3.corruption import corruption_levels
 from .combat_ai import is_naval_combat_prototype, plan_combat
 from .explorer_ai import plan_exploration
 from openciv3.game_state import GameState
@@ -31,6 +32,7 @@ from typing import Literal
 from openciv3.production_eligibility import can_train, can_build
 from .settler_locations import settlement_scores, count_open_sites
 from .treasure_ai import is_treasure_transport, replacement_treasure_transport
+from .war_strategy import military_prototype
 from openciv3.inflows import Inflow, WealthRule
 from openciv3.unit_missions import reserved_settlements as mission_reservations
 from openciv3.worker_rules import is_worker_prototype
@@ -64,7 +66,8 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
                       worker_types: frozenset[int],
                       reserved_settlements: frozenset[tuple[int, int]] | None = None,
                       unescorted_settler: bool = False, hydro: Hydrology | None = None,
-                      founding_settler: int | None = None) -> ProductionChoice:
+                      founding_settler: int | None = None,
+                      military_share: float | None = None) -> ProductionChoice:
     """Rank legal targets with legacy 90–109% random score variation.
 
     The caller supplies this player's actual mission state and persistent RNG.
@@ -117,8 +120,51 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
         return transport
     warship = choose_naval_reinforcement(game, city, corruption, hydro=hydro, eligible=units, production=production)
     if warship is not None:
-        return warship
+        if military_share is None:
+            return warship
+        choices.append(warship)
+    if military_share is not None and choices and production is not None:
+        return _wartime_production(game, city, choices, production.useful, military_share, hydro)
     return max(choices, key=lambda choice: choice.score, default=ProductionChoice('idle', None, 0))
+
+
+def projected_shield_allocation(game: GameState, owner: int, hydro: Hydrology,
+                                *, excluding_city: int | None = None) -> tuple[int, int]:
+    corruption = corruption_levels(game, owner=owner)
+    units = game.scenario.rules.units
+    total = military = 0
+    for city in game.cities:
+        if city.owner != owner or city.id == excluding_city:
+            continue
+        shields = city_production(game, city, corruption[city.id], hydro).useful
+        total += shields
+        if city.producing_unit is not None and military_prototype(units[city.producing_unit]):
+            military += shields
+    return total, military
+
+
+def _wartime_production(game: GameState, city: City, choices: list[ProductionChoice],
+                        shields: int, military_share: float, hydro: Hydrology) -> ProductionChoice:
+    units = game.scenario.rules.units
+    if not any(unit.owner == city.owner and (unit.x, unit.y) == (city.x, city.y)
+               and can_defend_on_land(game, unit) for unit in game.units):
+        garrisons = [choice for choice in choices if choice.kind == 'unit' and choice.index is not None
+                     and units[choice.index].domain == UnitDomain.LAND and units[choice.index].defense > 0
+                     and military_prototype(units[choice.index])]
+        if garrisons:
+            return max(garrisons, key=lambda choice: choice.score)
+    other_shields, other_military = projected_shield_allocation(game, city.owner, hydro, excluding_city=city.id)
+    target = (other_shields + shields) * military_share
+
+    best = choices[0]
+    best_error = float('inf')
+    for choice in choices:
+        fighting = choice.kind == 'unit' and choice.index is not None and military_prototype(units[choice.index])
+        committed = other_military + (shields if fighting else 0)
+        error = abs(target - committed)
+        if error < best_error or (error == best_error and choice.score > best.score):
+            best, best_error = choice, error
+    return best
 
 
 def choose_treasure_transport(game: GameState, city: City, corruption: float, *, hydro: Hydrology,

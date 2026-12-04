@@ -163,6 +163,7 @@ class Commerce:
     happiness: int
     wealth: int = 0
     tourism: int = 0
+    taxable_commerce: int = 0
 
 
 def split_commerce(useful: int, science_rate: int, luxury_rate: int) -> tuple[int, int, int]:
@@ -224,7 +225,8 @@ def city_commerce(game: GameState, city: City, corruption: float,
         doubled = any(technology.effects & TechnologyEffect.DOUBLE_WEALTH
                       for index, technology in enumerate(rules.technologies) if index in player.known_technologies)
         wealth = wealth_commerce(shields, rules.global_rules[0].shields_cost_per_gold, doubled)
-    return Commerce(adjusted.lost, taxes, science, luxury, wealth, tourism)
+    taxable = adjusted.useful if game.diplomacy.experimental else 0
+    return Commerce(adjusted.lost, taxes, science, luxury, wealth, tourism, taxable)
 
 
 def pays_trade_maintenance(game: GameState, owner: int) -> bool:

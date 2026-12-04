@@ -15,7 +15,7 @@ from .hydrology import is_water, land_strip
 from .pathfinding import EPSILON, find_goto_path, find_path
 from .treasure import deliver_treasure_state, is_treasure, seizable_treasure, seize_treasure_state
 from .turn_controller import TurnController
-from .unit_entry import EntryIntent, entry_opponent, resolve_entry, transported_units, transports_to_board
+from .unit_entry import EntryIntent, entry_opponent, movement_denial_message, resolve_entry, transported_units, transports_to_board
 from .unit_lifecycle import RemovalResult, disband_reward, disband_unit_state, regicide_survival_after_removal
 from .unit_missions import clear_unit_missions, clear_unit_missions_state
 from .unit_movement import (MoveResult, MoveStatus, PathProgress, board_transport_state, follow_path_state,
@@ -490,6 +490,9 @@ class HumanUnits:
             raise ValueError('Destination is outside the map')
         path = find_goto_path(game, unit, tile)
         if not path.reachable:
+            intent = resolve_entry(game, unit, tile)
+            if intent == EntryIntent.NOTICE_PASSAGE:
+                raise ValueError(movement_denial_message(intent))
             raise ValueError('No available route to this tile')
         controller, unit = self._cancel_movement_orders(game, unit)
         unit.goto_destination = (tile.x, tile.y)

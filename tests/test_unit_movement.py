@@ -1,10 +1,14 @@
 from dataclasses import replace
 from pathlib import Path
+from random import Random
 import unittest
 
+from openciv3.deal_lifecycle import register_deal
 from openciv3.diplomacy import INITIAL_PEACE, Relationship
+from openciv3.diplomacy_actions import declare_war
 from openciv3.json_rules import decode_global_rules, object_field
 from openciv3.pathfinding import UnitPath, find_path
+from openciv3.recurring_deals import DealDirection, DealKind, DealType, RecurringDeal
 from openciv3.standalone import load_ruleset
 from openciv3.unit_entry import EntryIntent
 from openciv3.unit_movement import MoveStatus, move_unit, follow_path
@@ -49,6 +53,37 @@ class UnitMovementTests(unittest.TestCase):
                 self.assertEqual(result.status, MoveStatus.MOVED)
                 self.assertEqual(result.cost, 0 if right_of_passage else 1)
                 self.assertEqual(result.move_replay is None, right_of_passage)
+
+    def test_experimental_borders_block_routes_and_steps_without_a_current_grant(self):
+        for human in (False, True):
+            with self.subTest(human=human):
+                game, unit = self.fixture()
+                rival = next(player.civilization for player in game.players
+                             if player.included and player.civilization not in (0, unit.owner))
+                game.players[unit.owner].human = human
+                game.diplomacy.experimental = True
+                game.cities.append(replace(game.cities[0], id=1, owner=rival, x=16))
+                game.ownership[12, 10] = 1
+                target = game.world.tile_at(12, 10)
+                self.assertFalse(find_path(game, unit, target).reachable)
+                blocked = move_unit(game, unit, target)
+                self.assertEqual((blocked.status, blocked.intent), (MoveStatus.BLOCKED, EntryIntent.NOTICE_PASSAGE))
+                self.assertEqual((unit.x, unit.y), (10, 10))
+
+                access = RecurringDeal(DealType.DIPLOMATIC_AGREEMENT, DealKind.ACCESS_GRANT,
+                                       DealDirection.INBOUND, duration=2, start=game.turn)
+                register_deal(game, rival, unit.owner, access)
+                self.assertFalse(find_path(game, unit, target).reachable)
+                register_deal(game, unit.owner, rival, access)
+                planned = find_path(game, unit, target)
+                self.assertEqual(planned.steps, ((12, 10),))
+                self.assertTrue(planned.reachable)
+
+                game.turn += 2
+                self.assertEqual(follow_path(game, unit, planned).stopped.intent, EntryIntent.NOTICE_PASSAGE)
+                self.assertFalse(find_path(game, unit, target).reachable)
+                declare_war(game, unit.owner, rival, rng=Random(1))
+                self.assertEqual(move_unit(game, unit, target).status, MoveStatus.MOVED)
 
     def test_blocked_and_exhausted_steps_do_not_mutate(self):
         game, unit = self.fixture()

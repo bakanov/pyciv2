@@ -376,7 +376,10 @@ def decode_legacy_cities(root: dict[str, Json], definition: ScenarioDefinition) 
 
 _DEAL_KINDS = dict(zip(
     ('peace', 'mutualProtectionPact', 'rightOfPassage', 'militaryAlliance', 'tradeEmbargo',
-     'goldPerTurn', 'resourcePerTurn', 'luxuryPerTurn'), DealKind, strict=True,
+     'goldPerTurn', 'resourcePerTurn', 'luxuryPerTurn'),
+    (DealKind.PEACE, DealKind.MUTUAL_PROTECTION, DealKind.RIGHT_OF_PASSAGE, DealKind.MILITARY_ALLIANCE,
+     DealKind.TRADE_EMBARGO, DealKind.GOLD_PER_TURN, DealKind.RESOURCE_PER_TURN, DealKind.LUXURY_PER_TURN),
+    strict=True,
 ))
 
 

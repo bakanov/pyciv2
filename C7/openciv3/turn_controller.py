@@ -8,6 +8,7 @@ from random import Random
 
 from civ3_ai.barbarian_ai import BarbarianTurn, play_barbarian_turn_state
 from civ3_ai.civilization_ai import AITradePause, AIUnitTurn, CivilizationAI
+from .city_governor import govern_human_cities_state
 from .diplomacy_actions import WarDeclaration
 from .game_state import GameState
 from .deal_lifecycle import expire_deals_state
@@ -93,6 +94,9 @@ class TurnController:
             if not player.barbarian:
                 game = expire_deals_state(game, player.civilization)[0]
             if player.civilization == game.human_player:
+                if game.is_human_controlled(player) and not player.defeated:
+                    game = govern_human_cities_state(game, player.civilization)
+                self.game = game
                 self._human_turn = HumanTurn(player.civilization, game.turn, player.defeated)
                 return self._human_turn
             if player.barbarian:
@@ -111,7 +115,11 @@ class TurnController:
                 self._pending_declaration = declaration
                 return result
             return CivilizationMoved(player.civilization, result, declaration, tuple(self.ai.last_completed_jobs))
-        game, reports = advance_economic_round_state(game, rng=self.rng)
+        strategies = None
+        if game.diplomacy.experimental:
+            strategies = {player.civilization: strategy for player in game.players
+                          if (strategy := self.ai.war_strategy_for(player.civilization)) is not None}
+        game, reports = advance_economic_round_state(game, rng=self.rng, war_strategies=strategies)
         game, victory = check_victory_state(game)
         self.game = game
         return RoundAdvanced(game.turn, game.year, reports, victory)

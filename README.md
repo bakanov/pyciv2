@@ -88,9 +88,40 @@ The native launcher runs without Python. The reference launcher starts a Python
 3.13 gameplay subprocess. Set `OPENCIV3_REFERENCE_PYTHON` to choose its interpreter.
 Set `GODOT_BIN` to use a Godot executable outside `.tools/godot`.
 
+### Experimental AI
+
+At launch, choose **Yes** to use the experimental diplomacy agents and rules
+with the same graphical frontend. Choose **No** for the standard game. The
+experimental mode uses Python 3.13 or newer. For a scripted launch, pass
+`--experimental-ai` or `--standard-ai` after `--`.
+
+The experiment combines the 52-weight policies from the 5,000-match league
+with the STRIPS diplomacy planner. In **Diplomacy**, open **Treaties & Loans**
+to quote a loan, make a pact, recruit a partner for war, request passage, or
+negotiate a peace settlement. The quote shows principal, interest, total
+repayment, and installments. Peace can include gold and a noncapital city.
+The panel shows reputation and any outstanding loan between the two sides.
+Open saves made in this mode by choosing **Yes** at launch.
+
+At peace, units need Right of Passage to enter another civilization's
+territory. Once you have contact, you can request passage from the Diplomacy
+screen at any technology level. The agreement grants access to the named
+traveler for the agreed term. Scenario allies can contact each other from the
+start of a campaign.
+
 **New Game** uses the rules from your Civilization III installation. Choose
 map size, seed, landform, climate, and other world settings, then choose
 your civilization, opponents, difficulty, and victory conditions.
+
+**Go To** activates as soon as a movable unit is selected. Point at a tile to
+preview the route and left-click to move. Shift+left-click targets a tile with
+one of your units or cities. Right-click or press **Esc** to cancel the preview.
+Use **Alt+right-click** to inspect terrain.
+
+City governors automatically reassign citizens to prevent riots while protecting
+each city's food supply. The Domestic Advisor asks for help when the available
+city assignments cannot prevent disorder. Empire spending stays at the rates
+you set in **Economy**.
 
 ### Saves and media
 

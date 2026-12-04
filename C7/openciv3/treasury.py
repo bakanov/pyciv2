@@ -1,7 +1,10 @@
 """Per-turn treasury settlement and the legacy insolvency response."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from random import Random
 
+from .building_rules import BuildingEffect
+from .city_economy import city_maintenance, pays_trade_maintenance
+from .cities import City
 from .game_state import GameState
 from .hydrology import Hydrology
 from .player_economy import player_commerce, requires_unit_support, unit_support
@@ -16,6 +19,39 @@ class TreasuryUpdate:
     removed_units: tuple[int, ...] = ()
     science_cuts: int = 0
     luxury_cuts: int = 0
+    removed_buildings: tuple[tuple[int, int], ...] = ()
+
+    @property
+    def emergency_cuts(self) -> bool:
+        return (bool(self.removed_units) or self.science_cuts > 0 or self.luxury_cuts > 0
+                or bool(self.removed_buildings))
+
+
+def _forfeit_improvement(game: GameState, owner: int) -> tuple[int, int] | None:
+    catalog = game.scenario.rules.buildings
+    protected = BuildingEffect.CENTER_OF_EMPIRE | BuildingEffect.WONDER | BuildingEffect.SMALL_WONDER
+    trade_paid = pays_trade_maintenance(game, owner)
+    chosen: tuple[int, int, City] | None = None
+    rank: tuple[int, int, int, int] | None = None
+    for index, city in enumerate(game.cities):
+        if city.owner != owner:
+            continue
+        upkeep = city_maintenance(game, city, trade_maintenance_paid=trade_paid)
+        for item_index, item in enumerate(city.buildings):
+            building = catalog[item.building]
+            if building.maintenance_cost <= 0 or building.effects & protected:
+                continue
+            reduced = replace(city, buildings=city.buildings[:item_index] + city.buildings[item_index + 1:])
+            saving = upkeep - city_maintenance(game, reduced, trade_maintenance_paid=trade_paid)
+            priority = (building.cost, -saving, city.id, item_index)
+            if saving > 0 and (rank is None or priority < rank):
+                chosen, rank = (index, item_index, reduced), priority
+    if chosen is None:
+        return None
+    index, item_index, reduced = chosen
+    item = game.cities[index].buildings[item_index]
+    game.cities[index] = reduced
+    return reduced.id, item.building
 
 
 def settle_treasury(game: GameState, player: Player, *, rng: Random,
@@ -29,14 +65,15 @@ def settle_treasury_state(game: GameState, player: Player, *, rng: Random,
     """Settle before production; preserve pre-cut science for the research phase.
 
     Remove excess supported units first, then shift science and luxury spending
-    to taxes. As in the legacy engine, unaffordable maintenance after all these
-    steps is an error; building liquidation is not implemented.
+    to taxes. Experimental campaigns can then forfeit an ordinary improvement
+    whose upkeep they cannot pay.
     """
     if player.barbarian:
         return game, player, TreasuryUpdate(0, 0)
     initial = player_commerce(game, player, hydro=hydro)
     commerce = initial
     removed: list[int] = []
+    removed_buildings: list[tuple[int, int]] = []
     science_cuts = 0
     luxury_cuts = 0
     while player.gold + commerce.net_gold < 0:
@@ -60,6 +97,11 @@ def settle_treasury_state(game: GameState, player: Player, *, rng: Random,
             player.luxury_rate -= 1
             player.tax_rate += 1
             luxury_cuts += 1
+        elif game.diplomacy.experimental and commerce.maintenance > 0:
+            loss = _forfeit_improvement(game, player.civilization)
+            if loss is None:
+                raise ValueError('Treasury remains insolvent after support and spending cuts')
+            removed_buildings.append(loss)
         else:
             raise ValueError('Treasury remains insolvent after support and spending cuts')
         # City commerce looks up its owner's rates in the current game state.
@@ -67,4 +109,5 @@ def settle_treasury_state(game: GameState, player: Player, *, rng: Random,
         commerce = player_commerce(game, player, hydro=hydro)
     player.last_gold_per_turn = commerce.net_gold
     player.gold += commerce.net_gold
-    return game, player, TreasuryUpdate(commerce.net_gold, initial.beakers, tuple(removed), science_cuts, luxury_cuts)
+    return game, player, TreasuryUpdate(commerce.net_gold, initial.beakers, tuple(removed), science_cuts, luxury_cuts,
+                                       tuple(removed_buildings))

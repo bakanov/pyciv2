@@ -17,8 +17,9 @@ from openciv3.building_effects import building_culture_rate, effective_buildings
 from openciv3.building_rules import BuildingEffect
 from openciv3.cities import CitizenMood, City, CityBuilding, Resident
 from openciv3.city_production import turns_until_building_unit
-from openciv3.citizen_moods import first_unhappy_city, recalculate_moods
+from openciv3.citizen_moods import recalculate_moods
 from openciv3.citizen_orders import CitizenAssignment
+from openciv3.city_governor import first_ungovernable_city
 from openciv3.city_economy import (
     city_commerce,
     city_food,
@@ -2883,7 +2884,7 @@ class PythonGame(Node):
         if self._human is None or self._end.disabled or self._riot_warning_turn is not None:
             return
         try:
-            city = None if self._human.defeated else first_unhappy_city(self._controller.game, self._human.owner)
+            city = None if self._human.defeated else first_ungovernable_city(self._controller.game, self._human.owner)
         except ValueError as error:
             self.show_error(str(error))
             return
@@ -2893,7 +2894,8 @@ class PythonGame(Node):
         dialog = cast(ConfirmationDialog, self.get_node('CityRiotWarning'))
         self._riot_warning_turn = self._human.turn
         self._map.call('ensure_tile_in_view', city.x, city.y)
-        self.show_advisor_confirmation(dialog, f'{city.name} will riot! End the turn anyway?', 'Angry', 'Domestic')
+        self.show_advisor_confirmation(dialog, f'The governor of {city.name} needs help to prevent a riot. End the turn anyway?',
+                                      'Angry', 'Domestic')
 
     def confirm_city_riot(self) -> None:
         turn, self._riot_warning_turn = self._riot_warning_turn, None

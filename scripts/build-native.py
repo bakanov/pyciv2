@@ -61,6 +61,27 @@ def check_shared_resources(stage: Path) -> None:
             raise ValueError(f"The shared Godot project contains an unexpected extension: {relative}")
 
 
+def initialize_optional_diplomacy(stage: Path) -> None:
+    # The native bridge reads standard Python saves. These fields are kept
+    # out of that format, so the generated initializer needs their defaults.
+    path = stage / "native" / "savegame.rs"
+    bridge = path.read_text(encoding="utf-8")
+    initializer = re.compile(r"(py__openciv3__diplomacy__Diplomacy\s*\{)([^}]*)(\})")
+    match, = initializer.finditer(bridge)
+    fields = match.group(2)
+    if "experimental:" in fields:
+        return
+    anchor = re.search(r"(?m)^([ \t]*)relationships,[ \t]*\n", fields)
+    if anchor is None:
+        raise ValueError("The generated standard save initializer has changed")
+    indent = anchor.group(1)
+    defaults = f"{indent}experimental: false,\n{indent}reputation: Default::default(),\n{indent}loans: Vec::new(),\n"
+    end = match.start(2) + anchor.end()
+    modified = path.with_suffix(".rs.tmp")
+    modified.write_text(bridge[:end] + defaults + bridge[end:], encoding="utf-8")
+    modified.replace(path)
+
+
 def check_godot(godot: str, stage: Path, *args: str) -> None:
     result = subprocess.run([godot, "--headless", "--path", str(stage), *args], cwd=stage,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -102,6 +123,11 @@ def main() -> None:
     print(f"Building the Rust game in {stage}", flush=True)
     copy_shell(source, stage)
     subprocess.run([compiler, "-m", "py2rust.godot", str(source), "--output", str(stage)], check=True)
+    # Forward ordinary tile clicks to the campaign shell while the map keeps
+    # handling drag, double-click, right-click, and specialized targeting.
+    subprocess.run(["git", "apply", "--no-index", str(root / "scripts" / "native-map-controls.patch")],
+                   cwd=stage, env={**os.environ, "GIT_CEILING_DIRECTORIES": str(stage.parent)}, check=True)
+    initialize_optional_diplomacy(stage)
     check_shared_resources(stage)
     cargo = ["cargo", "build", "--release", "--lib", "--manifest-path", str(stage / "native/Cargo.toml")]
     if options.offline:

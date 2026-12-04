@@ -54,6 +54,7 @@ var portrait_unit_id := -1
 var portrait: Dictionary = {}
 var unit_buttons: Dictionary = {}
 var unit_data: Dictionary = {}
+var go_to_selection := Vector2i(-1, -1)
 var worker_buttons: Array[TextureButton] = []
 var worker_jobs: Array = []
 var worker_order_revision := -1
@@ -66,6 +67,7 @@ var save_directory := "user://"
 var latest_save := ""
 var classic_media_directory := ""
 var preferences := ConfigFile.new()
+var experimental_ai := false
 var audio_cache: AudioStreamPlayer
 var title_music: AudioStreamPlayer
 var preview_player: AudioStreamPlayer
@@ -238,7 +240,7 @@ func build_native_hud() -> void:
     unit_buttons.center = hud_button(commands, "Center", center_selected_unit)
     unit_buttons.goto = unit_action(commands, "Go To", "unit_goto", toggle_go_to)
     unit_buttons.goto.toggle_mode = true
-    unit_buttons.goto.tooltip_text = "Preview a route (G)"
+    unit_buttons.goto.tooltip_text = "Toggle the route preview (G)"
     unit_buttons.bombard = unit_action(commands, "Bombard", "unit_bombard", toggle_bombard)
     unit_buttons.bombard.toggle_mode = true
     unit_buttons.bombard.tooltip_text = "Choose a bombardment target (B)"
@@ -248,8 +250,8 @@ func build_native_hud() -> void:
     unit_buttons.rebase.tooltip_text = "Choose an air base (R). Right-click or Esc to cancel."
     unit_buttons.rebase.hide()
     unit_buttons.skip = unit_action(commands, "Skip", "unit_hold", func(): status.text = game.command("skip"))
-    unit_buttons.next = hud_button(commands, "Next Unit", func(): status.text = game.next_unit())
-    unit_buttons.wait = unit_action(commands, "Wait", "unit_wait", func(): status.text = game.wait_unit())
+    unit_buttons.next = hud_button(commands, "Next Unit", select_next_unit.bind(false))
+    unit_buttons.wait = unit_action(commands, "Wait", "unit_wait", select_next_unit.bind(true))
     unit_buttons.fortify = unit_action(commands, "Fortify", "unit_fortify", func(): status.text = game.command("fortify"))
     unit_buttons.automate = unit_action(commands, "Automate", "unit_automate", issue_automation.bind("automate"))
     unit_buttons.explore = unit_action(commands, "Explore", "unit_explore", issue_automation.bind("explore"))
@@ -308,9 +310,40 @@ func build_native_hud() -> void:
 
 func toggle_go_to() -> void:
     var map := game.get_node("Map")
-    var ready := int(unit_data.get("selected", -1)) >= 0 and bool(unit_data.get("active", false))
-    map.set_route_mode(ready and float(unit_data.get("moves", 0.0)) > 0.0 and not map.route_active())
+    var current: Dictionary = JSON.parse_string(game.unit_interface())
+    if not current.get("can_go_to", false) or map.movement_playing():
+        return
+    go_to_selection = Vector2i(int(current.turn), int(current.selected))
+    map.set_route_mode(not map.route_active())
     unit_buttons.goto.set_pressed_no_signal(map.route_active())
+
+
+func refresh_go_to(data: Dictionary, moving: bool) -> void:
+    var map: Node = game.get_node("Map")
+    var ready := bool(data.get("can_go_to", false))
+    var selection := Vector2i(int(data.get("turn", -1)), int(data.get("selected", -1)))
+    unit_buttons.goto.disabled = not ready or moving
+    if not ready:
+        go_to_selection = Vector2i(-1, -1)
+    if unit_buttons.goto.disabled:
+        if map.route_active():
+            map.set_route_mode(false)
+    elif selection != go_to_selection and not map.bombard_active() and not map.rebase_active() \
+            and not native_interface.visible and not campaign_dialog_visible() \
+            and not map_context.menu.visible and not map_context.terrain_info.visible:
+        go_to_selection = selection
+        map.set_route_mode(true)
+    unit_buttons.goto.set_pressed_no_signal(map.route_active())
+
+
+func refresh_selected_unit() -> void:
+    go_to_selection = Vector2i(-1, -1)
+    refresh_unit_hud()
+
+
+func select_next_unit(wait: bool) -> void:
+    status.text = game.wait_unit() if wait else game.next_unit()
+    refresh_selected_unit()
 
 
 func center_selected_unit() -> void:
@@ -484,7 +517,7 @@ func toggle_rebase() -> void:
 func select_cargo_unit(turn: int, selected: int, member: int) -> void:
     status.text = game.command("transport-select %d %d %d" % [turn, selected, member])
     if not " error:" in status.text:
-        refresh_unit_hud()
+        refresh_selected_unit()
         center_selected_unit()
 
 
@@ -582,10 +615,7 @@ func refresh_unit_hud(snapshot: Variant = null) -> void:
     unit_buttons.special.visible = bool(data.get("has_special_orders", false))
     unit_buttons.special.disabled = not active or moving
     unit_buttons.center.disabled = not selected
-    unit_buttons.goto.disabled = not selected or not active or float(data.get("moves", 0.0)) <= 0.0 or moving
-    if unit_buttons.goto.disabled and map.route_active():
-        map.set_route_mode(false)
-    unit_buttons.goto.set_pressed_no_signal(map.route_active())
+    refresh_go_to(data, moving)
     if map.route_active():
         unit_status.text = map.route_hint()
     unit_buttons.bombard.visible = selected and bool(data.get("can_bombard", false))
@@ -771,11 +801,15 @@ func start_new_campaign(civilization: String, difficulty: String) -> String:
 
 
 func campaign_save_path() -> String:
+    if experimental_ai:
+        return save_directory.path_join("openciv3-experimental.c7py")
     var filename := "openciv3-reference.c7py" if save_mode() == "reference" else "openciv3-native.c7native"
     return save_directory.path_join(filename)
 
 
 func save_mode() -> String:
+    if experimental_ai:
+        return "experimental"
     return "reference" if OS.has_environment("OPENCIV3_REFERENCE_ROOT") else "native"
 
 
@@ -795,7 +829,7 @@ func campaign_file_dialog(title: String, mode: FileDialog.FileMode, filters: Pac
 func build_campaign_dialogs() -> void:
     var python_save := "*.c7py ; OpenCiv3 saves"
     var checkpoint := "*.c7native ; OpenCiv3 native checkpoints"
-    var save_filter := python_save if save_mode() == "reference" else checkpoint
+    var save_filter := python_save if save_mode() != "native" else checkpoint
     save_dialog = campaign_file_dialog("Save Game", FileDialog.FILE_MODE_SAVE_FILE, [save_filter])
     save_dialog.file_selected.connect(save_campaign_file)
     var load_filters := PackedStringArray([python_save])
@@ -992,6 +1026,7 @@ func enter_campaign(result: String) -> void:
     presented_victory = current.get("victory", {})
     autosaves = CAMPAIGN_AUTOSAVES.new(save_directory, save_mode(), campaign_save_path().get_extension())
     status.text = result
+    go_to_selection = Vector2i(-1, -1)
     refresh_unit_hud(current)
     refresh_hud_notice()
 
@@ -1246,9 +1281,9 @@ func _unhandled_input(event: InputEvent) -> void:
                 button.pressed.emit()
                 get_viewport().set_input_as_handled()
         elif event.keycode == KEY_N:
-            status.text = game.next_unit()
+            select_next_unit(false)
         elif event.keycode == KEY_W:
-            status.text = game.wait_unit()
+            select_next_unit(true)
         elif event.keycode == KEY_C:
             center_selected_unit()
         elif event.keycode == KEY_Z and $CanvasLayer/GameHUD.is_visible_in_tree():
@@ -1532,8 +1567,31 @@ func apply_resident_order(command: String) -> void:
     show_production()
 
 
+func click_map_tile(x: int, y: int, force_destination: bool) -> void:
+    if native_interface.visible or not $CanvasLayer/GameHUD.visible or presenting_turn or campaign_dialog_visible() \
+            or map_context.menu.visible or map_context.terrain_info.visible:
+        return
+    var map: Node = game.get_node("Map")
+    if map.movement_playing():
+        return
+    refresh_go_to(JSON.parse_string(game.unit_interface()), false)
+    if map.route_active():
+        var tile: Dictionary = JSON.parse_string(game.map_context_data(x, y))
+        var has_unit: bool = tile.get("units", []).any(func(unit): return not unit.get("treasure", false))
+        if force_destination or (not has_unit and tile.get("city") == null):
+            game.commit_route(x, y)
+            if not map.route_active():
+                # Resume targeting after the order if the selected unit can still move.
+                go_to_selection = Vector2i(-1, -1)
+            return
+        if not has_unit:
+            return # Keep the first click of a city double-click from issuing a move.
+    game.map_clicked(x, y, 1)
+    refresh_selected_unit()
+
+
 func open_map_context(x: int, y: int, position: Vector2, shift: bool, alt: bool) -> void:
-    if native_interface.visible or not $CanvasLayer/GameHUD.visible:
+    if native_interface.visible or not $CanvasLayer/GameHUD.visible or presenting_turn or campaign_dialog_visible():
         return
     map_context.open(x, y, position, shift, alt)
 
@@ -1959,7 +2017,68 @@ func clear_playback() -> void:
     audio_cache.clear_streams()
 
 
+func show_ai_launch_error(message: String) -> void:
+    var error := AcceptDialog.new()
+    error.title = "Experimental AI"
+    error.dialog_text = message
+    add_child(error)
+    error.confirmed.connect(error.queue_free)
+    error.canceled.connect(error.queue_free)
+    error.popup_centered()
+
+
+func enable_experimental_ai() -> void:
+    var reference_root := OS.get_environment("OPENCIV3_REFERENCE_ROOT")
+    if reference_root.is_empty():
+        reference_root = OS.get_environment("OPENCIV3_CONFIG_ROOT")
+    if reference_root.is_empty():
+        reference_root = OS.get_executable_path().get_base_dir().path_join("reference")
+    if not FileAccess.file_exists(reference_root.path_join("civ3_console/reference_host.py")):
+        show_ai_launch_error("Use an OpenCiv3 installation with the reference engine to play in this mode.")
+        return
+    var interpreter := OS.get_environment("OPENCIV3_REFERENCE_PYTHON")
+    if interpreter.is_empty():
+        var repository_python := reference_root.get_base_dir().path_join(".venv/bin/python")
+        interpreter = repository_python if FileAccess.file_exists(repository_python) else "python3"
+    if OS.execute(interpreter, ["-c", "import sys\nraise SystemExit(sys.version_info < (3, 13))"]) != 0:
+        show_ai_launch_error("Experimental AI needs Python 3.13 or newer. Set OPENCIV3_REFERENCE_PYTHON to its executable.")
+        return
+    OS.set_environment("OPENCIV3_REFERENCE_PYTHON", interpreter)
+    OS.set_environment("OPENCIV3_REFERENCE_ROOT", reference_root)
+    OS.set_environment("OPENCIV3_EXPERIMENTAL_AI", "1")
+    OS.set_environment("OPENCIV3_AI_MODE_CHOSEN", "1")
+    experimental_ai = true
+    if is_instance_valid(save_dialog):
+        save_dialog.filters = PackedStringArray(["*.c7py ; OpenCiv3 saves"])
+    if is_instance_valid(load_dialog):
+        load_dialog.filters = PackedStringArray(["*.c7py ; OpenCiv3 saves"])
+
+
+func show_ai_mode_picker() -> void:
+    var chooser := ConfirmationDialog.new()
+    chooser.name = "ExperimentalAIPrompt"
+    chooser.title = "Choose AI Mode"
+    chooser.dialog_text = "Play with Experimental AI and its new diplomacy rules?"
+    chooser.get_ok_button().text = "Yes"
+    chooser.get_cancel_button().text = "No"
+    chooser.exclusive = true
+    chooser.transient = true
+    add_child(chooser)
+    chooser.confirmed.connect(enable_experimental_ai)
+    chooser.confirmed.connect(chooser.queue_free)
+    chooser.canceled.connect(func():
+        OS.set_environment("OPENCIV3_AI_MODE_CHOSEN", "1")
+        chooser.queue_free()
+    )
+    chooser.popup_centered(Vector2i(430, 138))
+
+
 func _ready() -> void:
+    var arguments := OS.get_cmdline_user_args()
+    if arguments.has("--standard-ai"):
+        OS.unset_environment("OPENCIV3_EXPERIMENTAL_AI")
+    elif arguments.has("--experimental-ai") or OS.get_environment("OPENCIV3_EXPERIMENTAL_AI") == "1":
+        enable_experimental_ai()
     preferences.load(PREFERENCES_FILE)
     for channel: String in PREFERENCES.CHANNELS:
         apply_audio_volume(channel, audio_volume(channel))
@@ -2008,8 +2127,8 @@ func _ready() -> void:
     map_context.name = "MapInteraction"
     map_context.shell = self
     add_child(map_context)
-    if (OS.get_cmdline_user_args().size() <= 1 or OS.get_cmdline_user_args().has("--menu-smoke")
-            or OS.get_cmdline_user_args().has("--menu-load")):
+    var normal_launch := Array(arguments).all(func(argument): return argument in ["--native", "--experimental-ai", "--standard-ai"])
+    if arguments.size() <= 1 or normal_launch or arguments.has("--menu-smoke") or arguments.has("--menu-load"):
         $CanvasLayer/MainMenu.visible = false
         $CanvasLayer.visible = false
         native_menu = preload("res://native/native_main_menu.tscn").instantiate()
@@ -2017,6 +2136,9 @@ func _ready() -> void:
         add_child(native_menu)
         play_catalog_audio("menu.main_menu_1", title_music)
         status.text = "Native graphical mode"
+        if (normal_launch and not experimental_ai and not arguments.has("--standard-ai")
+                and not OS.has_environment("OPENCIV3_AI_MODE_CHOSEN") and DisplayServer.get_name() != "headless"):
+            show_ai_mode_picker()
     else:
         status.text = game.start_campaign()
     $CanvasLayer/MainMenu/StartMenu.pressed.connect(start_menu_game)

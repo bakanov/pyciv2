@@ -87,7 +87,8 @@ def rank_priorities(weights: tuple[tuple[StrategicPriority, float], ...], rng: R
 
 
 def reevaluate_priorities_state(game: GameState, player: Player, *, rng: Random,
-                                automated_human: bool = False) -> tuple[GameState, Player, StrategyUpdate | None]:
+                                automated_human: bool = False,
+                                opportunistic_wars: bool = True) -> tuple[GameState, Player, StrategyUpdate | None]:
     if (game.is_human_controlled(player) and not automated_human) or player.barbarian or player.defeated or not player.included:
         raise ValueError('Strategic priorities require an active AI civilization')
     if player.turns_until_priority_reevaluation > 0:
@@ -102,7 +103,7 @@ def reevaluate_priorities_state(game: GameState, player: Player, *, rng: Random,
     if len(own_cities) >= 2:
         if any(left == player.civilization and relationship.at_war for (left, _), relationship in game.diplomacy.relationships.items()):
             war = 1000.0
-        elif land < 1 and unit_support(game, player).cost > 0:
+        elif opportunistic_wars and land < 1 and unit_support(game, player).cost > 0:
             opponents = opponent_scores(game, player.civilization)
             if opponents:
                 opponent = max(opponents, key=lambda other: opponents[other])

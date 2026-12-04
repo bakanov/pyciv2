@@ -5,6 +5,7 @@ from random import Random
 from .barbarian_spawning import spawn_barbarians
 from .building_rules import BuildingEffect
 from .city_culture import advance_city_culture_state, refresh_ownership_state
+from .city_governor import govern_city_happiness
 from .city_growth import advance_city_growth_result
 from .city_lifecycle import CityDestruction, destroy_city_state
 from .city_production import (
@@ -21,6 +22,9 @@ from .naval_risk import hazardous_waters, safe_sea_travel
 from civ3_ai.production_ai import (
     choose_naval_reinforcement, choose_production, choose_treasure_transport, worker_production_types,
 )
+from civ3_ai.war_strategy import WarStrategy, at_civilization_war
+from .diplomacy_loans import settle_loans
+from .player_economy import loan_payment_due
 from .research import acquire_technologies_state, advance_research_result, great_library_advances
 from .starting_bonus import spawn_starting_bonus
 from .trade_network import TradeNetwork
@@ -102,7 +106,9 @@ def advance_economic_round(game: GameState, *, rng: Random, year: int | None = N
     return reports
 
 
-def advance_economic_round_state(game: GameState, *, rng: Random, year: int | None = None) -> tuple[GameState, tuple[PlayerRound, ...]]:
+def advance_economic_round_state(game: GameState, *, rng: Random, year: int | None = None,
+                                 war_strategies: dict[int, WarStrategy] | None = None
+                                 ) -> tuple[GameState, tuple[PlayerRound, ...]]:
     """Run one completed round's economy and reset units for the next movement.
 
     The turn controller supplies movement; victory remains a pending phase.
@@ -155,11 +161,20 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
             if city.owner != player.civilization:
                 continue
             city.pop_rush_unhappiness_turns = max(0, city.pop_rush_unhappiness_turns - 1)
-            city, _ = recalculate_moods_state(game, city, corruption[city.id], network.luxury_count(city),
-                                              hydro, enter_disorder=True)
+            fraction, luxuries = corruption[city.id], network.luxury_count(city)
+            if game.is_human_controlled(player):
+                city = govern_city_happiness(game, city, fraction, luxuries, hydro, enter_disorder=True)
+            else:
+                city, _ = recalculate_moods_state(game, city, fraction, luxuries, hydro, enter_disorder=True)
             game.cities[city_index] = city
         game, player, treasury = settle_treasury_state(game, player, rng=rng, hydro=hydro)
         game.players[player.civilization] = player
+        strategy = war_strategies.get(player.civilization) if war_strategies is not None else None
+        military_share = None
+        if strategy is not None and at_civilization_war(game, player.civilization):
+            payment = loan_payment_due(game, player.civilization)
+            military_share = strategy.with_financing(player.gold, treasury.net_gold - payment,
+                                                      emergency_cuts=treasury.emergency_cuts).military_share
         discovery = None
         if not player.defeated:
             game, player, discovery = advance_research_result(game, player, income=treasury.science_income, hydro=hydro)
@@ -190,6 +205,10 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
             if any(turns_until_building_unit(game, city, item) is not None for item in city.buildings):
                 game, city, building_units = advance_building_units_state(game, city)
                 created_units.extend(building_units)
+            if military_share is not None and city.shields_stored == 0:
+                city = choose_production(game, city, corruption[city.id], rng=rng, worker_types=workers,
+                                         hydro=hydro, military_share=military_share).apply(city)
+                game.cities[city_index] = city
             finished = False
             if city.producing_unit is not None:
                 updated_city, unit = advance_unit_production_state(game, city, corruption[city.id], hydro)
@@ -224,7 +243,7 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
             game.cities[city_index] = city
             if finished or (city.producing_unit is None and city.producing_building is None and city.producing_inflow is None):
                 city = choose_production(game, city, corruption[city.id], rng=rng,
-                                         worker_types=workers, hydro=hydro).apply(city)
+                                         worker_types=workers, hydro=hydro, military_share=military_share).apply(city)
                 game.cities[city_index] = city
         if created_units:
             game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules,
@@ -258,4 +277,6 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
         game.players[player.civilization].has_played_current_turn = False
     game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules,
                                         game.ownership, game.visibility)
+    if game.diplomacy.loans:
+        game = settle_loans(game)
     return game, tuple(reports)

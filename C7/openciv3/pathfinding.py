@@ -51,7 +51,7 @@ class MovementCosts:
     railroad: float = 0.0
 
     def __post_init__(self) -> None:
-        self.passage = self.passage | self.game.diplomacy.passage_grants(self.owner)
+        self.passage = self.passage | self.game.diplomacy.passage_grants(self.owner, self.game.turn)
         player = self.game.players[self.owner]
         self.preview = self.respect_fog and self.game.is_human_controlled(player)
         self.knowledge = self.game.visibility[self.owner]

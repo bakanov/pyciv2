@@ -1,0 +1,79 @@
+--- a/native/map_nodes.rs
++++ b/native/map_nodes.rs
+@@ -2624,14 +2624,14 @@
+                     .map(|mut viewport| viewport.set_input_as_handled());
+                 return;
+             }
+-            if self.route_active {
+-                if button == 2 && mouse.is_pressed() {
++            if self.route_active
++                && button == 2
++                && !mouse.is_shift_pressed()
++                && !mouse.is_alt_pressed()
++            {
++                if mouse.is_pressed() {
+                     self.context_pressed = false;
+                     self.set_route_mode(false);
+-                } else if button == 1 && !mouse.is_pressed() {
+-                    if let Some(mut parent) = self.base().get_parent() {
+-                        parent.call_deferred("commit_route", &[x.to_variant(), y.to_variant()]);
+-                    }
+                 }
+                 return;
+             }
+@@ -2660,10 +2660,29 @@
+                     self.dragging = false;
+                     if !self.drag_moved {
+                         if let Some(mut parent) = self.base().get_parent() {
+-                            parent.call_deferred(
+-                                "map_clicked",
+-                                &[x.to_variant(), y.to_variant(), button.to_variant()],
+-                            );
++                            if let Some(mut shell) = parent
++                                .get_parent()
++                                .filter(|shell| shell.has_method("click_map_tile"))
++                            {
++                                shell.call_deferred(
++                                    "click_map_tile",
++                                    &[
++                                        x.to_variant(),
++                                        y.to_variant(),
++                                        mouse.is_shift_pressed().to_variant(),
++                                    ],
++                                );
++                            } else if self.route_active {
++                                parent.call_deferred(
++                                    "commit_route",
++                                    &[x.to_variant(), y.to_variant()],
++                                );
++                            } else {
++                                parent.call_deferred(
++                                    "map_clicked",
++                                    &[x.to_variant(), y.to_variant(), button.to_variant()],
++                                );
++                            }
+                         }
+                     }
+                     self.drag_moved = false;
+@@ -2692,8 +2711,6 @@
+             } else if self.rebase.is_some() {
+                 self.route_pointer = Some(self.tile_at_pointer(motion.get_position()));
+                 self.base_mut().queue_redraw();
+-            } else if self.route_active {
+-                self.update_route_pointer(self.tile_at_pointer(motion.get_position()));
+             } else if self.dragging {
+                 let current = motion.get_position();
+                 let delta = current - self.drag_position;
+@@ -2702,8 +2719,12 @@
+                     self.camera_y -= delta.y;
+                     self.drag_position = current;
+                     self.drag_moved = true;
++                    self.route_pointer = None;
++                    self.route = None;
+                     self.camera_changed();
+                 }
++            } else if self.route_active {
++                self.update_route_pointer(self.tile_at_pointer(motion.get_position()));
+             }
+             return;
+         }

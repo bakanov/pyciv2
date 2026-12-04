@@ -21,6 +21,7 @@ class EntryIndex:
     cities: dict[tuple[int, int], City]
     units: dict[tuple[int, int], list[Unit]]
     carriers: set[int]
+    city_owners: dict[int, int]
 
     @classmethod
     def from_game(cls, game: GameState) -> "EntryIndex":
@@ -33,7 +34,8 @@ class EntryIndex:
             units[unit.x, unit.y].append(unit)
             if unit.transported_by is not None and not is_treasure(game, unit):
                 carriers.add(unit.transported_by)
-        return cls(cities, units, carriers)
+        city_owners = {city.id: city.owner for city in game.cities} if game.diplomacy.experimental else {}
+        return cls(cities, units, carriers, city_owners)
 
     def city_at(self, point: tuple[int, int]) -> City | None:
         return self.cities.get(point)
@@ -56,6 +58,7 @@ class EntryIntent(Enum):
     NOTICE_ALLIANCE = auto()
     WAR_DECLARATION = auto()
     NOTICE_AMPHIBIOUS = auto()
+    NOTICE_PASSAGE = auto()
 
     @property
     def peaceful(self) -> bool:
@@ -79,6 +82,8 @@ def movement_denial_message(intent: EntryIntent) -> str:
         return "You cannot attack a member of your alliance."
     if intent is EntryIntent.NOTICE_AMPHIBIOUS:
         return "Only amphibious units can attack from a transport at sea."
+    if intent is EntryIntent.NOTICE_PASSAGE:
+        return "You need a Right of Passage agreement to enter this territory."
     return ""
 
 
@@ -180,6 +185,17 @@ def entry_opponent(game: GameState, unit: Unit, tile: Tile) -> int | None:
                  and (other.x, other.y) == point), None)
 
 
+def border_closed(game: GameState, traveler: int, point: tuple[int, int],
+                  index: EntryIndex | None = None) -> bool:
+    diplomacy = game.diplomacy
+    if not diplomacy.experimental or (claim := game.ownership.get(point)) is None:
+        return False
+    host = (next((city.owner for city in game.cities if city.id == claim), None) if index is None
+            else index.city_owners.get(claim))
+    return (host is not None and host != traveler and not diplomacy.at_war(traveler, host)
+            and not diplomacy.has_passage(traveler, host, game.turn))
+
+
 def resolve_entry(game: GameState, unit: Unit, tile: Tile | None, *, respect_fog: bool = True,
                   index: EntryIndex | None = None) -> EntryIntent:
     """Resolve the legacy command intent, including human fog-of-war behavior.
@@ -198,6 +214,8 @@ def resolve_entry(game: GameState, unit: Unit, tile: Tile | None, *, respect_fog
     point = (tile.x, tile.y)
     if respect_fog and human and point not in knowledge.known:
         return EntryIntent.MOVE_FREELY
+    if border_closed(game, unit.owner, point, index):
+        return EntryIntent.NOTICE_PASSAGE
     fogged = respect_fog and human and point not in knowledge.visible
     terrain_index = knowledge.known_terrain.get(point, tile.overlay_terrain) if fogged else tile.overlay_terrain
     terrain = rules.terrains[terrain_index]

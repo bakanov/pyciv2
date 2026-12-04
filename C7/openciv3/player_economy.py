@@ -66,12 +66,22 @@ class PlayerCommerce:
     wealth: int = 0
     from_other_civilizations: int = 0
     to_other_civilizations: int = 0
+    taxable_commerce: int = 0
+
+    @property
+    def gross_gold(self) -> int:
+        return self.taxes + self.specialist_taxes + self.interest + self.wealth + self.from_other_civilizations
 
     @property
     def net_gold(self) -> int:
         return (self.taxes + self.specialist_taxes + self.interest + self.wealth
                 + self.from_other_civilizations - self.to_other_civilizations
                 - self.maintenance - self.unit_support)
+
+
+def loan_payment_due(game: GameState, borrower: int) -> int:
+    return sum(loan.amount_due for loan in game.diplomacy.loans
+               if loan.borrower == borrower and not game.players[loan.lender].defeated)
 
 
 def player_commerce(game: GameState, player: Player, *, interest_rate: float | None = None,
@@ -106,6 +116,7 @@ def player_commerce(game: GameState, player: Player, *, interest_rate: float | N
         result.beakers += commerce.beakers
         result.happiness += commerce.happiness
         result.wealth += commerce.wealth
+        result.taxable_commerce += commerce.taxable_commerce
         result.maintenance += city_maintenance(game, city, trade_maintenance_paid=trade_maintenance_paid)
         # Like legacy accounting, constructed interest buildings still count
         # after obsolescence; virtual wonder-granted buildings do not count.

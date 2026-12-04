@@ -37,6 +37,53 @@ func press_direction(key: Key) -> void:
     root.push_input(direction)
 
 
+func check_automatic_targeting(shell: Node) -> bool:
+    var error: String = shell.start_new_campaign("Rome", "Chieftain")
+    if not check(error.is_empty(), error):
+        return false
+    shell.native_interface.hide()
+    var game: Node = shell.game
+    var map: Node = game.get_node("Map")
+    game.center_on_tile(54, 52)
+    await process_frame
+    shell.refresh_unit_hud()
+    var unit: Dictionary = JSON.parse_string(game.unit_interface())
+    if not check(unit.get("can_go_to", false) and map.route_active() and shell.unit_buttons.goto.button_pressed,
+            "The automatically selected unit did not start in Go To"):
+        return false
+
+    var before: String = game.command("units")
+    var origin: Vector2 = map.tile_screen_position(54, 52)
+    await click_at(origin, MOUSE_BUTTON_RIGHT)
+    await create_timer(0.08).timeout
+    if not check(not map.route_active() and not shell.unit_buttons.goto.button_pressed
+            and game.command("units") == before, "Right-click did not leave the same unit out of Go To"):
+        return false
+    await click_at(origin, MOUSE_BUTTON_LEFT)
+    if not check(map.route_active() and shell.unit_buttons.goto.button_pressed,
+            "Reselecting a unit manually did not reactivate Go To"):
+        return false
+    await click_at(origin, MOUSE_BUTTON_LEFT)
+    if not check(map.route_active() and game.command("units") == before,
+            "Clicking an owned stack in Go To issued a move"):
+        return false
+
+    var press := InputEventMouseButton.new()
+    press.button_index = MOUSE_BUTTON_LEFT
+    press.position = origin
+    press.pressed = true
+    root.push_input(press, true)
+    point_at(origin + Vector2(40, 0))
+    var release := InputEventMouseButton.new()
+    release.button_index = MOUSE_BUTTON_LEFT
+    release.position = origin + Vector2(40, 0)
+    root.push_input(release, true)
+    await process_frame
+    return check(map.route_active() and game.command("units") == before
+            and not map.tile_screen_position(54, 52).is_equal_approx(origin),
+            "Dragging during Go To issued a move or failed to pan")
+
+
 func check_keyboard_step(shell: Node) -> bool:
     var error: String = shell.start_new_campaign("Rome", "Chieftain")
     if not check(error.is_empty(), error):
@@ -56,8 +103,9 @@ func check_keyboard_step(shell: Node) -> bool:
         return false
     shell.map_context.menu.hide()
     await process_frame
+    if not check(map.route_active(), "The selected worker did not automatically enter Go To"):
+        return false
     shell.unit_buttons.goto.grab_focus()
-    shell.unit_buttons.goto.pressed.emit()
     press_direction(KEY_KP_4)
     if not check(map.movement_playing() and not map.route_active(),
             "Keypad 4 did not replace Go To with one animated step"):
@@ -91,6 +139,8 @@ func check_keyboard_step(shell: Node) -> bool:
 
 
 func run() -> void:
+    if DisplayServer.get_name() == "headless":
+        root.size = Vector2i(1152, 768)
     change_scene_to_file("res://native/native_shell.tscn")
     await scene_changed
     var shell := current_scene
@@ -106,7 +156,6 @@ func run() -> void:
         return
     var before: String = game.command("units")
     var target := root.get_visible_rect().get_center() + Vector2(-128, 64) # Tile (52, 54).
-    shell.unit_buttons.goto.pressed.emit()
     point_at(target)
     await process_frame
     await process_frame
@@ -200,7 +249,7 @@ func run() -> void:
             break
     if not check(found, "Unfinished route did not resume next turn: " + arrived):
         return
-    if not await check_keyboard_step(shell):
+    if not await check_automatic_targeting(shell) or not await check_keyboard_step(shell):
         return
     print("SHARED_ROUTE PASS")
     quit()

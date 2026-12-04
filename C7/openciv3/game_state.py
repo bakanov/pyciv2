@@ -6,7 +6,7 @@ from .building_effects import culture_rates
 from .cities import City, built_great_wonders, initialize_cities
 from .citizen_allocation import allocate_citizens_result
 from .city_roads import connect_city_roads
-from .diplomacy import Diplomacy, initialize_diplomacy
+from .diplomacy import Diplomacy, initialize_diplomacy_state
 from .players import Player, initialize_players
 from .scenario_model import ScenarioDefinition
 from .trade_network import TradeRouteCache
@@ -101,7 +101,7 @@ class GameState:
         # the civilization or difficulty recorded in an already initialized game.
         scenario = replace(definition, portrait_paths=dict(definition.portrait_paths))
         players = initialize_players(scenario)
-        diplomacy = initialize_diplomacy(scenario.options, players)
+        diplomacy, players = initialize_diplomacy_state(scenario.options, players)
         units = initialize_units(scenario, expansionist_scout=generated and not scenario.slots)
         cities = initialize_cities(scenario)
         world = connect_city_roads(world_map, cities, players, scenario.rules)

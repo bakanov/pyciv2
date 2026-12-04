@@ -8,6 +8,8 @@ from .recurring_deals import DealDirection, DealKind, DealType, RecurringDeal
 
 INITIAL_PEACE = RecurringDeal(DealType.DIPLOMATIC_AGREEMENT, DealKind.PEACE,
                               DealDirection.EXCHANGE, duration=0)
+ALLIANCE_PROTECTION = RecurringDeal(DealType.DIPLOMATIC_AGREEMENT, DealKind.MUTUAL_PROTECTION,
+                                    DealDirection.EXCHANGE, duration=0)
 
 
 @dataclass
@@ -22,12 +24,39 @@ class Relationship:
     deals: list[RecurringDeal] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class Loan:
+    borrower: int
+    lender: int
+    remaining: int
+    installments: int
+    next_turn: int
+
+    def __post_init__(self) -> None:
+        if (min(self.borrower, self.lender, self.remaining, self.installments) < 1
+                or self.borrower == self.lender or self.next_turn < 0):
+            raise ValueError('Invalid diplomatic loan')
+
+    @property
+    def amount_due(self) -> int:
+        return (self.remaining + self.installments - 1) // self.installments
+
+
 @dataclass
 class Diplomacy:
     alliance_names: dict[int, str] = field(default_factory=dict)
     membership: dict[int, int] = field(default_factory=dict)
     locked_wars: set[tuple[int, int]] = field(default_factory=set)
     relationships: dict[tuple[int, int], Relationship] = field(default_factory=dict)
+    experimental: bool = False
+    reputation: dict[int, int] = field(default_factory=dict)
+    loans: list[Loan] = field(default_factory=list)
+
+    def standing(self, owner: int) -> int:
+        return self.reputation.get(owner, 65)
+
+    def change_standing(self, owner: int, delta: int) -> None:
+        self.reputation[owner] = max(0, min(100, self.standing(owner) + delta))
 
     def locked_peace(self, left: int, right: int) -> bool:
         alliance = self.membership.get(left)
@@ -37,9 +66,19 @@ class Diplomacy:
         first, second = self.membership.get(left), self.membership.get(right)
         return left != right and first is not None and second is not None and (min(first, second), max(first, second)) in self.locked_wars
 
-    def passage_grants(self, owner: int) -> frozenset[int]:
-        return frozenset(other for (player, other), relation in self.relationships.items()
-                         if player == owner and relation.right_of_passage and not self.at_war(owner, other))
+    def has_passage(self, traveler: int, host: int, turn: int | None = None) -> bool:
+        relation = self.relationships.get((traveler, host))
+        if relation is None or not relation.right_of_passage or self.at_war(traveler, host):
+            return False
+        if not self.experimental or turn is None:
+            return True
+        grants = [deal for deal in relation.deals if grants_passage(deal)]
+        # A legacy save or a directly granted right can carry the flag alone.
+        return not grants or any(deal.is_active(turn) for deal in grants)
+
+    def passage_grants(self, owner: int, turn: int | None = None) -> frozenset[int]:
+        return frozenset(other for player, other in self.relationships
+                         if player == owner and self.has_passage(owner, other, turn))
 
     def active_trade_embargoes(self, turn: int) -> set[tuple[int, int]]:
         """Return embargoed trade pairs as sorted civilization IDs."""
@@ -65,7 +104,43 @@ class Diplomacy:
         return relationship is not None and relationship.at_war
 
 
+def grants_passage(deal: RecurringDeal) -> bool:
+    return deal.kind == DealKind.RIGHT_OF_PASSAGE or (
+        deal.kind == DealKind.ACCESS_GRANT and deal.direction == DealDirection.INBOUND)
+
+
+def establish_alliance_contacts(state: Diplomacy, players: list[Player]) -> tuple[Diplomacy, list[Player]]:
+    """Introduce active scenario allies, keeping any diplomacy already on record."""
+    members = {owner: alliance for owner, alliance in state.membership.items()
+               if players[owner].included and not players[owner].defeated}
+    for left, alliance in members.items():
+        for right, other_alliance in members.items():
+            if left == right or alliance != other_alliance:
+                continue
+            player = players[left]
+            contacts = player.contacts
+            contacts.add(right)
+            player.contacts = contacts
+            players[left] = player
+            pair = (left, right)
+            relationship = state.relationships.get(pair)
+            if relationship is None:
+                relationship = Relationship(deals=[INITIAL_PEACE])
+            relationship.mutual_protection = True
+            deals = relationship.deals
+            if not any(deal.kind == DealKind.MUTUAL_PROTECTION for deal in deals):
+                deals.append(ALLIANCE_PROTECTION)
+                relationship.deals = deals
+            state.relationships[pair] = relationship
+    return state, players
+
+
 def initialize_diplomacy(options: ScenarioOptions, players: list[Player]) -> Diplomacy:
+    state, _ = initialize_diplomacy_state(options, players)
+    return state
+
+
+def initialize_diplomacy_state(options: ScenarioOptions, players: list[Player]) -> tuple[Diplomacy, list[Player]]:
     state = Diplomacy(alliance_names={i: name for i, name in enumerate(options.alliance_names) if i},
                       locked_wars=set(options.alliance_wars))
     if options.alliance_ids and len(options.alliance_ids) != len(options.allowed_civilizations):
@@ -75,18 +150,15 @@ def initialize_diplomacy(options: ScenarioOptions, players: list[Player]) -> Dip
             raise ValueError("Invalid scenario alliance ID")
         if civilization and alliance and players[civilization].included:
             state.membership[civilization] = alliance
+    state, players = establish_alliance_contacts(state, players)
     for player in players:
         for other in player.contacts:
             if (player.barbarian or not player.included or player.defeated
                     or not other or not players[other].included or players[other].defeated):
                 continue
-            allied = state.locked_peace(player.civilization, other)
-            deals = [INITIAL_PEACE]
-            if allied:
-                deals.append(RecurringDeal(DealType.DIPLOMATIC_AGREEMENT, DealKind.MUTUAL_PROTECTION,
-                                           DealDirection.EXCHANGE, duration=0))
-            state.relationships[player.civilization, other] = Relationship(
-                mutual_protection=allied, deals=deals)
+            pair = (player.civilization, other)
+            if pair not in state.relationships:
+                state.relationships[pair] = Relationship(deals=[INITIAL_PEACE])
     # War creates mutual contact even if the scenario omitted starting embassies.
     # Keep every matrix edge, including asymmetric and multiple-opponent entries.
     active_members = {owner: alliance for owner, alliance in state.membership.items() if not players[owner].defeated}
@@ -95,5 +167,9 @@ def initialize_diplomacy(options: ScenarioOptions, players: list[Player]) -> Dip
             pair = (min(left_alliance, right_alliance), max(left_alliance, right_alliance))
             if left != right and pair in state.locked_wars:
                 state.relationships[left, right] = Relationship(at_war=True)
-                players[left].contacts.add(right)
-    return state
+                player = players[left]
+                contacts = player.contacts
+                contacts.add(right)
+                player.contacts = contacts
+                players[left] = player
+    return state, players

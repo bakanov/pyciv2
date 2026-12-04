@@ -20,6 +20,7 @@ from openciv3.diplomacy_actions import establish_contact_state
 from openciv3.game_state import GameState
 from strategy.grid_geometry import distance
 from openciv3.pathfinding import EPSILON
+from openciv3.players import Player
 from openciv3.research import pick_ai_research_state
 from openciv3.treasure import is_treasure
 from .settler_ai import SettlerStatus, advance_settler, play_escort_state, recruit_escort_state
@@ -37,6 +38,7 @@ from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder
 from openciv3.unit_turns import skip_unit_turn
 from openciv3.units import Unit
 from .worker_ai import WorkerPlan, advance_worker_plan, plan_worker
+from .war_strategy import WarStrategy
 from openciv3.worker_rules import can_work, is_worker_prototype
 from openciv3.world import Tile
 from openciv3.worker_jobs import JobCompletion
@@ -153,6 +155,19 @@ class CivilizationAI:
     def pending_trade(self) -> AITradePause | None:
         return self._trade_session.pending if self._trade_session is not None else None
 
+    def evaluate_strategy(self, game: GameState, player: Player, *, rng: Random,
+                          automated_human: bool) -> tuple[GameState, Player, StrategyUpdate | None]:
+        return reevaluate_priorities_state(game, player, rng=rng, automated_human=automated_human)
+
+    def take_treaty_offer(self) -> AITradePause | None:
+        return None
+
+    def war_strategy_for(self, owner: int) -> WarStrategy | None:
+        return None
+
+    def plan_war_attack(self, game: GameState, unit: Unit) -> CombatPlan | None:
+        return plan_combat(game, unit)
+
     def play_turn(self, game: GameState, owner: int, *, rng: Random,
                   automated_human: bool = False) -> tuple[AIUnitTurn, ...] | AITradePause:
         """Run a turn, returning a human offer when diplomacy needs a response."""
@@ -163,11 +178,16 @@ class CivilizationAI:
         if ((game.is_human_controlled(player) and not automated_human) or player.barbarian or not player.included
                 or player.defeated or player.has_played_current_turn):
             raise ValueError('AI turn requires an active civilization with an unfinished phase')
-        game, player, update = reevaluate_priorities_state(game, player, rng=rng, automated_human=automated_human)
+        game, player, update = self.evaluate_strategy(game, player, rng=rng, automated_human=automated_human)
         if update is not None:
             self.strategy_updates[owner] = update
         game, player = pick_ai_research_state(game, player, automated_human=automated_human)
         game.players[owner] = player
+        treaty = self.take_treaty_offer()
+        if treaty is not None:
+            self._trade_session = _TradeSession(game, owner, game.turn, rng, automated_human=automated_human,
+                                                pending=treaty)
+            return treaty
         if rng.randrange(100) < 25:
             self._trade_session = _TradeSession(game, owner, game.turn, rng, automated_human=automated_human)
             return self._continue_trading()
@@ -295,7 +315,7 @@ class CivilizationAI:
             game = _record_defense_destination(game, unit, defense)
             if defense is not None:
                 return game, defense
-            combat = plan_combat(game, unit)
+            combat = self.plan_war_attack(game, unit)
             if combat is not None:
                 return game, combat
         else:

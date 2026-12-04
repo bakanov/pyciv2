@@ -25,6 +25,9 @@ class DealType(Enum):
 class DealKind(Enum):
     PEACE = 'peace'
     MUTUAL_PROTECTION = 'mutual_protection'
+    DEFENSIVE_PACT = 'defensive_pact'
+    NON_AGGRESSION = 'non_aggression'
+    ACCESS_GRANT = 'access_grant'
     RIGHT_OF_PASSAGE = 'right_of_passage'
     MILITARY_ALLIANCE = 'military_alliance'
     TRADE_EMBARGO = 'trade_embargo'
@@ -55,6 +58,8 @@ class RecurringDeal:
             raise ValueError('Deal gold, duration and start must be nonnegative')
         if self.against is not None and self.against <= 0:
             raise ValueError('Deal target must be a nonbarbarian civilization')
+        if self.kind == DealKind.ACCESS_GRANT and self.direction == DealDirection.EXCHANGE:
+            raise ValueError('Access grants are directional')
         if self.kind == DealKind.GOLD_PER_TURN and self.direction == DealDirection.EXCHANGE:
             raise ValueError('Gold payments require a direction')
         if self.kind in (DealKind.RESOURCE_PER_TURN, DealKind.LUXURY_PER_TURN):

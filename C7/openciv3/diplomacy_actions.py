@@ -80,7 +80,11 @@ def declare_war_state(game: GameState, aggressor: int, defender: int, *, rng: Ra
     refusal = game.turn + rng.randrange(5, 16 if sneak else 12)
     game = establish_contact_state(game, aggressor, defender)
     diplomacy = game.diplomacy
-    broke_passage = diplomacy.relationships[aggressor, defender].right_of_passage
+    outgoing = diplomacy.relationships[aggressor, defender]
+    broke_passage = outgoing.right_of_passage
+    if diplomacy.experimental and any(deal.kind == DealKind.NON_AGGRESSION and deal.is_active(game.turn)
+                                      for deal in outgoing.deals):
+        diplomacy.change_standing(aggressor, -40)
     for pair in ((aggressor, defender), (defender, aggressor)):
         relationship = diplomacy.relationships[pair]
         relationship.deals.clear()
@@ -132,6 +136,9 @@ def honor_mutual_protection_state(game: GameState, aggressor: int, defender: int
                 or game.diplomacy.at_war(ally, aggressor) or game.diplomacy.locked_peace(ally, aggressor)):
             continue
         game, declaration = declare_war_state(game, ally, aggressor, rng=rng)
+        if game.diplomacy.experimental and any(deal.kind == DealKind.DEFENSIVE_PACT and deal.is_active(game.turn)
+                                               for deal in pact.deals):
+            game.diplomacy.change_standing(ally, 3)
         declarations.append(declaration)
     return game, tuple(declarations)
 

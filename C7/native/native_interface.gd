@@ -4,6 +4,7 @@ const PRODUCTION_PICKER = preload("res://UIElements/production_picker.tscn")
 const MENU_FRAME = preload("res://native/menu_frame.gd")
 const CITY_SCREEN = preload("res://native/city_screen.gd")
 const TRADE_PANEL = preload("res://native/trade_panel.gd")
+const TREATY_PANEL = preload("res://native/treaty_panel.gd")
 const REPORTS_PANEL = preload("res://native/reports_panel.gd")
 const SCIENCE_PANEL = preload("res://native/science_panel.gd")
 const DOMESTIC_PANEL = preload("res://native/domestic_panel.gd")
@@ -612,7 +613,7 @@ func show_military_notice(event: Array, acknowledge: Callable) -> void:
 
 func show_riot_warning(warning: Dictionary) -> void:
     var menu := advisor_popup("Domestic Advisor", "DOMESTIC", int(warning.era), 1)
-    menu.body.add_child(menu.label("%s will riot. End the turn anyway?" % warning.name))
+    menu.body.add_child(menu.label("The governor of %s needs help to prevent a riot. End the turn anyway?" % warning.name))
     var cancel: Button = menu.action(menu.footer, "Keep Playing", func(): visible = false)
     var escape := InputEventAction.new()
     escape.action = &"ui_cancel"
@@ -746,7 +747,7 @@ func show_diplomacy(data: Dictionary) -> void:
     if contact.get("locked_war", false):
         status_text = "This scenario locks these civilizations at war."
     elif contact.get("locked_peace", false):
-        status_text = "This scenario locks these civilizations at peace."
+        status_text = "These civilizations are permanent allies in this scenario."
     elif refuses:
         status_text = "Their leader refuses to negotiate."
     if not status_text.is_empty():
@@ -758,14 +759,22 @@ func show_diplomacy(data: Dictionary) -> void:
     if refuses:
         negotiation = "Request an Audience"
     var negotiate: Button = menu.action(actions, negotiation, show_negotiation)
-    var peace: Button = menu.action(actions, "Sign Peace", shell.sign_peace)
+    var partner_name := str(contact.get("name", ""))
+    var peace_action: Callable = show_experimental_treaties.bind(partner_name, "peace") if shell.experimental_ai else shell.sign_peace
+    var passage_action: Callable = show_experimental_treaties.bind(partner_name, "passage") if shell.experimental_ai else shell.grant_passage
+    var peace: Button = menu.action(actions, "Sign Peace", peace_action)
     var war: Button = menu.action(actions, "Declare War",
         show_diplomatic_war_warning.bind(str(contact.get("name", "")), int(data.turn), int(data.era)))
-    var passage: Button = menu.action(actions, "Right of Passage", shell.grant_passage)
+    var passage: Button = menu.action(actions, "Right of Passage", passage_action)
+    if shell.experimental_ai:
+        var treaties: Button = menu.action(actions, "Treaties & Loans", show_experimental_treaties.bind(partner_name, ""))
+        treaties.disabled = not active or refuses
     negotiate.disabled = not active
     peace.disabled = not active or not at_war or refuses
     war.disabled = not active or at_war or bool(contact.get("locked_peace", false))
-    passage.disabled = not active or not bool(contact.get("can_offer_passage", false))
+    passage.disabled = not active or refuses or at_war
+    if not shell.experimental_ai:
+        passage.disabled = not active or not bool(contact.get("can_offer_passage", false))
     menu.action(menu.footer, "Close", func(): visible = false)
 
 
@@ -794,8 +803,36 @@ func show_trade_offer() -> void:
     open_trade("", true)
 
 
+func show_experimental_treaties(civilization: String, preferred: String) -> void:
+    var terms: Dictionary = JSON.parse_string(shell.game.advisor_interface("experimental-treaties", civilization))
+    var menu := menu_frame("Treaties with %s" % civilization, 570.0)
+    add_diplomacy_portrait(menu, JSON.parse_string(shell.game.advisor_interface("diplomacy-leader", civilization)))
+    if terms.has("error"):
+        menu.body.add_child(menu.label(str(terms.error)))
+        menu.action(menu.footer, "Back to Diplomacy", shell.show_diplomacy.bind(civilization))
+        return
+    var panel := TREATY_PANEL.new()
+    panel.name = "TreatyPanel"
+    menu.add_child(panel)
+    panel.build(self, menu, terms, preferred)
+
+
+func show_treaty_agreement(civilization: String, description: String) -> void:
+    var menu := menu_frame("Agreement Signed", 450.0)
+    menu.body.add_child(menu.label(description))
+    menu.action(menu.footer, "Back to Diplomacy", shell.show_diplomacy.bind(civilization))
+
+
 func open_trade(civilization: String, incoming: bool) -> void:
     var terms: Dictionary = JSON.parse_string(shell.game.trade_options(civilization))
+    if terms.has("experimental_treaty"):
+        var treaty: Dictionary = terms.experimental_treaty
+        var offer := menu_frame("Treaty Offer from %s" % treaty.name, 480.0)
+        add_diplomacy_portrait(offer, JSON.parse_string(shell.game.advisor_interface("diplomacy-leader", str(treaty.name))))
+        offer.body.add_child(offer.label(str(treaty.description)))
+        offer.action(offer.footer, "Decline", finish_trade.bind("decline"))
+        offer.action(offer.footer, "Accept", finish_trade.bind("accept"))
+        return
     if terms.has("error"):
         var unavailable := menu_frame("Trade Offer" if incoming else "Negotiations", 460.0)
         unavailable.body.add_child(unavailable.label(str(terms.error)))

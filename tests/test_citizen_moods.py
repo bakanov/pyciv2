@@ -1,10 +1,13 @@
 from dataclasses import replace
+from random import Random
 import unittest
 
 from openciv3.citizen_moods import first_unhappy_city, luxury_happiness, recalculate_moods, recalculate_all_moods, resolve_moods
 from openciv3.cities import CitizenMood as M
-from openciv3.city_economy import city_production
+from openciv3.city_economy import city_food, city_production
+from openciv3.city_governor import first_ungovernable_city, govern_human_cities_state
 from openciv3.game_state import GameState
+from openciv3.turn_phases import advance_economic_round
 import test_game_state
 
 
@@ -39,6 +42,42 @@ class CitizenMoodTests(unittest.TestCase):
         self.assertFalse(city.disorder)
         game.scenario.difficulties = (replace(game.scenario.difficulties[0], content_citizens=3),)
         self.assertIsNone(first_unhappy_city(game, city.owner))
+
+    def test_governor_makes_one_assignment_to_reach_a_safe_tie(self):
+        definition = self.unhappy_definition()
+        definition.difficulties = (replace(definition.difficulties[0], content_citizens=1),)
+        game = GameState.from_scenario(definition)
+        city = game.cities[0]
+        before = [(resident.citizen_type, resident.tile_worked) for resident in city.residents]
+        player = game.players[city.owner]
+        rates = (player.tax_rate, player.science_rate, player.luxury_rate)
+
+        self.assertIsNone(first_ungovernable_city(game, city.owner))
+        self.assertEqual([(resident.citizen_type, resident.tile_worked) for resident in city.residents], before)
+        for participant in game.players:
+            participant.has_played_current_turn = True
+        advance_economic_round(game, rng=Random(1))
+
+        city = game.cities[0]
+        after = [(resident.citizen_type, resident.tile_worked) for resident in city.residents]
+        self.assertEqual(sum(first != second for first, second in zip(before, after, strict=True)), 1)
+        self.assertEqual([resident.mood for resident in city.residents if resident.tile_worked is not None],
+                         [M.HAPPY, M.UNHAPPY])
+        self.assertFalse(city.disorder)
+        self.assertEqual(city_food(game, city).surplus, 0)
+        player = game.players[city.owner]
+        self.assertEqual((player.tax_rate, player.science_rate, player.luxury_rate), rates)
+        govern_human_cities_state(game, city.owner)
+        self.assertEqual([(resident.citizen_type, resident.tile_worked) for resident in game.cities[0].residents], after)
+        game.validate()
+
+    def test_governor_leaves_assignments_when_the_city_cannot_spare_enough_food(self):
+        game = GameState.from_scenario(self.unhappy_definition())
+        city = game.cities[0]
+        before = [(resident.citizen_type, resident.tile_worked) for resident in city.residents]
+        self.assertIs(first_ungovernable_city(game, city.owner), city)
+        govern_human_cities_state(game, city.owner)
+        self.assertEqual([(resident.citizen_type, resident.tile_worked) for resident in game.cities[0].residents], before)
 
     def test_initialization_uses_connected_luxury(self):
         from openciv3.rules import Resource, ResourceKind, WorkerJob, Yield

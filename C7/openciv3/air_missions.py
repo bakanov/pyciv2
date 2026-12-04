@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from .game_state import GameState
 from strategy.grid_geometry import distance
 from .pathfinding import EPSILON
-from .unit_entry import can_carry, free_capacity, transported_units
+from .unit_entry import border_closed, can_carry, free_capacity, transported_units
 from .unit_missions import clear_unit_missions_state
 from .unit_movement import store_moved_unit
 from .unit_rules import UnitDomain, UnitOrder
@@ -31,7 +31,7 @@ def rebase_destination(game: GameState, unit: Unit, tile: Tile) -> AirBase | Non
     if origin is None or point == (unit.x, unit.y) or not can_rebase(game, unit):
         return None
     kind = game.scenario.rules.units[unit.prototype]
-    if distance(game.world, origin, tile) > 3 * kind.operational_range:
+    if distance(game.world, origin, tile) > 3 * kind.operational_range or border_closed(game, unit.owner, point):
         return None
     city = next((city for city in game.cities if (city.x, city.y) == point), None)
     if city is not None:

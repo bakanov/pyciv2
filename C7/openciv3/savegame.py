@@ -12,6 +12,7 @@ from typing import cast
 from civ3_ai.civilization_ai import CivilizationAI, UnitPlan
 from .building_rules import Building, BuildingEffect, decode_biq_building_effects, decode_biq_extra_naval_movement
 from .cities import built_great_wonders, restore_biq_wealth
+from .diplomacy import establish_alliance_contacts
 from .game_state import GameState
 from .global_rules import GlobalRules
 from .rules import ExperienceLevel, ImprovementYields, Technology, Terrain, WorkerJob, Yield
@@ -27,6 +28,7 @@ from .unit_rules import UnitAbility, UnitPrototype, decode_biq_orders
 
 FORMAT = 'OpenCiv3 Python'
 VERSION = 42
+EXPERIMENTAL_VERSION = 43
 MAX_SAVE_BYTES = 64 * 1024 * 1024
 type RandomState = tuple[int, tuple[int, ...], float | None]
 
@@ -63,7 +65,14 @@ def dumps(controller: TurnController) -> bytes:
     game.validate()
     snapshot = Snapshot(game, cast(RandomState, controller.rng.getstate()),
                         controller.ai.plans, controller.ai.strategy_updates, turn)
-    raw = json.dumps({'format': FORMAT, 'version': VERSION, 'snapshot': encode(snapshot)},
+    payload = encode(snapshot)
+    version = EXPERIMENTAL_VERSION if game.diplomacy.experimental else VERSION
+    if version == VERSION:
+        diplomacy = _saved_members(_saved_members(_saved_members(payload, 'Snapshot')['game'], 'GameState')['diplomacy'],
+                                   'Diplomacy')
+        for field in ('experimental', 'reputation', 'loans'):
+            diplomacy.pop(field)
+    raw = json.dumps({'format': FORMAT, 'version': version, 'snapshot': payload},
                      ensure_ascii=True, allow_nan=False, separators=(',', ':')).encode('utf-8')
     if len(raw) > MAX_SAVE_BYTES:
         raise ValueError('Save exceeds the supported size')
@@ -79,15 +88,19 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
-def loads(raw: bytes) -> TurnController:
+def loads(raw: bytes, *, allow_experimental: bool = False) -> TurnController:
     if len(raw) > MAX_SAVE_BYTES:
         raise ValueError('Save exceeds the supported size')
     try:
         envelope: object = json.loads(raw, object_pairs_hook=_unique_object)
         if not isinstance(envelope, dict) or set(envelope) != {'format', 'version', 'snapshot'}:
             raise ValueError('Not a Python save file')
-        if envelope['format'] != FORMAT or type(envelope['version']) is not int or not 1 <= envelope['version'] <= VERSION:
+        if (envelope['format'] != FORMAT or type(envelope['version']) is not int
+                or not 1 <= envelope['version'] <= EXPERIMENTAL_VERSION):
             raise ValueError('Unsupported save format or version')
+        experimental = envelope['version'] == EXPERIMENTAL_VERSION
+        if experimental and not allow_experimental:
+            raise ValueError('Open this save in Experimental AI mode')
         if envelope['version'] == 1:
             _upgrade_v1(envelope['snapshot'])
         if envelope['version'] in (1, 2):
@@ -137,9 +150,17 @@ def loads(raw: bytes) -> TurnController:
             _upgrade_river_crossings(envelope['snapshot'])
         if envelope['version'] < 42:
             _upgrade_building_unit_progress(envelope['snapshot'])
+        saved_game = _saved_members(_saved_members(envelope['snapshot'], 'Snapshot')['game'], 'GameState')
+        saved_diplomacy = _saved_members(saved_game['diplomacy'], 'Diplomacy')
+        saved_diplomacy.setdefault('experimental', experimental)
+        saved_diplomacy.setdefault('reputation', [])
+        saved_diplomacy.setdefault('loans', [])
         snapshot = decode(envelope['snapshot'], Snapshot)
         assert isinstance(snapshot, Snapshot)
         game = snapshot.game
+        if (game.diplomacy.experimental != experimental
+                or (not experimental and (game.diplomacy.reputation or game.diplomacy.loans))):
+            raise ValueError('Save has inconsistent experimental rules')
         if envelope['version'] < 41:
             _restore_biq_rule_fields(game, restore_masks=envelope['version'] < 38)
         if envelope['version'] < 19:
@@ -175,6 +196,7 @@ def loads(raw: bytes) -> TurnController:
                 else tile for tile, row in zip(game.world.tiles, biq_tiles, strict=True)))
         game.scenario.world = game.world
         game.validate()
+        game.diplomacy, game.players = establish_alliance_contacts(game.diplomacy, game.players)
         restore_biq_wealth(game.cities, game.scenario.rules)
         rng = Random()
         rng.setstate(snapshot.random_state)
@@ -296,10 +318,10 @@ def save(controller: TurnController, path: Path, *, overwrite: bool = True) -> N
             os.unlink(temporary)
 
 
-def load(path: Path) -> TurnController:
+def load(path: Path, *, allow_experimental: bool = False) -> TurnController:
     with gzip.open(path, 'rb') as stream:
         raw = stream.read(MAX_SAVE_BYTES + 1)
-    return loads(raw)
+    return loads(raw, allow_experimental=allow_experimental)
 
 
 def _upgrade_v2(snapshot: object) -> None:

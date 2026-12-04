@@ -142,7 +142,7 @@ def move_unit_state(game: GameState, unit: Unit, destination: Tile | None, *,
         return game, unit, MoveResult(MoveStatus.BLOCKED, EntryIntent.DISABLED)
     intent = resolve_entry(game, unit, destination, respect_fog=False)
     if not intent.peaceful and (intent != EntryIntent.FIGHT or rng is None):
-        status = MoveStatus.BLOCKED if intent == EntryIntent.DISABLED else MoveStatus.INTERACTION
+        status = MoveStatus.BLOCKED if intent in (EntryIntent.DISABLED, EntryIntent.NOTICE_PASSAGE) else MoveStatus.INTERACTION
         return game, unit, MoveResult(status, intent)
     game, unit, result = (_combat_move(game, unit, source, destination, rng, passage, camp_gold)
                           if intent == EntryIntent.FIGHT and rng is not None

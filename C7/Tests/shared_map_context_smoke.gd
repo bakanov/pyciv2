@@ -37,6 +37,12 @@ func right_click(point: Vector2, shift := false, alt := false) -> void:
     await process_frame
 
 
+func open_tile_menu(map: Node, point: Vector2) -> void:
+    if map.route_active():
+        await right_click(point)
+    await right_click(point)
+
+
 func use_entry(menu: PopupMenu, label: String) -> bool:
     for index in menu.item_count:
         if menu.get_item_text(index).begins_with(label) and not menu.is_item_disabled(index):
@@ -80,7 +86,7 @@ func run() -> void:
     var menu: PopupMenu = interaction.menu
     var center: Vector2 = map.tile_screen_position(int(city.x), int(city.y))
 
-    await right_click(center)
+    await open_tile_menu(map, center)
     if not check(menu.visible and not shell.native_interface.visible, "Right-click at %s did not open the map menu. Terrain panel visible: %s. Tile: %s" % [
             center, interaction.terrain_info.visible, game.map_context_data(int(city.x), int(city.y))]):
         return
@@ -129,7 +135,7 @@ func run() -> void:
         return
 
     await capture("terrain-before")
-    await right_click(center)
+    await open_tile_menu(map, center)
     if not check(await use_entry(menu, "Terrain Info"), "Terrain Info was absent"):
         return
     var info: Control = interaction.terrain_info
@@ -180,7 +186,7 @@ func run() -> void:
             "Selecting production did not update the city on the map"):
         return
 
-    await right_click(center)
+    await open_tile_menu(map, center)
     if not check(await use_entry(menu, "Hurry Production"), "The map menu lacked Hurry Production"):
         return
     var hurry := shell.get_node_or_null("CityHurryConfirmation") as ConfirmationDialog
@@ -189,7 +195,7 @@ func run() -> void:
     hurry.canceled.emit()
     await process_frame
 
-    await right_click(center)
+    await open_tile_menu(map, center)
     if not check(await use_entry(menu, "Abandon City"), "The map menu lacked Abandon City"):
         return
     var abandon := shell.get_node_or_null("CityAbandonConfirmation") as ConfirmationDialog

@@ -607,14 +607,18 @@ scripts/run-native.sh --headless --script "$PWD/C7/Tests/shared_trade_smoke.gd"
 
 ### Shared city disorder check
 
-End Turn opens the Domestic Advisor for the first city at risk of rioting.
+Governors reassign citizens locally before a city goes into disorder. End Turn
+opens the Domestic Advisor for the first city whose governor needs help.
 Choose **Keep Playing** or press Escape to return to the same turn. Confirming
 End Turn commits the economic round. Cities in disorder show the original Civ III
 animation on the Rust map in either gameplay mode.
 
 ```sh
-export OPENCIV3_TEST_RIOT_SAVE="$(mktemp -d)/riot.c7py"
+riot_fixtures="$(mktemp -d)"
+export OPENCIV3_TEST_RIOT_SAVE="$riot_fixtures/riot.c7py"
+export OPENCIV3_TEST_GOVERNOR_SAVE="$riot_fixtures/governor.c7py"
 (cd C7 && PYTHONPATH=. ../.venv/bin/python Tests/make_riot_fixture.py "$OPENCIV3_TEST_RIOT_SAVE")
+(cd C7 && PYTHONPATH=. ../.venv/bin/python Tests/make_riot_fixture.py --specialist-available "$OPENCIV3_TEST_GOVERNOR_SAVE")
 scripts/run-reference.sh --headless --script "$PWD/C7/Tests/shared_riot_smoke.gd"
 scripts/run-native.sh --headless --script "$PWD/C7/Tests/shared_riot_smoke.gd"
 ```

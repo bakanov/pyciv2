@@ -2,6 +2,7 @@ extends SceneTree
 
 # From C7: PYTHONPATH=. python Tests/make_riot_fixture.py /tmp/riot.c7py
 # Set OPENCIV3_TEST_RIOT_SAVE to that file for either runner.
+# Set OPENCIV3_TEST_GOVERNOR_SAVE to a fixture with --specialist-available.
 
 
 func _initialize() -> void:
@@ -20,6 +21,9 @@ func run() -> void:
     change_scene_to_file("res://native/native_shell.tscn")
     await scene_changed
     var shell := current_scene
+    var manageable := OS.get_environment("OPENCIV3_TEST_GOVERNOR_SAVE")
+    if not manageable.is_empty() and not await check_governor(shell, manageable):
+        return
     var fixture := OS.get_environment("OPENCIV3_TEST_RIOT_SAVE")
     if not check(FileAccess.file_exists(fixture), "Set OPENCIV3_TEST_RIOT_SAVE to the Rome riot fixture"):
         return
@@ -123,6 +127,25 @@ func run() -> void:
     shell.audio_cache.stop_stream(shell.preview_player)
     await create_timer(0.1).timeout
     quit()
+
+
+func check_governor(shell: Node, path: String) -> bool:
+    var opened: String = shell.open_campaign(path)
+    if not check(opened.is_empty(), opened):
+        return false
+    var game: Node = shell.game
+    game.get_node("Map").set_animations_enabled(false)
+    var before: Dictionary = JSON.parse_string(game.city_interface(0))
+    if not check(before.residents[0].tile != null and JSON.parse_string(game.riot_warning()).is_empty(),
+            "A manageable riot should be forecast without changing jobs or opening a warning"):
+        return false
+    shell.next_turn_button.pressed.emit()
+    await process_frame
+    await process_frame
+    var after: Dictionary = JSON.parse_string(game.city_interface(0))
+    return check(not shell.native_interface.visible and int(after.turn) == 1 and not after.disorder
+            and after.residents[0].tile == null,
+            "End Turn did not prevent the manageable riot with an automatic specialist")
 
 
 func button_named(panel: Node, caption: String) -> Button:

@@ -12,8 +12,10 @@ build/OpenCiv3/OpenCiv3
 
 Distribute the whole output directory. The launcher finds the Godot resource
 pack, Rust library, and loose game data beside it. The game uses an existing
-Civilization III installation and runs without Python. Pass `--debug` to the
-export script to use the Godot debug template.
+Civilization III installation. The standard AI mode runs without Python.
+The separate `reference` directory supports the opt-in experimental mode,
+which needs Python 3.13 or newer. Pass `--debug` to the export script to use
+the Godot debug template.
 
 ## GitHub Actions
 

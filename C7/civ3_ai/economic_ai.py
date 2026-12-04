@@ -5,13 +5,17 @@ from openciv3.citizen_orders import reassign_city_citizens
 from openciv3.corruption import corruption_levels
 from openciv3.game_state import GameState
 from openciv3.hydrology import Hydrology
-from openciv3.player_economy import player_commerce
+from openciv3.player_economy import loan_payment_due, player_commerce
 from openciv3.players import Player
 from openciv3.trade_network import TradeNetwork
 
 
 def budget_is_tolerable(game: GameState, player: Player) -> bool:
     income = player_commerce(game, player).net_gold
+    if game.diplomacy.loans:
+        payment = loan_payment_due(game, player.civilization)
+        if payment:
+            return income >= payment
     return income > 0 or income > -player.gold * 0.1
 
 

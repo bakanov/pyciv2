@@ -49,15 +49,14 @@ class DiplomacyTests(unittest.TestCase):
         self.assertFalse(state.at_war(0, 0))
         self.assertFalse(state.at_war(1, 1))
 
-    def test_known_allies_have_mutual_protection_and_independent_relationships(self):
+    def test_allies_start_in_contact_with_mutual_protection_and_independent_relationships(self):
         players = self.players()
-        players[1].contacts.add(2)
-        players[2].contacts.add(1)
         options = replace(self.options(), alliance_ids=(0, 1, 1))
         state = initialize_diplomacy(options, players)
         self.assertEqual(state.membership, {1: 1, 2: 1})
         self.assertTrue(state.relationships[1, 2].mutual_protection)
         for pair in ((1, 2), (2, 1)):
+            self.assertIn(pair[1], players[pair[0]].contacts)
             deals = state.relationships[pair].deals
             self.assertEqual([deal.kind for deal in deals], [DealKind.PEACE, DealKind.MUTUAL_PROTECTION])
             self.assertTrue(all(deal.duration == 0 and not deal.expires(100) for deal in deals))

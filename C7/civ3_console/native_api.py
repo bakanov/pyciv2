@@ -28,11 +28,12 @@ from openciv3.city_lifecycle import abandonment_warning, destroy_city_state
 from openciv3.city_production import turns_until_building_unit
 from openciv3.city_labels import city_labels
 from openciv3.city_render import city_draws
-from openciv3.citizen_moods import first_unhappy_city
+from openciv3.city_governor import first_ungovernable_city
 from openciv3.combat_strength import CombatRole, combat_strength
 from openciv3.codex import Codex
 from openciv3.corruption import corruption_levels
 from openciv3.deal_lifecycle import expire_deals_state, register_deal_state
+from openciv3.diplomacy import establish_alliance_contacts
 from openciv3.diplomacy_actions import accepts_contact, establish_contact_state
 from openciv3.fog_render import fog_draws
 from openciv3.domestic_report import domestic_report
@@ -163,7 +164,11 @@ def create_world_game(definition: ScenarioDefinition, civilization: str, difficu
 
 
 def session_from_world(game: GameState) -> ConsoleSession:
-    return ConsoleSession(TurnController(game, Random(game.seed)))
+    controller = TurnController(game, Random(game.seed))
+    if game.diplomacy.membership:
+        diplomacy, players = establish_alliance_contacts(game.diplomacy, game.players)
+        controller.game = replace(game, diplomacy=diplomacy, players=players)
+    return ConsoleSession(controller)
 
 
 def create_session(civilization: str = "", difficulty: str = "") -> ConsoleSession:
@@ -2591,6 +2596,7 @@ def unit_interface_data(session: ConsoleSession) -> str:
         "hp": unit.hit_points,
         "max_hp": max_hit_points(game, unit),
         "moves": unit.movement_remaining,
+        "can_go_to": controls.can_go_to(),
         "stack": sum(other.owner == unit.owner and (other.x, other.y) == (unit.x, unit.y)
                      and other.hit_points > 0 and other.transported_by is None for other in game.units),
         "fortified": unit.fortified,
@@ -2792,7 +2798,7 @@ def riot_warning(session: ConsoleSession) -> str:
     human = session.controller.human_turn
     if human is None or human.defeated or game.observer_mode:
         return "{}"
-    city = first_unhappy_city(game, human.owner, refresh=False)
+    city = first_ungovernable_city(game, human.owner)
     if city is None:
         return "{}"
     return json.dumps({"name": city.name, "x": city.x, "y": city.y,

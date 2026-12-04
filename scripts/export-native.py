@@ -51,6 +51,14 @@ def main() -> None:
         unit_art = Path("GameModes/standalone/unit-art.json")
         (bundle / unit_art).parent.mkdir()
         shutil.copy2(project / unit_art, bundle / unit_art)
+        # Keep the optional reference engine outside the shared Godot pack.
+        reference = bundle / "reference"
+        reference.mkdir()
+        source = root / "C7"
+        ignore_cache = shutil.ignore_patterns("__pycache__", "*.pyc")
+        for package in ("civ", "civ3_ai", "civ3_console", "openciv3", "strategy"):
+            shutil.copytree(source / package, reference / package, ignore=ignore_cache)
+        shutil.copytree(bundle / "GameModes", reference / "GameModes")
         for name in ("LICENSE", "NOTICE.md"):
             shutil.copy2(root / name, bundle / name)
         launcher = bundle / "OpenCiv3"

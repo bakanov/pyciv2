@@ -228,6 +228,7 @@ func show_city_order(city: int, turn: int, abandon: bool) -> void:
 func activate_unit(tile: Vector2i, unit: int, turn: int) -> void:
     if not issue_order("mapactivate %d %d %d %d" % [tile.x, tile.y, unit, turn]).is_empty():
         shell.selected_worker_clicked()
+        shell.refresh_selected_unit()
         reopen_stack_if_shift_held(tile)
 
 
