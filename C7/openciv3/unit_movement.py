@@ -238,6 +238,7 @@ def _combat_move(game: GameState, unit: Unit, source: Tile, destination: Tile,
     from .combat import CombatOutcome, fight_state
     from .combat_strength import top_defender
     from .city_lifecycle import destroy_city_state, ransack_city_state
+    from .war_history import remember_losses
 
     defender = top_defender(game, unit, destination)
     city = next((city for city in game.cities if (city.x, city.y) == (destination.x, destination.y)
@@ -278,6 +279,8 @@ def _combat_move(game: GameState, unit: Unit, source: Tile, destination: Tile,
         else:
             if battle is None or defender is None or defender.owner != city.owner:
                 game, wars = honor_mutual_protection_state(game, unit.owner, city.owner, (city.x, city.y), rng=rng)
+            if game.diplomacy.experimental and city.owner > 0:
+                game = remember_losses(game, city.owner, unit.owner, cities=1)
             scoring = game.scenario.victory_point_rules
             if scoring is not None and not game.game_over:
                 game.players[unit.owner].victory_points += scoring.city * city.size

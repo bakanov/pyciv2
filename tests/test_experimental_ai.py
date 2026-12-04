@@ -2,19 +2,29 @@ from dataclasses import replace
 import json
 from random import Random
 from unittest import TestCase
+from unittest.mock import patch
 
-from civ3_ai.diplomacy_planner import PASSAGE, PEACE, Goal, solve_goal
+from civ3_ai.diplomacy_planner import PASSAGE, PEACE, Briefing, Goal, solve_goal
 from civ3_ai.experimental_ai import enable_experimental_ai, finalists
+from civ3_ai.leader_personality import LeaderPersonality, leader_emotions, leader_mood, rematch_pressure, treaty_emotion
 from civ3_ai.league_ai import LeagueCivilizationAI
 from civ3_ai.league_policy import LeaguePolicy, ROLES
+from civ3_ai.war_diplomacy import Aggressiveness, campaign, known_frontiers
+from civ3_ai.war_front import siege_targets
 from civ3_console.experimental_treaties import quote_treaty, sign_treaty, treaty_options
 from civ3_console.session import ConsoleSession
-from openciv3.deal_lifecycle import expire_deals
-from openciv3.diplomacy_actions import declare_war, establish_contact
+from openciv3.city_production import create_city_unit
+from openciv3.combat import CombatOutcome, fight_state
+from openciv3.deal_lifecycle import expire_deals, register_deal_state
+from openciv3.diplomacy_actions import (
+    MIN_WAR_TURNS, accepts_contact, declare_war, establish_contact, honor_mutual_protection_state,
+)
 from openciv3.diplomacy_loans import settle_loans
-from openciv3.extended_deals import ExtendedDeal, execute_extended_deal
+from openciv3.extended_deals import ExtendedDeal, execute_extended_deal, sponsor_war_state
+from openciv3.recurring_deals import DealDirection, DealKind, DealType, RecurringDeal
 from openciv3.savegame import EXPERIMENTAL_VERSION, VERSION, dumps, loads
 from openciv3.turn_controller import HumanTurn
+from openciv3.war_history import armed_strength, remember_losses, unit_strength
 
 import test_turn_controller
 import test_combat
@@ -35,8 +45,10 @@ class ExperimentalAITests(TestCase):
         stock = dumps(session.controller)
         envelope = json.loads(stock)
         self.assertEqual(envelope['version'], VERSION)
+        self.assertNotIn('ai_aggressiveness', envelope['snapshot']['fields'])
         diplomacy = envelope['snapshot']['fields']['game']['fields']['diplomacy']['fields']
         self.assertNotIn('experimental', diplomacy)
+        self.assertNotIn('war_memories', diplomacy)
         self.assertEqual(json.loads(dumps(loads(stock))), envelope)
 
         enable_experimental_ai(session.controller)
@@ -52,6 +64,200 @@ class ExperimentalAITests(TestCase):
         restored = loads(raw, allow_experimental=True)
         enable_experimental_ai(restored)
         self.assertEqual(restored.ai.policies[other], ai.policies[other])
+        self.assertEqual(restored.ai.personalities, ai.personalities)
+        self.assertTrue(ai.personalities[other].aggressive)
+        self.assertEqual(restored.ai.aggressiveness, Aggressiveness.BALANCED)
+        older = json.loads(raw)
+        older_snapshot = older['snapshot']['fields']
+        older_snapshot.pop('ai_aggressiveness')
+        older_snapshot['game']['fields']['diplomacy']['fields'].pop('war_memories')
+        restored_older = loads(json.dumps(older).encode(), allow_experimental=True)
+        self.assertEqual(restored_older.game.diplomacy.war_memories, {})
+        self.assertEqual(restored_older.ai.aggressiveness, Aggressiveness.BALANCED)
+
+    def test_selected_ai_aggressiveness_survives_saving_and_loading(self):
+        session, _, _ = self.fixture()
+        enable_experimental_ai(session.controller, aggressiveness=Aggressiveness.MORE)
+        saved = dumps(session.controller)
+        restored = loads(saved, allow_experimental=True)
+        self.assertIsInstance(restored.ai, LeagueCivilizationAI)
+        self.assertEqual(restored.ai.aggressiveness, Aggressiveness.MORE)
+
+    def test_ai_aggressiveness_scales_direct_and_sponsored_war_attempts(self):
+        session, _, _ = self.fixture()
+        game = session.game
+        game.players[3].included = True
+        enable_experimental_ai(session.controller)
+        ai = session.controller.ai
+        sponsor = next(owner for owner, profile in ai.personalities.items() if profile.manipulative)
+        aggressor = next(owner for owner, profile in ai.personalities.items() if profile.aggressive)
+        with (patch('civ3_ai.league_ai.war_opportunity', return_value=0.5),
+              patch.object(ai, '_live_campaigns', return_value={}) as direct,
+              patch.object(ai, '_sponsored_campaign', return_value=(game, None)) as sponsored):
+            for preset, expected in ((Aggressiveness.LESS, 0.44), (Aggressiveness.BALANCED, 0.5),
+                                     (Aggressiveness.MORE, 0.56)):
+                with self.subTest(preset=preset):
+                    ai.aggressiveness = preset
+                    ai.evaluate_strategy(game, game.players[aggressor], rng=Random(0), automated_human=False)
+                    ai.evaluate_strategy(game, game.players[sponsor], rng=Random(0), automated_human=False)
+                    self.assertAlmostEqual(direct.call_args.args[-1], expected)
+                    self.assertAlmostEqual(sponsored.call_args.args[-1], expected)
+
+    def test_sponsoring_war_keeps_the_manipulator_at_peace(self):
+        session, target, recruit = self.fixture()
+        game = session.game
+        sponsor = 3
+        game.players[sponsor].included = True
+        enable_experimental_ai(session.controller)
+        self.assertTrue(any(leader.manipulative for leader in session.controller.ai.personalities.values()))
+        establish_contact(game, sponsor, recruit)
+        establish_contact(game, sponsor, target)
+        game.players[sponsor].gold, game.players[recruit].gold = 60, 10
+        offer = ExtendedDeal('sponsor_war', sponsor, recruit, 20, opponent=target)
+        game.diplomacy.relationships[recruit, target].mutual_protection = True
+        with self.assertRaisesRegex(ValueError, 'existing commitment'):
+            sponsor_war_state(game, offer, rng=Random(0))
+        self.assertEqual((game.players[sponsor].gold, game.players[recruit].gold), (60, 10))
+        game.diplomacy.relationships[recruit, target].mutual_protection = False
+        game, declaration = sponsor_war_state(game, offer, rng=Random(0))
+        self.assertEqual((declaration.aggressor, declaration.defender), (recruit, target))
+        self.assertEqual((game.players[sponsor].gold, game.players[recruit].gold), (40, 30))
+        self.assertTrue(game.diplomacy.at_war(recruit, target))
+        self.assertFalse(game.diplomacy.at_war(sponsor, target))
+
+    def test_one_city_can_raid_a_known_border_before_seeing_the_rival_capital(self):
+        game, rival_unit, raider = test_combat.CombatTests().fixture()
+        owner, rival = raider.owner, rival_unit.owner
+        game.diplomacy.experimental = True
+        for pair in ((owner, rival), (rival, owner)):
+            game.diplomacy.relationships[pair].at_war = False
+        city = game.cities[0]
+        home = replace(city, id=1, owner=owner, x=14, y=10,
+                       residents=[replace(person, city=1, nationality=owner) for person in city.residents])
+        game.cities.append(home)
+        game.ownership[(11, 11)] = city.id
+        knowledge = game.visibility[owner]
+        game.visibility[owner] = knowledge.reveal(game.world, {(11, 11), (home.x, home.y)})
+        game.turn = 5
+        brief = Briefing(game, owner)
+        profile = LeaderPersonality(4, aggressive=True)
+        self.assertEqual(len(brief.centers[owner]), 1)
+        self.assertFalse(brief.centers[rival])
+        raid = campaign(brief, rival, profile, known_frontiers(brief))
+        self.assertIsNotNone(raid)
+        self.assertGreater(raid.attack, 0)
+        game.diplomacy.membership.update({owner: 1, rival: 1})
+        self.assertIsNone(campaign(brief, rival, profile, known_frontiers(brief)))
+
+    def test_crushing_defeat_survives_reload_and_discourages_a_rematch(self):
+        session, owner, rival = self.fixture()
+        game = session.game
+        enable_experimental_ai(session.controller)
+        declare_war(game, rival, owner, rng=Random(0))
+        remember_losses(game, rival, owner, forces=5, cities=1)
+        self.assertFalse(accepts_contact(game, owner, rival))
+        self.assertFalse(accepts_contact(game, rival, owner))
+        game.turn += MIN_WAR_TURNS - 1
+        with self.assertRaisesRegex(ValueError, 'willing to meet'):
+            execute_extended_deal(game, ExtendedDeal('peace', owner, rival), rng=Random(1))
+        game.turn += 1
+        game = execute_extended_deal(game, ExtendedDeal('peace', owner, rival), rng=Random(1))
+        session.controller.game = game
+        session.controller._human_turn = HumanTurn(owner, game.turn, False)
+        restored = loads(dumps(session.controller), allow_experimental=True).game
+        self.assertEqual(restored.diplomacy.war_memories, game.diplomacy.war_memories)
+        restored.turn += 50
+        self.assertIsNone(rematch_pressure(Briefing(restored, rival), owner, LeaderPersonality(4, cowardice=0)))
+        self.assertEqual(rematch_pressure(Briefing(restored, owner), rival, LeaderPersonality(4)), 0)
+
+    def test_combat_credits_the_casualty_to_the_actual_opponent(self):
+        game, attacker, defender = test_combat.CombatTests().fixture()
+        game.diplomacy.experimental = True
+        for pair in ((attacker.owner, defender.owner), (defender.owner, attacker.owner)):
+            game.diplomacy.relationships[pair].at_war = False
+        declare_war(game, attacker.owner, defender.owner, rng=Random(0))
+        game, result = fight_state(game, attacker, defender, rng=Random(0))
+        self.assertIn(result.outcome, (CombatOutcome.ATTACKER_KILLED, CombatOutcome.DEFENDER_KILLED))
+        fallen, rival = (attacker, defender) if result.outcome == CombatOutcome.ATTACKER_KILLED else (defender, attacker)
+        self.assertEqual(game.diplomacy.war_memories[fallen.owner, rival.owner].military_lost,
+                         unit_strength(game, fallen))
+        self.assertEqual(game.diplomacy.war_memories[rival.owner, fallen.owner].military_lost, 0)
+
+    def test_defense_pact_respects_an_active_truce(self):
+        game, attacker, defender = test_combat.CombatTests().fixture()
+        game.diplomacy.experimental = True
+        ally = 3
+        game.players[ally].included = True
+        establish_contact(game, defender.owner, ally)
+        game = execute_extended_deal(game, ExtendedDeal('defense', defender.owner, ally), rng=Random(1))
+        game = register_deal_state(game, attacker.owner, ally, RecurringDeal(
+            DealType.DIPLOMATIC_AGREEMENT, DealKind.PEACE, DealDirection.EXCHANGE, duration=5))
+        city = replace(game.cities[0], id=1, owner=defender.owner, x=defender.x, y=defender.y)
+        game.cities.append(city)
+        point = city.x, city.y
+        game.ownership[point] = city.id
+        game, declarations = honor_mutual_protection_state(game, attacker.owner, defender.owner, point, rng=Random(0))
+        self.assertEqual(declarations, ())
+        game.turn = 5
+        game, declarations = honor_mutual_protection_state(game, attacker.owner, defender.owner, point, rng=Random(0))
+        self.assertEqual([(war.aggressor, war.defender) for war in declarations], [(ally, attacker.owner)])
+
+    def test_an_early_raid_needs_more_troops_to_sack_the_only_known_capital(self):
+        game, defender, raider = test_combat.CombatTests().fixture()
+        game.diplomacy.experimental = True
+        for pair in ((defender.owner, raider.owner), (raider.owner, defender.owner)):
+            game.diplomacy.relationships[pair].at_war = False
+        declare_war(game, raider.owner, defender.owner, rng=Random(0))
+        capital = game.cities[0]
+        point = capital.x, capital.y
+        game.visibility[raider.owner] = game.visibility[raider.owner].reveal(game.world, {point})
+        personality = LeaderPersonality(4, aggressive=True)
+        self.assertNotIn(point, siege_targets(game, raider, personality))
+        game.turn = MIN_WAR_TURNS
+        self.assertNotIn(point, siege_targets(game, raider, personality))
+        game.turn = 6
+        game.visibility[raider.owner].visible.add(point)
+        game.units.remove(defender)
+        self.assertIsNone(siege_targets(game, raider, personality))
+        game.units.append(defender)
+        game.units.append(replace(raider, id=game.allocate_unit_id(), x=13, y=11))
+        self.assertIsNone(siege_targets(game, raider, personality))
+
+    def test_recovery_and_vengeance_change_willingness_to_retry_a_close_defeat(self):
+        session, owner, rival = self.fixture()
+        game = session.game
+        enable_experimental_ai(session.controller)
+        unit = create_city_unit(game, game.cities[0], 0)
+        if unit not in game.units:
+            game.units.append(unit)
+        self.assertGreater(armed_strength(game, owner), 0)
+        declare_war(game, owner, rival, rng=Random(0))
+        remember_losses(game, owner, rival, forces=1)
+        game.turn += MIN_WAR_TURNS
+        game = execute_extended_deal(game, ExtendedDeal('peace', owner, rival), rng=Random(1))
+        game.turn += 30
+        forgiving = LeaderPersonality(2, vengeance=0)
+        vengeful = replace(forgiving, vengeance=1)
+        brief = Briefing(game, owner)
+        self.assertGreater(rematch_pressure(brief, rival, vengeful), rematch_pressure(brief, rival, forgiving))
+        self.assertGreater(leader_emotions(brief, rival, vengeful).anger, leader_emotions(brief, rival, forgiving).anger)
+        game.units.remove(unit)
+        self.assertLess(rematch_pressure(Briefing(game, owner), rival, vengeful), 0)
+        current_mood = leader_mood(game, owner, vengeful)
+        self.assertEqual(leader_mood(game, owner, vengeful), current_mood)
+        game.turn += 7
+        self.assertNotEqual(leader_mood(game, owner, vengeful), current_mood)
+
+    def test_greed_and_sociability_change_how_leaders_value_treaties(self):
+        session, owner, rival = self.fixture()
+        enable_experimental_ai(session.controller)
+        brief = Briefing(session.game, rival)
+        treaty = ExtendedDeal('passage', owner, rival, gold=12)
+        baseline = LeaderPersonality(2, greed=0, sociability=0)
+        def reaction(profile):
+            return treaty_emotion(brief, treaty, profile, proposing=False, gold_value=1)
+        self.assertGreater(reaction(replace(baseline, greed=1)), reaction(baseline))
+        self.assertGreater(reaction(replace(baseline, sociability=1)), reaction(baseline))
 
     def test_existing_save_repairs_missing_contact_between_scenario_allies(self):
         session, owner, other = self.fixture()
@@ -78,6 +284,7 @@ class ExperimentalAITests(TestCase):
         game.players[owner].gold, game.players[other].gold = 10, 500
         options = treaty_options(session, game.scenario.civilizations[other].name)
         self.assertIn(['loan', 'Loan'], options['kinds'])
+        self.assertIn(options['attitude'], ('Hostile', 'Wary', 'Friendly', 'Reserved'))
         request = {'kind': 'loan', 'partner': other, 'turn': game.turn, 'gold': 100, 'fee': 20,
                    'duration': 24, 'city': 0, 'target': 0}
         quote = quote_treaty(session, request)

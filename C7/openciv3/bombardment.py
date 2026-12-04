@@ -16,6 +16,7 @@ from .unit_animation import CombatReplay, facing_toward, record_combat
 from .unit_entry import can_carry
 from .unit_rules import UnitAbility, UnitDomain, UnitOrder
 from .unit_lifecycle import RemovalResult, remove_unit_state
+from .war_history import remember_losses, unit_strength
 from .unit_movement import store_moved_unit
 from .units import Unit
 from .victory import score_unit_defeat_state
@@ -223,6 +224,8 @@ def _resolve_bombardment_state(
             if not prototype.abilities & UnitAbility.CRUISE_MISSILE:
                 unit, promotion = _roll_promotion(game, unit, defender, rng)
             game = score_unit_defeat_state(game, unit.owner, defender.prototype)
+            if game.diplomacy.experimental and defender.owner > 0 and unit.owner > 0:
+                game = remember_losses(game, defender.owner, unit.owner, forces=unit_strength(game, defender))
             game, removal = remove_unit_state(game, defender)
             return game, unit, 0, BombardResult(hits, f'{defender.name} destroyed', promotion, removal)
         game = store_moved_unit(game, defender)

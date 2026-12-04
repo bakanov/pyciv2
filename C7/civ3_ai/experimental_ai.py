@@ -4,11 +4,14 @@ from functools import cache
 from pathlib import Path
 from random import Random
 
+from openciv3.diplomacy_actions import experimental_war_age
 from openciv3.scenario_model import Civilization
 from openciv3.turn_controller import TurnController
+from openciv3.war_history import remember_war
 
 from .league_ai import LeagueCivilizationAI
 from .league_policy import LeaguePolicy, load_policies
+from .war_diplomacy import Aggressiveness, assign_leader_personalities
 from .war_strategy import WarStrategy
 
 
@@ -34,8 +37,11 @@ def civilization_strategy(civilization: Civilization) -> WarStrategy:
     return WarStrategy(military_share, 0.15 + 0.17 * aggression)
 
 
-def enable_experimental_ai(controller: TurnController) -> None:
+def enable_experimental_ai(controller: TurnController, *, aggressiveness: Aggressiveness | None = None) -> None:
     game = controller.game
+    ai = controller.ai
+    if aggressiveness is None:
+        aggressiveness = ai.aggressiveness if isinstance(ai, LeagueCivilizationAI) else Aggressiveness.BALANCED
     policies = list(finalists())
     Random(game.seed ^ 0xC719).shuffle(policies)
     owners = [player.civilization for player in game.players_in_order()
@@ -46,5 +52,15 @@ def enable_experimental_ai(controller: TurnController) -> None:
         strategy = policy.war_strategy or civilization_strategy(game.scenario.civilizations[owner])
         assignments[owner] = replace(policy, war_strategy=strategy)
     game.diplomacy.experimental = True
-    controller.ai = LeagueCivilizationAI(plans=controller.ai.plans, strategy_updates=controller.ai.strategy_updates,
-                                         policies=assignments)
+    # Older saves and authored wars can lack a declaration recorded by this AI.
+    wars = {(min(left, right), max(left, right)) for (left, right), relation in game.diplomacy.relationships.items()
+            if left > 0 and right > 0 and relation.at_war
+            and not game.players[left].defeated and not game.players[right].defeated}
+    for left, right in sorted(wars):
+        if (left, right) not in game.diplomacy.war_memories:
+            started = game.turn - experimental_war_age(game, left, right)
+            game = remember_war(game, left, right, started=started)
+    controller.game = game
+    controller.ai = LeagueCivilizationAI(plans=ai.plans, strategy_updates=ai.strategy_updates,
+                                        policies=assignments, personalities=assign_leader_personalities(game, owners),
+                                        aggressiveness=aggressiveness)

@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from .citizen_moods import recalculate_all_moods_state
 from .deal_lifecycle import register_deal_state
 from .diplomacy_actions import accepts_contact, establish_contact_state, sign_peace_state
+from .war_history import remember_tribute
 from .game_state import GameState
 from .player_economy import player_commerce
 from .research import acquire_technologies_state, remaining_research_cost
@@ -186,6 +187,8 @@ def execute_deal_state(game: GameState, deal: TradeDeal) -> GameState:
     duration = game.scenario.rules.deal_duration
     if deal.gives.peace:
         game = sign_peace_state(game, deal.proposer, deal.recipient)
+        if game.diplomacy.experimental:
+            game = remember_tribute(game, deal.proposer, deal.recipient, deal.gives.gold - deal.receives.gold)
     else:
         game = establish_contact_state(game, deal.proposer, deal.recipient)
     if deal.right_of_passage:

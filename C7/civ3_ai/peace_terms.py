@@ -1,13 +1,24 @@
 """Peace proposals, fiscal reserves, and signed terms for league policies."""
 from collections.abc import Iterator
 
+from openciv3.diplomacy_actions import experimental_war_age
 from openciv3.extended_deals import ExtendedDeal, plan_city_cession
 
+from .decision_noise import decision_jitter
 from .diplomacy_planner import Briefing
 
 RESERVE = 20
 REFERENCE_GOLD = 24
 MINIMUM_PEACE_PAYMENT = 30
+
+
+def war_weariness(brief: Briefing, other: int) -> float:
+    """Short campaigns have little incentive to settle. Costs grow each turn."""
+    game = brief.game
+    first, second = sorted((brief.owner, other))
+    age = experimental_war_age(game, first, second)
+    resolve = decision_jitter(game, first, 'war resolve', (second,), 2.5, turn=game.turn - age)
+    return max(-6.0, min(9.0, (age - 13.5 - resolve) / 2.1))
 
 
 def treaty_price_unit(brief: Briefing) -> int:

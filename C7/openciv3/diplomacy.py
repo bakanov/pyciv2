@@ -42,6 +42,23 @@ class Loan:
         return (self.remaining + self.installments - 1) // self.installments
 
 
+@dataclass(frozen=True)
+class WarMemory:
+    """One side's losses in the current or most recent war with a rival."""
+    started: int
+    starting_cities: int
+    starting_strength: int
+    ended: int | None = None
+    military_lost: int = 0
+    cities_lost: int = 0
+    tribute_paid: int = 0
+
+    def __post_init__(self) -> None:
+        if (min(self.started, self.starting_cities, self.starting_strength, self.military_lost, self.cities_lost) < 0
+                or (self.ended is not None and self.ended < self.started)):
+            raise ValueError('Invalid war memory')
+
+
 @dataclass
 class Diplomacy:
     alliance_names: dict[int, str] = field(default_factory=dict)
@@ -51,6 +68,7 @@ class Diplomacy:
     experimental: bool = False
     reputation: dict[int, int] = field(default_factory=dict)
     loans: list[Loan] = field(default_factory=list)
+    war_memories: dict[tuple[int, int], WarMemory] = field(default_factory=dict)
 
     def standing(self, owner: int) -> int:
         return self.reputation.get(owner, 65)

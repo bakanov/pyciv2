@@ -21,6 +21,7 @@ from openciv3.unit_media import UnitMedia
 
 from . import native_api as api
 from .session import ConsoleSession
+from .turn_notices import military_notice
 
 
 class ReferenceHost:
@@ -37,8 +38,31 @@ class ReferenceHost:
     def configure_session(self, session: ConsoleSession) -> ConsoleSession:
         if self.experimental_ai:
             from civ3_ai.experimental_ai import enable_experimental_ai
-            enable_experimental_ai(session.controller)
+            from civ3_ai.league_ai import LeagueCivilizationAI
+            from civ3_ai.war_diplomacy import Aggressiveness
+            if not isinstance(session.controller.ai, LeagueCivilizationAI):
+                requested = os.environ.get('OPENCIV3_AI_AGGRESSIVENESS', Aggressiveness.BALANCED.value)
+                try:
+                    level = Aggressiveness(requested)
+                except ValueError:
+                    level = Aggressiveness.BALANCED
+                enable_experimental_ai(session.controller, aggressiveness=level)
         return session
+
+    def ai_aggressiveness(self, session: ConsoleSession, requested: str) -> str:
+        from civ3_ai.league_ai import LeagueCivilizationAI
+        from civ3_ai.war_diplomacy import Aggressiveness
+
+        controller = session.controller
+        ai = controller.ai
+        if not isinstance(ai, LeagueCivilizationAI):
+            raise ValueError('Experimental AI is unavailable in this session')
+        editable = (controller.human_turn is not None and ai.pending_trade is None and not session.game.game_over)
+        if requested:
+            if not editable:
+                raise ValueError('Change AI aggressiveness during your turn.')
+            ai.aggressiveness = Aggressiveness(requested)
+        return json.dumps({'level': ai.aggressiveness.value, 'editable': editable})
 
     def prepare_media(self, definition: ScenarioDefinition) -> UnitMedia | None:
         if definition.source.suffix.casefold() != ".biq":
@@ -218,6 +242,8 @@ class ReferenceHost:
         if operation == "victory_interface":
             return api.victory_interface(session)
         if operation == "advisor_interface":
+            if self.experimental_ai and args[0] == 'experimental-aggressiveness':
+                return self.ai_aggressiveness(session, args[1])
             if self.experimental_ai and args[0] in ('experimental-treaties', 'experimental-quote'):
                 from .experimental_treaties import quote_treaty, treaty_options
                 try:
@@ -299,6 +325,15 @@ class ReferenceHost:
             _, cities = api.execute(self.session, "cities")
             status = f"{message}\n{api.status(self.session)}\n{cities}"
             if operation == "turn_playback":
+                if self.experimental_ai and self.session.controller.human_turn is not None:
+                    from civ3_ai.league_ai import LeagueCivilizationAI
+                    ai = self.session.controller.ai
+                    if isinstance(ai, LeagueCivilizationAI):
+                        game = self.session.game
+                        rival = ai.take_hostility_warning(game)
+                        if rival is not None:
+                            name = game.scenario.civilizations[rival].name
+                            notices.append(military_notice(game, f"{name} is growing hostile toward us.", 1))
                 return status, battles, routes, notices, audio
             if operation in ("command_audio", "unit_order"):
                 return status, notices, audio

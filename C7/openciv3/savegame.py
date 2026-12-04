@@ -49,6 +49,7 @@ class Snapshot:
     plans: dict[int, UnitPlan]
     strategy_updates: dict[int, StrategyUpdate]
     human_turn: HumanTurn
+    ai_aggressiveness: str | None = None
 
 
 def dumps(controller: TurnController) -> bytes:
@@ -63,14 +64,21 @@ def dumps(controller: TurnController) -> bytes:
     if game.scenario.world != game.world:
         raise ValueError('Game contains inconsistent world maps')
     game.validate()
-    snapshot = Snapshot(game, cast(RandomState, controller.rng.getstate()),
-                        controller.ai.plans, controller.ai.strategy_updates, turn)
-    payload = encode(snapshot)
     version = EXPERIMENTAL_VERSION if game.diplomacy.experimental else VERSION
+    ai_aggressiveness = None
+    if version == EXPERIMENTAL_VERSION:
+        from civ3_ai.league_ai import LeagueCivilizationAI
+        if isinstance(controller.ai, LeagueCivilizationAI):
+            ai_aggressiveness = controller.ai.aggressiveness.value
+    snapshot = Snapshot(game, cast(RandomState, controller.rng.getstate()),
+                        controller.ai.plans, controller.ai.strategy_updates, turn, ai_aggressiveness)
+    payload = encode(snapshot)
     if version == VERSION:
-        diplomacy = _saved_members(_saved_members(_saved_members(payload, 'Snapshot')['game'], 'GameState')['diplomacy'],
+        saved_snapshot = _saved_members(payload, 'Snapshot')
+        saved_snapshot.pop('ai_aggressiveness')
+        diplomacy = _saved_members(_saved_members(saved_snapshot['game'], 'GameState')['diplomacy'],
                                    'Diplomacy')
-        for field in ('experimental', 'reputation', 'loans'):
+        for field in ('experimental', 'reputation', 'loans', 'war_memories'):
             diplomacy.pop(field)
     raw = json.dumps({'format': FORMAT, 'version': version, 'snapshot': payload},
                      ensure_ascii=True, allow_nan=False, separators=(',', ':')).encode('utf-8')
@@ -150,17 +158,27 @@ def loads(raw: bytes, *, allow_experimental: bool = False) -> TurnController:
             _upgrade_river_crossings(envelope['snapshot'])
         if envelope['version'] < 42:
             _upgrade_building_unit_progress(envelope['snapshot'])
-        saved_game = _saved_members(_saved_members(envelope['snapshot'], 'Snapshot')['game'], 'GameState')
+        saved_snapshot = _saved_members(envelope['snapshot'], 'Snapshot')
+        saved_snapshot.setdefault('ai_aggressiveness', None)
+        saved_game = _saved_members(saved_snapshot['game'], 'GameState')
         saved_diplomacy = _saved_members(saved_game['diplomacy'], 'Diplomacy')
         saved_diplomacy.setdefault('experimental', experimental)
         saved_diplomacy.setdefault('reputation', [])
         saved_diplomacy.setdefault('loans', [])
+        saved_diplomacy.setdefault('war_memories', [])
         snapshot = decode(envelope['snapshot'], Snapshot)
         assert isinstance(snapshot, Snapshot)
         game = snapshot.game
         if (game.diplomacy.experimental != experimental
-                or (not experimental and (game.diplomacy.reputation or game.diplomacy.loans))):
+                or (not experimental and (game.diplomacy.reputation or game.diplomacy.loans
+                                          or game.diplomacy.war_memories or snapshot.ai_aggressiveness is not None))):
             raise ValueError('Save has inconsistent experimental rules')
+        for (owner, rival), memory in game.diplomacy.war_memories.items():
+            reverse = game.diplomacy.war_memories.get((rival, owner))
+            if (owner == rival or not 0 < owner < len(game.players) or not 0 < rival < len(game.players)
+                    or reverse is None or memory.started != reverse.started or memory.ended != reverse.ended
+                    or max(memory.started, memory.ended if memory.ended is not None else 0) > game.turn):
+                raise ValueError('Save contains invalid bilateral war history')
         if envelope['version'] < 41:
             _restore_biq_rule_fields(game, restore_masks=envelope['version'] < 38)
         if envelope['version'] < 19:
@@ -202,6 +220,12 @@ def loads(raw: bytes, *, allow_experimental: bool = False) -> TurnController:
         rng.setstate(snapshot.random_state)
         controller = TurnController(game, rng, CivilizationAI(snapshot.plans, snapshot.strategy_updates))
         controller._human_turn = turn
+        if experimental:
+            from civ3_ai.experimental_ai import enable_experimental_ai
+            from civ3_ai.war_diplomacy import Aggressiveness
+            level = (Aggressiveness.BALANCED if snapshot.ai_aggressiveness is None
+                     else Aggressiveness(snapshot.ai_aggressiveness))
+            enable_experimental_ai(controller, aggressiveness=level)
         return controller
     except (TypeError, KeyError, IndexError, AttributeError, RecursionError, UnicodeError, OverflowError) as error:
         raise ValueError('Malformed Python save') from error

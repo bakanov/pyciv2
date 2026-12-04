@@ -15,8 +15,14 @@ const SAMPLE := {
     "UI": "buttons.button_1",
     "Ambience": "ambience.oriole",
 }
+const AGGRESSIVENESS_LEVELS := {
+    "less": "Less aggressive",
+    "balanced": "Balanced",
+    "more": "More aggressive",
+}
 
 var shell: Node
+var in_campaign := false
 var frame: CenterContainer
 var dragging: Dictionary = {}
 
@@ -31,6 +37,8 @@ func _ready() -> void:
     add_child(frame)
     frame.build("Preferences", 470.0)
     frame.body.add_child(frame.label("Game", 18))
+    if shell.experimental_ai:
+        aggressiveness_row()
     var research := CheckButton.new()
     research.name = "ResearchPrompts"
     research.text = "Prompt for research"
@@ -56,6 +64,36 @@ func _ready() -> void:
     for channel: String in CHANNELS:
         volume_row(channel, CHANNELS[channel])
     frame.action(frame.footer, "Close", close)
+
+
+func aggressiveness_row() -> void:
+    var row := HBoxContainer.new()
+    frame.body.add_child(row)
+    var label: Label = frame.label("AI aggressiveness")
+    label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    row.add_child(label)
+
+    var control := OptionButton.new()
+    control.name = "AIAggressiveness"
+    var levels := AGGRESSIVENESS_LEVELS.keys()
+    for level: String in levels:
+        control.add_item(AGGRESSIVENESS_LEVELS[level])
+    var state: Dictionary = shell.ai_aggressiveness(in_campaign)
+    var selected := levels.find(state.get("level", "balanced"))
+    control.select(selected if selected >= 0 else levels.find("balanced"))
+    control.disabled = not state.get("editable", false)
+    control.tooltip_text = str(state.get("error", "Change how readily rivals start or sponsor wars."
+        if not control.disabled else "Change AI aggressiveness during your turn."))
+    frame.style_button(control)
+    row.add_child(control)
+    control.item_selected.connect(func(index: int):
+        var response: Dictionary = shell.ai_aggressiveness(in_campaign, levels[index])
+        if response.has("error"):
+            control.select(levels.find(state.get("level", "balanced")))
+            control.tooltip_text = str(response["error"])
+        else:
+            state.merge(response, true)
+    )
 
 
 func volume_row(channel: String, caption: String) -> void:

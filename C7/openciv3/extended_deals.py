@@ -10,7 +10,7 @@ from .cities import City
 from .city_culture import refresh_ownership_state
 from .deal_lifecycle import register_deal_state
 from .diplomacy import Loan
-from .diplomacy_actions import _validate_pair, accepts_contact, declare_war_state
+from .diplomacy_actions import WarDeclaration, _validate_pair, accepts_contact, active_peace, declare_war_state
 from .game_state import GameState
 from .hydrology import is_water
 from .recurring_deals import DealDirection, DealKind, DealType, RecurringDeal
@@ -20,6 +20,7 @@ from .unit_movement import store_moved_unit
 from .unit_rules import UnitDomain
 from .units import Unit
 from .visibility import update_visibility
+from .war_history import remember_losses
 from .worker_jobs import cancel_worker_job
 
 
@@ -108,7 +109,7 @@ def validate_extended_deal(game: GameState, deal: ExtendedDeal) -> CityCession |
         raise ValueError('Experimental agreements require Experimental AI mode')
     a, b = deal.requester, deal.recipient
     _validate_pair(game, a, b)
-    if deal.kind not in ("peace", "passage", "joint_war", "loan", "defense", "non_aggression"):
+    if deal.kind not in ("peace", "passage", "joint_war", "sponsor_war", "loan", "defense", "non_aggression"):
         raise ValueError("Unknown extended treaty")
     pa, pb = game.players[a], game.players[b]
     if deal.duration <= 0 or a not in pb.contacts or b not in pa.contacts:
@@ -116,7 +117,7 @@ def validate_extended_deal(game: GameState, deal: ExtendedDeal) -> CityCession |
     if not accepts_contact(game, a, b) or not accepts_contact(game, b, a):
         raise ValueError("Both sides must be willing to meet")
     validate_deal(game, TradeDeal(a, b, TradeOffer(), TradeOffer()) if deal.kind == "loan" else to_trade(deal))
-    if (deal.city and deal.kind != "peace") or (deal.opponent is not None and deal.kind != "joint_war"):
+    if (deal.city and deal.kind != "peace") or (deal.opponent is not None and deal.kind not in ("joint_war", "sponsor_war")):
         raise ValueError("Terms do not match the treaty")
     if deal.kind == "loan":
         if (not 0 < deal.gold <= pb.gold or not deal.gold <= deal.repayment <= 2 * deal.gold
@@ -145,6 +146,16 @@ def validate_extended_deal(game: GameState, deal: ExtendedDeal) -> CityCession |
                                                  and item.against == rival and item.is_active(game.turn)
                                                  for item in relation.deals))):
             raise ValueError("Joint war conflicts with an existing war commitment")
+    if deal.kind == "sponsor_war":
+        rival = deal.opponent
+        if rival is None or rival in (a, b) or rival not in pa.contacts or rival not in pb.contacts:
+            raise ValueError("Both participants must know the target of a sponsored war")
+        _validate_pair(game, b, rival)
+        relation = game.diplomacy.relationships.get((b, rival))
+        if (deal.gold < 0 or game.diplomacy.at_war(a, rival) or game.diplomacy.at_war(b, rival)
+                or game.diplomacy.locked_peace(a, rival) or game.diplomacy.locked_peace(b, rival)
+                or active_peace(game, b, rival) or (relation is not None and relation.mutual_protection)):
+            raise ValueError("Sponsored war conflicts with an existing commitment")
     if deal.city:
         seller, buyer = (a, b) if deal.city > 0 else (b, a)
         city = next((city for city in game.cities if city.id == abs(deal.city) - 1), None)
@@ -154,18 +165,17 @@ def validate_extended_deal(game: GameState, deal: ExtendedDeal) -> CityCession |
     return None
 
 
-def active_peace(game: GameState, first: int, second: int) -> bool:
-    for pair in ((first, second), (second, first)):
-        relation = game.diplomacy.relationships.get(pair)
-        if relation is not None and any(
-            deal.kind == DealKind.PEACE and deal.duration > 0
-            and deal.start <= game.turn < deal.start + deal.duration for deal in relation.deals
-        ):
-            return True
-    return False
+def sponsor_war_state(game: GameState, deal: ExtendedDeal, *, rng: Random) -> tuple[GameState, WarDeclaration]:
+    if deal.kind != "sponsor_war" or deal.opponent is None:
+        raise ValueError("A sponsored war requires a target")
+    validate_extended_deal(game, deal)
+    game = execute_deal_state(game, to_trade(deal))
+    return declare_war_state(game, deal.recipient, deal.opponent, rng=rng)
 
 
 def execute_extended_deal(game: GameState, deal: ExtendedDeal, *, rng: Random) -> GameState:
+    if deal.kind == "sponsor_war":
+        return sponsor_war_state(game, deal, rng=rng)[0]
     cession = validate_extended_deal(game, deal)
     a, b = deal.requester, deal.recipient
     if deal.kind == "loan":
@@ -208,6 +218,7 @@ def execute_extended_deal(game: GameState, deal: ExtendedDeal, *, rng: Random) -
                 unit.fortified = unit.transported_by is not None
                 unit.facing_override = None
                 game = store_moved_unit(game, unit)
+        game = remember_losses(game, city.owner, buyer, cities=1)
         city.owner = buyer
         city.shields_stored = 0
         city.producing_unit = None

@@ -5,6 +5,7 @@ from random import Random
 from .diplomacy import INITIAL_PEACE, Relationship
 from .game_state import GameState
 from .recurring_deals import DealDirection, DealKind, DealType, RecurringDeal
+from .war_history import remember_war
 
 
 def _validate_pair(game: GameState, left: int, right: int) -> None:
@@ -65,6 +66,21 @@ class WarDeclaration:
     refuse_contact_until_turn: int
 
 
+MIN_WAR_TURNS = 4
+
+
+def experimental_war_age(game: GameState, first: int, second: int) -> int:
+    """Use the declared date, or the negotiation deadline in an older save."""
+    memory = game.diplomacy.war_memories.get((first, second))
+    if memory is not None and memory.ended is None:
+        return max(0, game.turn - memory.started)
+    deadlines = [relation.refuse_contact_until_turn for pair in ((first, second), (second, first))
+                 if (relation := game.diplomacy.relationships.get(pair)) is not None
+                 and relation.at_war and relation.refuse_contact_until_turn >= 0]
+    started = max(0, min(deadlines, default=MIN_WAR_TURNS) - MIN_WAR_TURNS)
+    return max(0, game.turn - started)
+
+
 def declare_war_state(game: GameState, aggressor: int, defender: int, *, rng: Random) -> tuple[GameState, WarDeclaration]:
     _validate_pair(game, aggressor, defender)
     diplomacy = game.diplomacy
@@ -77,7 +93,7 @@ def declare_war_state(game: GameState, aggressor: int, defender: int, *, rng: Ra
     sneak = any(unit.owner == aggressor and (unit.x, unit.y) in known
                 and owners.get(game.ownership.get((unit.x, unit.y), -1)) == defender
                 for unit in game.units)
-    refusal = game.turn + rng.randrange(5, 16 if sneak else 12)
+    refusal = game.turn + (MIN_WAR_TURNS if diplomacy.experimental else rng.randrange(5, 16 if sneak else 12))
     game = establish_contact_state(game, aggressor, defender)
     diplomacy = game.diplomacy
     outgoing = diplomacy.relationships[aggressor, defender]
@@ -96,6 +112,8 @@ def declare_war_state(game: GameState, aggressor: int, defender: int, *, rng: Ra
             relationship.war_declaration_with_passage_count += int(broke_passage)
             relationship.was_sneak_attacked = sneak
             relationship.refuse_contact_until_turn = refusal
+        elif diplomacy.experimental:
+            relationship.refuse_contact_until_turn = refusal
         else:
             # Preserve the current engine's absolute-turn halving.
             relationship.refuse_contact_until_turn = refusal // 2
@@ -103,12 +121,25 @@ def declare_war_state(game: GameState, aggressor: int, defender: int, *, rng: Ra
     game.players[aggressor].turns_until_priority_reevaluation = 0
     game.players[defender].turns_until_priority_reevaluation = 0
     game.diplomacy = diplomacy
+    if diplomacy.experimental:
+        game = remember_war(game, aggressor, defender)
     return game, WarDeclaration(aggressor, defender, sneak, broke_passage, refusal)
 
 
 def declare_war(game: GameState, aggressor: int, defender: int, *, rng: Random) -> WarDeclaration:
     _, declaration = declare_war_state(game, aggressor, defender, rng=rng)
     return declaration
+
+
+def active_peace(game: GameState, first: int, second: int) -> bool:
+    for pair in ((first, second), (second, first)):
+        relation = game.diplomacy.relationships.get(pair)
+        if relation is not None and any(
+            deal.kind == DealKind.PEACE and deal.duration > 0
+            and deal.start <= game.turn < deal.start + deal.duration for deal in relation.deals
+        ):
+            return True
+    return False
 
 
 def honor_mutual_protection(game: GameState, aggressor: int, defender: int,
@@ -134,6 +165,8 @@ def honor_mutual_protection_state(game: GameState, aggressor: int, defender: int
         pact = game.diplomacy.relationships.get((defender, ally))
         if (pact is None or not pact.mutual_protection or game.diplomacy.at_war(ally, defender)
                 or game.diplomacy.at_war(ally, aggressor) or game.diplomacy.locked_peace(ally, aggressor)):
+            continue
+        if game.diplomacy.experimental and active_peace(game, ally, aggressor):
             continue
         game, declaration = declare_war_state(game, ally, aggressor, rng=rng)
         if game.diplomacy.experimental and any(deal.kind == DealKind.DEFENSIVE_PACT and deal.is_active(game.turn)

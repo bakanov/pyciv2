@@ -3,6 +3,7 @@ from typing import Any
 
 from civ3_ai.diplomacy_planner import Briefing
 from civ3_ai.league_ai import LeagueCivilizationAI, TreatyOffer
+from civ3_ai.leader_personality import leader_emotions
 from civ3_ai.loan_terms import installment, lender_quote, loan_proposal_prior, with_loan_fee
 from openciv3.diplomacy_actions import accepts_contact
 from openciv3.extended_deals import ExtendedDeal, plan_city_cession, validate_extended_deal
@@ -73,8 +74,21 @@ def treaty_options(session: ConsoleSession, partner_name: str) -> dict[str, Any]
         if {loan.borrower, loan.lender} == {owner, other}:
             borrower = 'You owe' if loan.borrower == owner else f'{partner_name} owes'
             active.append(f'{borrower} {loan.remaining} gold · up to {loan.amount_due} per turn')
+    attitude = ''
+    ai = session.controller.ai
+    if isinstance(ai, LeagueCivilizationAI) and other in ai.personalities:
+        emotions = leader_emotions(Briefing(game, other), owner, ai.personality(game, other))
+        if emotions.anger > 0.6 or any(rival == other for rival, _ in ai.hostility_toward_human(game)):
+            attitude = 'Hostile'
+        elif emotions.fear > 0.4 or emotions.trust < -0.2:
+            attitude = 'Wary'
+        elif emotions.trust > 0.28:
+            attitude = 'Friendly'
+        else:
+            attitude = 'Reserved'
     return {'partner': other, 'name': partner_name, 'turn': game.turn,
             'standing': game.diplomacy.standing(other), 'your_standing': game.diplomacy.standing(owner),
+            'attitude': attitude,
             'gold': game.players[owner].gold, 'partner_gold': game.players[other].gold,
             'kinds': [[kind, 'Offer a Loan' if kind == 'lend' else LABELS[kind]] for kind in choices],
             'cities': cities, 'targets': [[index, names[index].name] for index in targets], 'active': active}

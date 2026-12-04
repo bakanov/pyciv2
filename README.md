@@ -95,6 +95,14 @@ with the same graphical frontend. Choose **No** for the standard game. The
 experimental mode uses Python 3.13 or newer. For a scripted launch, pass
 `--experimental-ai` or `--standard-ai` after `--`.
 
+Open **Preferences** and use **AI aggressiveness** to choose **Less aggressive**,
+**Balanced**, or **More aggressive**. Balanced keeps the calibrated war pace.
+The other presets adjust the roll that rivals use to start or sponsor an eligible
+war by 12% in either direction, and slightly shift how much ongoing wars deter new
+ones. The main-menu choice is the default for new campaigns. Change the current
+campaign from **Game Menu → Preferences** during your turn. Its choice is stored
+with its save.
+
 The experiment combines the 52-weight policies from the 5,000-match league
 with the STRIPS diplomacy planner. In **Diplomacy**, open **Treaties & Loans**
 to quote a loan, make a pact, recruit a partner for war, request passage, or
@@ -102,6 +110,18 @@ negotiate a peace settlement. The quote shows principal, interest, total
 repayment, and installments. Peace can include gold and a noncapital city.
 The panel shows reputation and any outstanding loan between the two sides.
 Open saves made in this mode by choosing **Yes** at launch.
+
+Every game with AI opponents has an aggressive rival. In games with several
+opponents, manipulative leaders can recruit neighbors into wars while staying
+at peace themselves. Leaders have stable traits that shape how fear, anger,
+and trust affect deals and local campaigns. Their moods change over time.
+The military advisor reports growing hostility, and the treaty panel shows
+the other leader's negotiating stance.
+
+Leaders remember military losses, lost towns, and peace payments against
+each opponent. A crushing defeat discourages another campaign for many
+turns. A narrow defeat can motivate a vengeful leader once their army and
+economy have recovered. These memories carry across Experimental AI saves.
 
 At peace, units need Right of Passage to enter another civilization's
 territory. Once you have contact, you can request passage from the Diplomacy

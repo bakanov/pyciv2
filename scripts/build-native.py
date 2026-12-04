@@ -69,13 +69,15 @@ def initialize_optional_diplomacy(stage: Path) -> None:
     initializer = re.compile(r"(py__openciv3__diplomacy__Diplomacy\s*\{)([^}]*)(\})")
     match, = initializer.finditer(bridge)
     fields = match.group(2)
-    if "experimental:" in fields:
-        return
     anchor = re.search(r"(?m)^([ \t]*)relationships,[ \t]*\n", fields)
     if anchor is None:
         raise ValueError("The generated standard save initializer has changed")
     indent = anchor.group(1)
-    defaults = f"{indent}experimental: false,\n{indent}reputation: Default::default(),\n{indent}loans: Vec::new(),\n"
+    optional = (("experimental", "false"), ("reputation", "Default::default()"),
+                ("loans", "Vec::new()"), ("war_memories", "Default::default()"))
+    defaults = "".join(f"{indent}{name}: {value},\n" for name, value in optional if f"{name}:" not in fields)
+    if not defaults:
+        return
     end = match.start(2) + anchor.end()
     modified = path.with_suffix(".rs.tmp")
     modified.write_text(bridge[:end] + defaults + bridge[end:], encoding="utf-8")

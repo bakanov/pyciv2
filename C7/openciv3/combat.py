@@ -16,6 +16,7 @@ from .unit_animation import CombatReplay, UnitActionReplay, record_combat
 from .unit_rules import UnitAbility, UnitDomain
 from .units import Unit
 from .victory import score_unit_defeat_state
+from .war_history import remember_losses, unit_strength
 
 
 class CombatOutcome(Enum):
@@ -244,6 +245,9 @@ def fight_state(game: GameState, attacker: Unit, defender: Unit, *, rng: Random)
     game, captured, captured_cargo = _capture_defeated_unit(game, survivor, dead, rng)
     if captured_cargo and replay is not None:
         replay = replace(replay, captured_ship=dead.id)
+    if game.diplomacy.experimental and dead.owner > 0 and survivor.owner > 0:
+        losses = unit_strength(game, dead) + sum(unit_strength(game, unit) for unit in captured_cargo)
+        game = remember_losses(game, dead.owner, survivor.owner, forces=losses)
     game, removal = remove_units_state(game, (dead, *captured_cargo))
     return game, CombatResult(outcome, rounds, fired, hit, promotion, removal, wars, captured, age_started,
                         attacker_state=attacker, defender_state=defender, replay=replay, captured_ship=bool(captured_cargo))

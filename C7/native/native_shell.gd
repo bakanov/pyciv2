@@ -710,6 +710,20 @@ func autosave_count() -> int:
     return clampi(int(preferences.get_value("game", "autosave_count", 5)), 0, 99)
 
 
+func default_ai_aggressiveness() -> String:
+    return str(preferences.get_value("game", "ai_aggressiveness", "balanced"))
+
+
+func ai_aggressiveness(in_campaign: bool, selection := "") -> Dictionary:
+    if in_campaign:
+        var response: Variant = JSON.parse_string(game.advisor_interface("experimental-aggressiveness", selection))
+        return response if response is Dictionary else {"error": "Could not read the campaign's AI settings."}
+    if not selection.is_empty():
+        set_preference("game", "ai_aggressiveness", selection)
+        OS.set_environment("OPENCIV3_AI_AGGRESSIVENESS", selection)
+    return {"level": default_ai_aggressiveness(), "editable": true}
+
+
 func show_preferences(parent: Node) -> void:
     if parent.has_node("PreferencesPanel") or campaign_dialog_visible():
         return
@@ -718,6 +732,7 @@ func show_preferences(parent: Node) -> void:
     var panel := PREFERENCES.new()
     panel.name = "PreferencesPanel"
     panel.shell = self
+    panel.in_campaign = parent == native_interface
     if parent == native_interface:
         panel.closed.connect(native_interface.hide)
     parent.add_child(panel)
@@ -2046,6 +2061,7 @@ func enable_experimental_ai() -> void:
     OS.set_environment("OPENCIV3_REFERENCE_PYTHON", interpreter)
     OS.set_environment("OPENCIV3_REFERENCE_ROOT", reference_root)
     OS.set_environment("OPENCIV3_EXPERIMENTAL_AI", "1")
+    OS.set_environment("OPENCIV3_AI_AGGRESSIVENESS", default_ai_aggressiveness())
     OS.set_environment("OPENCIV3_AI_MODE_CHOSEN", "1")
     experimental_ai = true
     if is_instance_valid(save_dialog):
@@ -2075,11 +2091,11 @@ func show_ai_mode_picker() -> void:
 
 func _ready() -> void:
     var arguments := OS.get_cmdline_user_args()
+    preferences.load(PREFERENCES_FILE)
     if arguments.has("--standard-ai"):
         OS.unset_environment("OPENCIV3_EXPERIMENTAL_AI")
     elif arguments.has("--experimental-ai") or OS.get_environment("OPENCIV3_EXPERIMENTAL_AI") == "1":
         enable_experimental_ai()
-    preferences.load(PREFERENCES_FILE)
     for channel: String in PREFERENCES.CHANNELS:
         apply_audio_volume(channel, audio_volume(channel))
     for button in $CanvasLayer.find_children("*", "Button", true, false):

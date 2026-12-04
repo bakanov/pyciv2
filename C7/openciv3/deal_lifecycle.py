@@ -3,6 +3,7 @@ from .diplomacy import grants_passage
 from .diplomacy_actions import _validate_pair, establish_contact_state
 from .game_state import GameState
 from .recurring_deals import RecurringDeal, DealKind, DealDirection
+from .war_history import remember_peace
 
 
 def register_deal_state(game: GameState, left: int, right: int, deal: RecurringDeal) -> GameState:
@@ -54,6 +55,8 @@ def register_deal_state(game: GameState, left: int, right: int, deal: RecurringD
                 if reverse is not None:
                     diplomacy.relationships[partner, signer] = reverse
     game.diplomacy = diplomacy
+    if at_war and diplomacy.experimental:
+        game = remember_peace(game, left, right)
     return game
 
 

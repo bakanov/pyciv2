@@ -21,6 +21,9 @@ func build(host: Control, frame: CenterContainer, data: Dictionary, preferred: S
     menu = frame
     terms = data
     menu.body.add_child(menu.label("Your reputation %d · %s %d" % [terms.your_standing, terms.name, terms.standing]))
+    var attitude := str(terms.get("attitude", ""))
+    if not attitude.is_empty():
+        menu.body.add_child(menu.label("Negotiating stance · " + attitude))
     for treaty in terms.active:
         menu.body.add_child(menu.label(str(treaty)))
     menu.action(menu.footer, "Back to Diplomacy", interface.shell.show_diplomacy.bind(str(terms.name)))

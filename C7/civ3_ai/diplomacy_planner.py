@@ -247,7 +247,10 @@ def ranked_goals(brief: Briefing, war_checks: dict[int, tuple[float, str]] | Non
                 score -= 35
             goals.append(Goal(PEACE, partner, score))
         else:
-            score, evidence = brief.offensive_position(partner)
+            if war_checks is not None and partner in war_checks:
+                score, evidence = war_checks[partner]
+            else:
+                score, evidence = brief.offensive_position(partner)
             if war_checks is not None:
                 war_checks[partner] = score, evidence
             goals.append(Goal(WAR, partner, score))

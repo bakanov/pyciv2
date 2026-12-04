@@ -169,6 +169,7 @@ def advance_combat_plan(game: GameState, unit: Unit, plan: CombatPlan, *, rng: R
 
 def advance_combat_plan_state(
     game: GameState, unit: Unit, plan: CombatPlan, *, rng: Random,
+    target_points: frozenset[tuple[int, int]] | None = None,
 ) -> tuple[GameState, CombatStep]:
     """Execute one step; retain exhausted plans, retire stale or blocked plans.
 
@@ -181,6 +182,9 @@ def advance_combat_plan_state(
     origin = game.world.tile_at(unit.x, unit.y)
     if target is None or origin is None or origin == target:
         return game, CombatStep(None)
+    if (target_points is not None and plan.path.destination not in target_points
+            and not _known_camp(game, unit.owner, target)):
+        return game, CombatStep(None)
     kind = game.scenario.rules.units[unit.prototype]
     naval = kind.domain == UnitDomain.SEA
     if naval and not _can_attack_at_sea(game, unit):
@@ -189,7 +193,7 @@ def advance_combat_plan_state(
         return game, CombatStep(None)
     if len(plan.path.steps) > 1 and any(any(_enemies(game, unit, neighbor))
             or _known_camp(game, unit.owner, neighbor) for neighbor in game.world.neighbors(origin)):
-        replacement = plan_combat(game, unit)
+        replacement = plan_combat(game, unit, target_points=target_points)
         if replacement is not None and replacement.path.destination != plan.path.destination:
             plan = replacement
     path = repair_path(game, unit, plan.path)
