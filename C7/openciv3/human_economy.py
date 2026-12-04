@@ -22,7 +22,7 @@ class HumanEconomy:
         game = self.controller.game
         human = self.controller.human_turn
         player = game.players[game.human_player]
-        if (game.observer_mode or human is None or human.defeated or human.turn != turn or game.turn != turn
+        if (game.automating_player or human is None or human.defeated or human.turn != turn or game.turn != turn
                 or player.has_played_current_turn):
             raise ValueError('Spending changes require your current turn')
         return player

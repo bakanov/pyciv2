@@ -349,10 +349,11 @@ func show_game_menu() -> void:
     var report: Button = menu.action(menu.body, report_caption, show_turn_report)
     report.disabled = shell.turn_report.is_empty()
     if shell.unit_data.get("observer", false):
-        if shell.observer_turns_remaining > 0:
-            menu.action(menu.body, "Pause Fast Forward", pause_observer)
-        elif shell.unit_data.get("observer_ready", false):
-            menu.action(menu.body, "Fast Forward…", show_observer_setup.bind(false))
+        if not is_instance_valid(shell.autopilot):
+            if shell.observer_turns_remaining > 0:
+                menu.action(menu.body, "Pause Fast Forward", pause_observer)
+            elif shell.unit_data.get("observer_ready", false):
+                menu.action(menu.body, "Fast Forward…", show_observer_setup.bind(false))
         menu.action(menu.body, "Resume Playing", shell.set_observer_mode.bind(false))
     elif shell.unit_data.get("active", false) and shell.unit_data.get("victory", {}).is_empty():
         menu.action(menu.body, "Observer Mode…", show_observer_setup.bind(true))

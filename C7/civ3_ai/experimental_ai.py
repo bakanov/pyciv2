@@ -1,6 +1,7 @@
 """Install the optional learned controller on a reference game session."""
 from dataclasses import replace
 from functools import cache
+from itertools import cycle
 from pathlib import Path
 from random import Random
 
@@ -10,6 +11,7 @@ from openciv3.turn_controller import TurnController
 from openciv3.war_history import remember_war
 
 from .league_ai import LeagueCivilizationAI
+from .campaign_planner import CampaignPlanner
 from .league_policy import LeaguePolicy, load_policies
 from .war_diplomacy import Aggressiveness, assign_leader_personalities
 from .war_strategy import WarStrategy
@@ -42,13 +44,17 @@ def enable_experimental_ai(controller: TurnController, *, aggressiveness: Aggres
     ai = controller.ai
     if aggressiveness is None:
         aggressiveness = ai.aggressiveness if isinstance(ai, LeagueCivilizationAI) else Aggressiveness.BALANCED
-    policies = list(finalists())
+    ranked = finalists()
+    # The shipped catalogue is in held-out league ranking order.
+    viewer_policy = ranked[0] if game.autopilot_mode else None
+    policies = list(ranked[1:] or ranked) if viewer_policy is not None else list(ranked)
     Random(game.seed ^ 0xC719).shuffle(policies)
     owners = [player.civilization for player in game.players_in_order()
               if player.included and not player.barbarian and not game.is_human_controlled(player)]
     assignments = {}
-    for index, owner in enumerate(owners):
-        policy = policies[index % len(policies)]
+    opponents = cycle(policies)
+    for owner in owners:
+        policy = viewer_policy if viewer_policy is not None and owner == game.human_player else next(opponents)
         strategy = policy.war_strategy or civilization_strategy(game.scenario.civilizations[owner])
         assignments[owner] = replace(policy, war_strategy=strategy)
     game.diplomacy.experimental = True
@@ -63,4 +69,4 @@ def enable_experimental_ai(controller: TurnController, *, aggressiveness: Aggres
     controller.game = game
     controller.ai = LeagueCivilizationAI(plans=ai.plans, strategy_updates=ai.strategy_updates,
                                         policies=assignments, personalities=assign_leader_personalities(game, owners),
-                                        aggressiveness=aggressiveness)
+                                        aggressiveness=aggressiveness, campaign_planner=CampaignPlanner.discover())

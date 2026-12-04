@@ -126,6 +126,12 @@ layout_mode = 2
 alignment = 0
 text = "Quick Start"
 
+[node name="Autopilot" type="Button" parent="Control/Background/PanelContainer/MarginContainer/MainMenuContainer"]
+custom_minimum_size = Vector2(200, 36)
+layout_mode = 2
+alignment = 0
+text = "Autopilot Mode"
+
 [node name="LoadGame" type="Button" parent="Control/Background/PanelContainer/MarginContainer/MainMenuContainer"]
 custom_minimum_size = Vector2(200, 36)
 layout_mode = 2
@@ -234,6 +240,7 @@ autowrap_mode = 3
 
 [connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/MainMenuContainer/NewGame" to="." method="new_game"]
 [connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/MainMenuContainer/QuickStart" to="." method="quick_start"]
+[connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/MainMenuContainer/Autopilot" to="." method="start_autopilot"]
 [connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/MainMenuContainer/LoadGame" to="." method="open_saves"]
 [connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/MainMenuContainer/LoadScenario" to="." method="open_scenarios"]
 [connection signal="pressed" from="Control/Background/PanelContainer/MarginContainer/MainMenuContainer/LocateMedia" to="." method="locate_media"]

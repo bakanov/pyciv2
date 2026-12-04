@@ -14,13 +14,16 @@ from openciv3.game_state import GameState
 from openciv3.player_economy import loan_payment_due
 from openciv3.players import Player
 from openciv3.recurring_deals import DealKind
-from openciv3.trading import TradeDeal, execute_deal_state
-from openciv3.unit_entry import can_defend_on_land
+from openciv3.trading import TradeDeal, validate_deal
+from openciv3.unit_entry import can_defend_on_land, can_escort_settler
+from openciv3.unit_missions import plan_settler
 from openciv3.unit_movement import MoveResult
+from openciv3.unit_rules import UnitOrder
 from openciv3.units import Unit
 from openciv3.world import Tile
 
 from .civilization_ai import AITradePause, AIUnitTurn, CivilizationAI, UnitPlan
+from .campaign_planner import CampaignPlanner, StrategicOffer
 from .combat_ai import CombatPlan, advance_combat_plan_state, plan_combat
 from .decision_noise import DEFAULT_DECISION_NOISE, decision_jitter
 from .defender_ai import defend_in_place, plan_city_defense
@@ -35,6 +38,7 @@ from .peace_terms import (
     REFERENCE_GOLD, RESERVE, peace_budget, peace_features, peace_offers, peace_response_prior,
     peace_terms_value, treaty_price_unit, war_weariness,
 )
+from .production_ai import ProductionChoice
 from .strategic_ai import StrategyUpdate, reevaluate_priorities_state
 from .war_diplomacy import (
     Aggressiveness, Campaign, campaign, first_human_conflict, known_frontiers, opening_grace, territorial_contacts, war_draw,
@@ -158,6 +162,8 @@ class LeagueCivilizationAI(CivilizationAI):
     campaign_enemies: dict[int, frozenset[int]] = field(default_factory=dict)
     last_hostility_warning: int = -4
     aggressiveness: Aggressiveness = Aggressiveness.BALANCED
+    campaign_planner: CampaignPlanner | None = None
+    observed_agreements: list[tuple[TradeDeal | ExtendedDeal, str | None]] = field(default_factory=list, init=False, repr=False)
     _human_proposal: AITradePause | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -166,7 +172,28 @@ class LeagueCivilizationAI(CivilizationAI):
 
     def war_strategy_for(self, owner: int) -> WarStrategy | None:
         policy = self.policies.get(owner)
-        return policy.war_strategy if policy is not None else None
+        strategy = policy.war_strategy if policy is not None else None
+        active = self.campaign_planner.commitments.get(owner) if self.campaign_planner is not None else None
+        if active is not None and not active.failed and active.deployment is not None:
+            strategy = strategy or WarStrategy(0.45, 0.45)
+            if active.deployment.defensive:
+                return WarStrategy(max(0.4, strategy.military_share), 0.0)
+            return WarStrategy(max(0.55, strategy.military_share), max(0.65, strategy.offensive_bias))
+        return strategy
+
+    def production_commitments(self) -> dict[int, ProductionChoice]:
+        if self.campaign_planner is None:
+            return {}
+        return {active.queue[0]: active.queue[1] for active in self.campaign_planner.commitments.values()
+                if not active.failed and active.queue is not None}
+
+    def production_results(self, completed: tuple[tuple[int, str, int], ...], cuts: tuple[int, ...]) -> None:
+        if self.campaign_planner is not None:
+            self.campaign_planner.completed(completed, cuts)
+
+    def treasury_reserve(self, owner: int) -> int | None:
+        active = self.campaign_planner.commitments.get(owner) if self.campaign_planner is not None else None
+        return active.reserve if active is not None and not active.failed else None
 
     def take_treaty_offer(self) -> AITradePause | None:
         proposal = self._human_proposal
@@ -191,7 +218,7 @@ class LeagueCivilizationAI(CivilizationAI):
                        and not game.diplomacy.at_war(owner, human)), key=lambda item: (-item[1], item[0]))
 
     def take_hostility_warning(self, game: GameState) -> int | None:
-        if game.observer_mode or game.players[game.human_player].defeated or game.turn < self.last_hostility_warning + 4:
+        if game.automating_player or game.players[game.human_player].defeated or game.turn < self.last_hostility_warning + 4:
             return None
         for rival, _ in self.hostility_toward_human(game):
             if rival not in self.reported_threats:
@@ -218,7 +245,14 @@ class LeagueCivilizationAI(CivilizationAI):
             cities = {city.id for city in game.cities if city.owner == unit.owner}
             return frozenset(point for point, claim in game.ownership.items() if claim in cities)
         if unit.owner in self.personalities:
-            return siege_targets(game, unit, self.personality(game, unit.owner))
+            targets = siege_targets(game, unit, self.personality(game, unit.owner))
+            active = self.campaign_planner.commitments.get(unit.owner) if self.campaign_planner is not None else None
+            if (active is not None and not active.failed and active.deployment is not None
+                    and active.deployment.target is not None and targets is not None):
+                cities = {city.id for city in game.cities if city.owner == active.deployment.target}
+                front = frozenset(point for point in targets if game.ownership.get(point) in cities)
+                return front or targets
+            return targets
         return None
 
     def _step_without_contacts(self, game: GameState, unit: Unit, plan: UnitPlan,
@@ -232,7 +266,7 @@ class LeagueCivilizationAI(CivilizationAI):
         return super()._step_without_contacts(game, unit, plan, rng)
 
     def play_movement(self, game: GameState, owner: int, *, rng: Random,
-                      automated_human: bool = False) -> tuple[AIUnitTurn, ...]:
+                      automated_human: bool = False, held_units: frozenset[int] = frozenset()) -> tuple[AIUnitTurn, ...]:
         if owner in self.personalities:
             rivals = frozenset(rival for rival in game.players[owner].contacts
                                if rival > 0 and not game.players[rival].defeated and game.diplomacy.at_war(owner, rival))
@@ -242,7 +276,30 @@ class LeagueCivilizationAI(CivilizationAI):
                     if unit.owner == owner and land_soldier(game, unit):
                         unit.fortified = False
                         game, _ = self._clear(game, unit)
-        return super().play_movement(game, owner, rng=rng, automated_human=automated_human)
+        active = self.campaign_planner.commitments.get(owner) if self.campaign_planner is not None else None
+        if active is not None and not active.failed and active.plan.destination is not None:
+            city = next((town for town in game.cities if town.owner == owner and town.id == active.plan.origin), None)
+            if city is not None and not any((town.x, town.y) == active.plan.destination for town in game.cities):
+                local = [unit for unit in game.units if unit.owner == owner and (unit.x, unit.y) == (city.x, city.y)]
+                guards = [unit for unit in local if unit.escorting is None and can_defend_on_land(game, unit)]
+                settlers = [unit for unit in local if unit.transported_by is None
+                            and game.scenario.rules.units[unit.prototype].orders & UnitOrder.BUILD_CITY]
+                ready = active.current < len(active.plan.steps) and active.plan.steps[active.current].kind == 'settle'
+                if settlers and ready:
+                    settler = settlers[0]
+                    if settler.settler_mission is None or settler.settler_mission.destination != active.plan.destination:
+                        if settler.settler_mission is None or settler.settler_mission.escort is None:
+                            settler.settler_mission = plan_settler(game, settler, preferred=active.plan.destination)
+                            if settler.settler_mission.destination != active.plan.destination:
+                                settler.settler_mission = None
+                                active.failed = True
+                else:
+                    held_units |= frozenset(unit.id for unit in settlers if unit.settler_mission is None or unit.settler_mission.escort is None)
+                    if len(guards) >= 2:
+                        spare = next((unit for unit in guards if can_escort_settler(game, unit)), None)
+                        if spare is not None:
+                            self.plans[spare.id] = defend_in_place(spare)
+        return super().play_movement(game, owner, rng=rng, automated_human=automated_human, held_units=held_units)
 
     def choose_plan_state(self, game: GameState, unit: Unit) -> tuple[GameState, UnitPlan | None]:
         rivals = self.campaign_enemies.get(unit.owner)
@@ -433,7 +490,7 @@ class LeagueCivilizationAI(CivilizationAI):
             if opportunity is None:
                 continue
             pressure = opportunity.pressure
-            if rival == game.human_player and game.turn >= 14 and not game.observer_mode:
+            if game.is_human_controlled(game.players[rival]) and game.turn >= 14:
                 self.threats[owner] = game.turn, pressure
             if not opportunity.attack or opening_grace(game, rival):
                 continue
@@ -446,12 +503,12 @@ class LeagueCivilizationAI(CivilizationAI):
                 viable[rival] = 2.8 + max(-0.45, min(1.4, gain)) + pressure / 62
         return viable
 
-    def _sponsored_campaign(
-        self, brief: Briefing, frontiers: dict[int, list[Tile]], rng: Random, availability: float,
-    ) -> tuple[GameState, WarDeclaration | None]:
+    def _sponsorship(
+        self, brief: Briefing, frontiers: dict[int, list[Tile]], availability: float,
+    ) -> StrategicOffer | None:
         game, owner = brief.game, brief.owner
         if game.turn < 7 or (game.turn + owner) % 8 != 0 or availability == 0:
-            return game, None
+            return None
         neighbors = {rival for rival, tiles in frontiers.items()
                      if any(brief.nearby(tile, brief.centers[owner]) for tile in tiles)
                      and rival not in brief.wars}
@@ -483,19 +540,26 @@ class LeagueCivilizationAI(CivilizationAI):
                 appeal = self._deal_score(brief, deal, 69 + min(20, opportunity.defense) - payment, proposing=True)
                 if appeal > 0 and (best is None or appeal > best[0]):
                     best = appeal, deal
-        if best is None:
-            return game, None
-        deal = best[1]
-        game, declaration = sponsor_war_state(game, deal, rng=rng)
-        self._record_agreement(deal)
+        return StrategicOffer(best[0], treaty=best[1]) if best is not None else None
+
+    def _sponsored_campaign(self, brief: Briefing, frontiers: dict[int, list[Tile]], rng: Random,
+                            availability: float) -> tuple[GameState, WarDeclaration | None]:
+        proposal = self._sponsorship(brief, frontiers, availability)
+        if proposal is None or proposal.treaty is None:
+            return brief.game, None
+        game, declaration = sponsor_war_state(brief.game, proposal.treaty, rng=rng)
+        self._record_agreement(game, proposal.treaty)
         return game, declaration
 
     def _execute_treaty(self, game: GameState, deal: ExtendedDeal, rng: Random) -> GameState:
         game = execute_extended_deal(game, deal, rng=rng)
-        self._record_agreement(deal)
+        self._record_agreement(game, deal)
         return game
 
-    def _record_agreement(self, deal: ExtendedDeal) -> None:
+    def _record_agreement(self, game: GameState, deal: ExtendedDeal) -> None:
+        if game.autopilot_mode and game.human_player in (deal.requester, deal.recipient):
+            city_name = next((city.name for city in game.cities if city.id == abs(deal.city) - 1), None) if deal.city else None
+            self.observed_agreements.append((deal, city_name))
         self.events[deal.kind] += 1
         if deal.kind == "loan":
             record_loan(self.events, deal)
@@ -509,13 +573,24 @@ class LeagueCivilizationAI(CivilizationAI):
         if not (deal.city or deal.gold):
             self.events["peace_white"] += 1
 
+    def _execute_ai_trade(self, game: GameState, deal: TradeDeal) -> GameState:
+        game = super()._execute_ai_trade(game, deal)
+        if game.autopilot_mode and game.human_player in (deal.proposer, deal.recipient):
+            self.observed_agreements.append((deal, None))
+        return game
+
     def negotiate_treaty(self, game: GameState, deal: ExtendedDeal, *, rng: Random) -> GameState | None:
         validate_extended_deal(game, deal)
         if game.is_human_controlled(game.players[deal.recipient]):
             raise ValueError("The recipient must be AI-controlled")
-        if self._rate_response(Briefing(game, deal.requester), deal, {}) <= 0:
+        if not self.accepts_treaty(game, deal):
             return None
         return self._execute_treaty(game, deal, rng)
+
+    def accepts_treaty(self, game: GameState, deal: ExtendedDeal) -> bool:
+        score = self._rate_response(Briefing(game, deal.requester), deal, {})
+        return score > 0 and (self.campaign_planner is None or
+                              self.campaign_planner.assess_offer(game, deal.recipient, deal, score))
 
     def agree_to_trade(self, game: GameState, *, counteroffer: TradeDeal | None = None) -> GameState:
         pending = self.pending_trade
@@ -529,6 +604,47 @@ class LeagueCivilizationAI(CivilizationAI):
         session.agreed = True
         return game
 
+    def respond_to_trade(self, game: GameState, *, accept: bool) -> tuple[AIUnitTurn, ...] | AITradePause:
+        waiting = self.pending_trade
+        result = super().respond_to_trade(game, accept=accept)
+        if self.campaign_planner is not None and waiting is not None:
+            self.campaign_planner.diplomacy_result(self.last_game or game, waiting.offer.proposer, accept)
+        return result
+
+    def _apply_strategic_offer(self, game: GameState, owner: int, action: StrategicOffer, rng: Random,
+                               *, recheck: bool) -> tuple[GameState, WarDeclaration | None, bool | None]:
+        """Use the rules and the recipient's policy to resolve a proposed step."""
+        try:
+            if action.war is not None:
+                game, declaration = declare_war_state(game, owner, action.war, rng=rng)
+                self.events['war'] += 1
+                return game, declaration, True
+            deal = action.treaty
+            if deal is not None:
+                validate_extended_deal(game, deal)
+                if game.is_human_controlled(game.players[deal.recipient]):
+                    self._human_proposal = TreatyOffer(to_trade(deal), deal)
+                    return game, None, None
+                if recheck and not self.accepts_treaty(game, deal):
+                    return game, None, False
+                if deal.kind == 'sponsor_war':
+                    game, declaration = sponsor_war_state(game, deal, rng=rng)
+                    self._record_agreement(game, deal)
+                    return game, declaration, True
+                return self._execute_treaty(game, deal, rng), None, True
+            embargo = action.embargo
+            assert embargo is not None
+            validate_deal(game, embargo)
+            self.events['embargo'] += 1
+            if game.is_human_controlled(game.players[embargo.recipient]):
+                self._human_proposal = AITradePause(embargo)
+                return game, None, None
+            return self._execute_ai_trade(game, embargo), None, True
+        except ValueError:
+            if not recheck:
+                raise
+            return game, None, False
+
     def evaluate_strategy(self, game: GameState, player: Player, *, rng: Random,
                           automated_human: bool) -> tuple[GameState, Player, StrategyUpdate | None]:
         owner = player.civilization
@@ -536,20 +652,29 @@ class LeagueCivilizationAI(CivilizationAI):
         if (not game.diplomacy.experimental or (policy is None and owner not in self.handwritten)
                 or game.is_human_controlled(player)):
             return super().evaluate_strategy(game, player, rng=rng, automated_human=automated_human)
+        options: list[StrategicOffer] = []
+        preferred = None
+        continuation = None
+        passage_after_peace = None
         declaration = None
         profile = self.personality(game, owner) if owner in self.personalities else None
         cadence = min(2, self.cadence) if profile is not None and game.turn < 26 else self.cadence
-        if game.turn == 0 or (game.turn + owner) % cadence == 0:
+        diplomacy_due = game.turn == 0 or (game.turn + owner) % cadence == 0
+        if diplomacy_due:
             if profile is not None:
                 game = territorial_contacts(game, owner)
             brief = Briefing(game, owner)
             war_checks: dict[int, tuple[float, str]] = {}
             viable_rivals: dict[int, float] = {}
+            sponsored = None
             if profile is not None:
                 frontiers = known_frontiers(brief)
                 availability = war_opportunity(game, self.aggressiveness) * self.aggressiveness.campaign_multiplier
                 if profile.manipulative:
-                    game, declaration = self._sponsored_campaign(brief, frontiers, rng, availability)
+                    if self.campaign_planner is None:
+                        game, declaration = self._sponsored_campaign(brief, frontiers, rng, availability)
+                    else:
+                        sponsored = self._sponsorship(brief, frontiers, availability)
                 else:
                     viable_rivals = self._live_campaigns(brief, profile, frontiers, availability)
                 war_checks = {rival: (40 * viable_rivals.get(rival, 0), 'local campaign') for rival in brief.contacts}
@@ -582,7 +707,7 @@ class LeagueCivilizationAI(CivilizationAI):
             offers = []
             planned_kinds = {PEACE: 'peace', PASSAGE: 'passage', ALLIANCE: 'joint_war'}
             responding: dict[int, Briefing] = {}
-            for deal, prior in self._offers(brief, viable_rivals) if brief.contacts and declaration is None else ():
+            for deal, prior in self._offers(brief, viable_rivals) if brief.contacts and sponsored is None and declaration is None else ():
                 human_recipient = game.is_human_controlled(game.players[deal.recipient])
                 if deal.kind == "loan" and not human_recipient:
                     quote = price_loan_request(brief, deal, responding, self.events)
@@ -602,35 +727,53 @@ class LeagueCivilizationAI(CivilizationAI):
                 self.prospects[deal.kind] += 1
                 if gain <= 0:
                     continue
-                if human_recipient or self._rate_response(brief, deal, responding) > 0:
+                if self.campaign_planner is not None or human_recipient or self._rate_response(brief, deal, responding) > 0:
                     offers.append(RatedOffer(deal, gain))
             best_war = max(viable_rivals.items(), key=lambda item: item[1], default=None)
             best_deal = max(offers, key=lambda item: item.proposal, default=None)
             embargo = None
-            if declaration is None and goal is not None and step == EMBARGO and plan_bias > max(
-                best_war[1] if best_war else 0, best_deal.proposal if best_deal else 0,
-            ):
+            if sponsored is None and declaration is None and goal is not None and step == EMBARGO and (self.campaign_planner is not None
+                    or plan_bias > max(best_war[1] if best_war else 0, best_deal.proposal if best_deal else 0)):
                 embargo = plan_embargo(brief, goal)
-            if embargo is not None:
-                if game.is_human_controlled(game.players[embargo.recipient]):
-                    self._human_proposal = AITradePause(embargo)
-                else:
-                    game = execute_deal_state(game, embargo)
-                self.events['embargo'] += 1
+            if sponsored is not None:
+                preferred = sponsored
+            elif embargo is not None:
+                preferred = StrategicOffer(plan_bias, embargo=embargo)
             elif best_deal is not None and (best_war is None or best_deal.proposal >= best_war[1]):
-                deal = best_deal.deal
-                if game.is_human_controlled(game.players[deal.recipient]):
-                    self._human_proposal = TreatyOffer(to_trade(deal), deal)
-                else:
-                    game = self._execute_treaty(game, deal, rng)
-                    if (goal is not None and len(steps) > 1 and deal.recipient == goal.partner
-                            and deal.kind == planned_kinds.get(step)):
-                        self.remaining_goals[owner] = goal
+                preferred = StrategicOffer(best_deal.proposal, treaty=best_deal.deal)
             elif best_war is not None:
-                game, declaration = declare_war_state(game, owner, best_war[0], rng=rng)
-                self.events["war"] += 1
-            elif declaration is None:
-                self.events["wait"] += 1
+                preferred = StrategicOffer(best_war[1], war=best_war[0])
+            if goal is not None and len(steps) > 1:
+                continuation = goal, planned_kinds.get(step)
+                if goal.kind == PASSAGE and steps[:2] == (PEACE, PASSAGE):
+                    passage_after_peace = goal.partner
+            options.extend(StrategicOffer(offer.proposal, treaty=offer.deal) for offer in offers)
+            options.extend(StrategicOffer(score, war=rival) for rival, score in viable_rivals.items())
+            if sponsored is not None:
+                options.append(sponsored)
+            if embargo is not None:
+                options.append(StrategicOffer(plan_bias, embargo=embargo))
+        action = preferred
+        if self.campaign_planner is not None:
+            action = self.campaign_planner.select(game, owner, options, preferred, self.decision_noise,
+                                                  passage_after_peace=passage_after_peace)
+            active = self.campaign_planner.commitments.get(owner)
+            if active is not None and not active.failed and active.queue is not None:
+                city_id, choice = active.queue
+                city = next((town for town in game.cities if town.owner == owner and town.id == city_id), None)
+                if city is not None:
+                    choice.apply(city)
+        if action is not None:
+            game, declaration, accepted = self._apply_strategic_offer(game, owner, action, rng,
+                                                                      recheck=self.campaign_planner is not None)
+            if accepted is not None and self.campaign_planner is not None:
+                self.campaign_planner.diplomacy_result(game, owner, accepted)
+            if accepted and continuation is not None and action.treaty is not None:
+                goal, kind = continuation
+                if action.treaty.recipient == goal.partner and action.treaty.kind == kind:
+                    self.remaining_goals[owner] = goal
+        elif diplomacy_due and declaration is None:
+            self.events['wait'] += 1
         game, updated, strategy = reevaluate_priorities_state(
             game, game.players[owner], rng=rng, automated_human=automated_human, opportunistic_wars=False,
         )

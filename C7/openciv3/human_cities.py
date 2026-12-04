@@ -63,7 +63,7 @@ class HumanCities:
         game = self.controller.game
         turn = self.controller.human_turn
         city = next((city for city in game.cities if city.id == request.city), None)
-        if (game.observer_mode or turn is None or turn.defeated or turn.turn != request.turn or game.turn != request.turn
+        if (game.automating_player or turn is None or turn.defeated or turn.turn != request.turn or game.turn != request.turn
                 or game.players[game.human_player].has_played_current_turn
                 or city is None or city.owner != game.human_player or city.size <= 0):
             raise ValueError('City management requires an owned city during your current turn')

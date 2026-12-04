@@ -3,6 +3,7 @@ from random import Random
 import unittest
 from unittest.mock import patch
 
+from civ3_ai.production_ai import PRODUCTION_REVIEW_INTERVAL
 from openciv3.building_rules import BuildingEffect
 from openciv3.turn_phases import end_player_movement, advance_economic_round
 from openciv3.player_economy import player_commerce
@@ -11,6 +12,7 @@ from openciv3.inflows import Inflow
 from openciv3.scenario_model import REGICIDE, VICTORY_POINT_SCORING
 from openciv3.victory import held_victory_locations
 from openciv3.city_production import create_city_unit
+from openciv3.unit_lifecycle import remove_unit
 from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder
 from openciv3.worker_jobs import advance_worker, assign_worker_job
 from openciv3.world import Overlay
@@ -316,3 +318,72 @@ class TurnPhaseTests(unittest.TestCase):
             self.assertEqual(city.shields_stored, 0)
             game.validate()
         self.assertEqual(game.turn, 3)
+
+    def test_autopilot_leaves_wealth_when_it_can_afford_a_defender(self):
+        game, city = self.fixture()
+        game.autopilot_mode = True
+        game.turn = 1
+        game.units.clear()
+        city.buildings.clear()
+        city.select_inflow(Inflow.WEALTH)
+        rules = game.scenario.rules
+        unit = replace(rules.units[0], attack=1, defense=2, require_support=True,
+                       abilities=UnitAbility(0), orders=UnitOrder.FORTIFY,
+                       available_to=(city.owner,), prerequisite=-1, required_resources=(),
+                       upgrade_to=-1, upgrade_branches=(), unproducible=False)
+        player = game.players[city.owner]
+        government = replace(rules.governments[player.government], free_units=0, free_units_per_town=0,
+                             free_units_per_city=0, unit_cost=20, transition_type=False)
+        governments = tuple(government if index == player.government else other
+                            for index, other in enumerate(rules.governments))
+        game.scenario.rules = replace(rules, units=(unit,), buildings=(), governments=governments)
+        game.scenario.difficulties = tuple(replace(level, additional_free_support=0, support_per_settlement=0,
+                                                   content_citizens=4)
+                                          for level in game.scenario.difficulties)
+        player.gold = 0
+
+        self.end_all(game)
+        advance_economic_round(game, rng=Random(0))
+        self.assertEqual(game.cities[0].producing_inflow, Inflow.WEALTH)
+
+        game.players[city.owner].gold = 500
+        self.end_all(game)
+        advance_economic_round(game, rng=Random(0))
+        self.assertEqual(game.cities[0].producing_unit, 0)
+        self.assertIsNone(game.cities[0].producing_inflow)
+        self.assertEqual(game.cities[0].shields_stored, 0)
+
+    def test_scheduled_review_can_replace_an_unfinished_building_after_a_garrison_loss(self):
+        for autopilot in (True, False):
+            with self.subTest(autopilot=autopilot):
+                game, city = self.fixture()
+                game.autopilot_mode = autopilot
+                game.turn = 2 * PRODUCTION_REVIEW_INTERVAL - 2 - city.id % PRODUCTION_REVIEW_INTERVAL
+                game.units.clear()
+                city.buildings.clear()
+                rules = game.scenario.rules
+                defender = replace(rules.units[0], attack=1, defense=2, abilities=UnitAbility(0),
+                                   available_to=(city.owner,), orders=UnitOrder.FORTIFY, prerequisite=-1,
+                                   required_resources=(), upgrade_to=-1, upgrade_branches=(), unproducible=False)
+                base = test_production_eligibility.BuildingEligibilityTests().fixture()[2]
+                project = replace(base, name='Long project', cost=50, required_advance=-1)
+                game.scenario.rules = replace(rules, units=(defender,), buildings=(project,))
+                game.scenario.difficulties = tuple(replace(level, content_citizens=4)
+                                                   for level in game.scenario.difficulties)
+                city.select_building(0)
+                city.shields_stored = 9
+                guard = create_city_unit(game, city, 0)
+
+                self.end_all(game)
+                advance_economic_round(game, rng=Random(0))
+                city = game.cities[0]
+                self.assertEqual(city.producing_building, 0)
+                previous_shields = city.shields_stored
+
+                remove_unit(game, guard)
+                self.end_all(game)
+                advance_economic_round(game, rng=Random(0))
+                city = game.cities[0]
+                self.assertEqual((city.producing_unit, city.producing_building),
+                                 (0, None) if autopilot else (None, 0))
+                self.assertGreater(city.shields_stored, previous_shields)

@@ -71,6 +71,17 @@ func run() -> void:
         return
     seed.text = "42"
     var size := setup.find_child("WorldSize", true, false) as OptionButton
+    var pacing := setup.find_child("Pacing", true, false) as OptionButton
+    if not check(pacing != null and pacing.text == "Classic Civ III" and pacing.item_count == 2,
+            "The world setup did not default to Classic Civ III pacing"):
+        return
+    var automatic: Dictionary = setup.autopilot_plan()
+    var auto_size: Array = setup.options[2][int(automatic.size_id)]
+    if int(auto_size[1]) == 80 and int(auto_size[2]) == 80:
+        var civilizations := mini(6, mini(int(auto_size[3]), setup.options[0].size()))
+        if not check(automatic.classic_pacing and automatic.opponents.size() + 1 == civilizations,
+                "Autopilot did not use Classic pacing and the small-map civilization count"):
+            return
     var size_index := OS.get_environment("OPENCIV3_TEST_WORLD_SIZE").to_int()
     size.select(clampi(size_index, 0, size.item_count - 1))
     setup.find_child("OceanCoverage", true, false).select(0)
@@ -113,7 +124,7 @@ func run() -> void:
     var snapshot: String = shell.game.campaign_status()
     var units: String = shell.game.command("units")
     var map: String = shell.game.command("map")
-    if not check("Turn 0" in snapshot and "0 cities" in snapshot
+    if not check(snapshot.begins_with("4000 BC") and "Turn 0" in snapshot and "0 cities" in snapshot
             and int(JSON.parse_string(shell.game.unit_interface()).get("selected", -1)) >= 0,
             "Custom world did not begin with playable starting units: " + snapshot):
         return
@@ -167,7 +178,8 @@ func run() -> void:
     if not check(setup != null and setup.is_processing(), "Quick Start did not start background world generation"):
         return
     var plan: Dictionary = setup.pending_plan.duplicate()
-    if not check(plan.size_id == size_index and plan.ocean == 60 and plan.civilization == civilization.civilization
+    if not check(plan.size_id == size_index and plan.ocean == 60 and plan.classic_pacing
+            and plan.civilization == civilization.civilization
             and not plan.opponents.is_empty() and plan.opponents.all(func(opponent): return opponent == "NONE"),
             "Quick Start did not reuse the saved world and player settings"):
         return

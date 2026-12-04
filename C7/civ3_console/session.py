@@ -21,7 +21,9 @@ from openciv3.human_economy import HumanEconomy
 from openciv3.human_research import HumanResearch
 from openciv3.human_units import HumanUnits
 from openciv3.scenario_model import CITY_ELIMINATION
-from openciv3.turn_controller import BarbariansMoved, CivilizationMoved, HumanTurn, RoundAdvanced, TurnController
+from openciv3.turn_controller import (
+    BarbariansMoved, CivilizationMoved, HumanTurn, RoundAdvanced, TurnController, new_declaration,
+)
 from openciv3.unit_movement import MoveResult, PathProgress
 from openciv3.units import Unit
 from openciv3.victory import victory_name
@@ -153,10 +155,21 @@ class ConsoleSession:
                 notices = self._turn_notices(event, include_declaration=False)
         elif command in ("end", "end interactive"):
             turn = self.game.turn
-            moved = self.controller.end_human_turn(turn=turn)
-            if collect_replays:
-                notices = worker_notices(self.game, moved.jobs)
-                notices.extend(report_line(f"{name} was lost at sea.") for name in moved.shipwrecks)
+            waiting = self.controller.human_turn
+            if self.game.autopilot_mode and waiting is not None and not waiting.defeated:
+                ai = self.controller.ai
+                previous = ai.strategy_updates.get(waiting.owner)
+                units = self.controller.autoplay_human_turn(turn=turn)
+                if collect_replays:
+                    declaration = new_declaration(previous, ai.strategy_updates.get(waiting.owner))
+                    phase = CivilizationMoved(waiting.owner, units, declaration, tuple(ai.last_completed_jobs))
+                    replays = self._turn_battles(phase)
+                    notices = self._turn_notices(phase)
+            else:
+                moved = self.controller.end_human_turn(turn=turn)
+                if collect_replays:
+                    notices = worker_notices(self.game, moved.jobs)
+                    notices.extend(report_line(f"{name} was lost at sea.") for name in moved.shipwrecks)
         else:
             raise ValueError(f"Unknown turn command: {command}")
         message, later, more_notices = self._advance_to_human(command != "end", collect_replays)
@@ -165,8 +178,11 @@ class ConsoleSession:
         if collect_replays:
             game = self.game
             for defeat in game.civilization_defeats[known_defeats:]:
+                if game.autopilot_mode and defeat.owner != game.human_player and not defeat.was_at_war_with_human:
+                    continue
                 name = game.scenario.civilizations[defeat.owner].name
-                message_text = "Your civilization has been defeated." if defeat.owner == game.human_player else f"{name} has been defeated."
+                message_text = (f"{name} has been defeated." if game.observer_mode or defeat.owner != game.human_player
+                                else "Your civilization has been defeated.")
                 notices.append(military_notice(game, message_text, 0 if defeat.was_at_war_with_human else 2))
         return message, replays, notices
 
@@ -174,14 +190,12 @@ class ConsoleSession:
                       *, include_declaration: bool = True) -> list[TurnNotice]:
         game = self.game
         notices: list[TurnNotice] = []
+        declaration = None
         if isinstance(event, AITradePause):
             declaration = self.controller.pending_declaration
-            if include_declaration and declaration is not None:
-                notices.append(declaration_notice(game, declaration))
         elif isinstance(event, CivilizationMoved):
             phase: CivilizationMoved = event
-            if include_declaration and phase.declaration is not None:
-                notices.append(declaration_notice(game, phase.declaration))
+            declaration = phase.declaration
             notices.extend(worker_notices(game, phase.jobs))
             for turn in phase.units:
                 for movement in turn.moves:
@@ -193,6 +207,9 @@ class ConsoleSession:
             for unit in barbarians.units:
                 for movement in unit.moves:
                     notices.extend(movement_notices(game, movement))
+        if (include_declaration and declaration is not None
+                and (not game.autopilot_mode or game.human_player in (declaration.aggressor, declaration.defender))):
+            notices.insert(0, declaration_notice(game, declaration))
         return notices
 
     @staticmethod

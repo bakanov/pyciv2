@@ -12,7 +12,7 @@ from random import Random
 from openciv3.city_founding import can_found_city, found_city_state
 from openciv3.city_names import next_city_name
 from openciv3.city_growth import can_join_city, join_city_state
-from openciv3.unit_entry import can_defend_on_land
+from openciv3.unit_entry import can_escort_settler
 from openciv3.game_state import GameState
 from openciv3.pathfinding import EPSILON, UnitPath, find_path, find_paths
 from openciv3.unit_lifecycle import remove_unit_state
@@ -93,6 +93,10 @@ def advance_settler(game: GameState, settler: Unit, *, rng: Random) -> SettlerSt
     if mission.escort is None:
         settler.movement_remaining = 0.0
         return SettlerStep(SettlerStatus.WAITING, settler=settler)
+    escort = next((unit for unit in game.units if unit.id == mission.escort), None)
+    if escort is None or not can_escort_settler(game, escort):
+        game, settler = clear_unit_missions_state(game, settler)
+        return SettlerStep(SettlerStatus.REPLAN, game=game, settler=settler)
     previous_path = UnitPath((target.x, target.y), mission.remaining_steps, bool(mission.remaining_steps))
     path = repair_path(game, settler, previous_path)
     if path is None:
@@ -113,7 +117,7 @@ def recruit_escort(game: GameState, escort: Unit) -> Unit | None:
 
 
 def recruit_escort_state(game: GameState, escort: Unit) -> tuple[Unit, Unit | None]:
-    if escort.escorting is not None or not can_defend_on_land(game, escort):
+    if escort.escorting is not None or not can_escort_settler(game, escort):
         return escort, None
     for settler in game.units:
         if (settler.id != escort.id and settler.owner == escort.owner and (settler.x, settler.y) == (escort.x, escort.y)

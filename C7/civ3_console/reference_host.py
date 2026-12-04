@@ -21,7 +21,7 @@ from openciv3.unit_media import UnitMedia
 
 from . import native_api as api
 from .session import ConsoleSession
-from .turn_notices import military_notice
+from .turn_notices import TurnNotice, military_notice
 
 
 class ReferenceHost:
@@ -165,6 +165,7 @@ class ReferenceHost:
                 definition, plan["civilization"], plan["difficulty"], plan["size_id"], plan["seed"],
                 plan["landform"], plan["ocean"], plan["age"], plan["climate"], plan["temperature"],
                 plan["barbarians"], plan["opponents"], plan["domination"], plan["conquest"],
+                plan.get("classic_pacing", False),
             )
             session, message = api.advance(self.configure_session(api.session_from_world(game)))
             self.media = self.prepare_media(definition)
@@ -300,43 +301,55 @@ class ReferenceHost:
                     session, *args, self.media.pedia, False)
             return message, route, notices, self.take_unit_audio(self.session)
         if operation in ("command", "command_audio", "unit_order", "turn_playback"):
+            from .autopilot import autopilot_notices, start_autopilot, stop_autopilot
+
             battles: list[api.TurnBattle] = []
             routes: list[api.TurnRoute] = []
-            notices: list[api.TurnNotice] = []
+            turn_notices: list[TurnNotice] = []
+            watching = session.game.autopilot_mode
+            previous_owners = {}
+            if watching and operation == "turn_playback":
+                previous_owners = {city.id: city.owner for city in session.game.cities}
             if operation != "command":
                 session.game.unit_sound_cues = []
-            if self.experimental_ai and operation == 'command' and args[0].startswith('experimental-treaty '):
+            if operation == "command" and args == ["autopilot on"]:
+                message = start_autopilot(session)
+            elif self.experimental_ai and operation == 'command' and args[0].startswith('experimental-treaty '):
                 from .experimental_treaties import sign_treaty
-                self.session = session
                 try:
                     message = sign_treaty(session, json.loads(args[0].removeprefix('experimental-treaty ')))
                 except (ValueError, AttributeError) as error:
                     message = str(error)
             elif operation in ("command", "command_audio"):
-                self.session, message = api.execute(session, *args)
+                session, message = api.execute(session, *args)
+                if watching and not session.game.autopilot_mode:
+                    stop_autopilot(session)
             elif operation == "unit_order":
-                self.session, message, notices = api.execute_unit_order(session, *args)
+                session, message, turn_notices = api.execute_unit_order(session, *args)
             elif self.media is None:
-                self.session, message, battles, routes, notices = api.turn_playback(session, *args)
+                session, message, battles, routes, turn_notices = api.turn_playback(session, *args)
             else:
-                self.session, message, battles, routes, notices = api.turn_playback_with_art(
+                session, message, battles, routes, turn_notices = api.turn_playback_with_art(
                     session, *args, self.media.pedia, False)
-            audio = self.take_unit_audio(self.session) if operation != "command" else []
-            _, cities = api.execute(self.session, "cities")
-            status = f"{message}\n{api.status(self.session)}\n{cities}"
+            self.session = session
+            audio = self.take_unit_audio(session) if operation != "command" else []
+            _, cities = api.execute(session, "cities")
+            status = f"{message}\n{api.status(session)}\n{cities}"
             if operation == "turn_playback":
-                if self.experimental_ai and self.session.controller.human_turn is not None:
+                if watching:
+                    turn_notices.extend(autopilot_notices(session, previous_owners))
+                elif self.experimental_ai and session.controller.human_turn is not None:
                     from civ3_ai.league_ai import LeagueCivilizationAI
-                    ai = self.session.controller.ai
+                    ai = session.controller.ai
                     if isinstance(ai, LeagueCivilizationAI):
-                        game = self.session.game
+                        game = session.game
                         rival = ai.take_hostility_warning(game)
                         if rival is not None:
                             name = game.scenario.civilizations[rival].name
-                            notices.append(military_notice(game, f"{name} is growing hostile toward us.", 1))
-                return status, battles, routes, notices, audio
+                            turn_notices.append(military_notice(game, f"{name} is growing hostile toward us.", 1))
+                return status, battles, routes, turn_notices, audio
             if operation in ("command_audio", "unit_order"):
-                return status, notices, audio
+                return status, turn_notices, audio
             return status
         raise ValueError(f"Unknown reference host operation: {operation}")
 

@@ -94,7 +94,7 @@ def treaty_options(session: ConsoleSession, partner_name: str) -> dict[str, Any]
             'cities': cities, 'targets': [[index, names[index].name] for index in targets], 'active': active}
 
 
-def describe_treaty(session: ConsoleSession, offer: ExtendedDeal) -> str:
+def describe_treaty(session: ConsoleSession, offer: ExtendedDeal, *, city_name: str | None = None) -> str:
     game = session.game
     if offer.kind == 'loan':
         borrower = game.scenario.civilizations[offer.requester].name
@@ -103,23 +103,30 @@ def describe_treaty(session: ConsoleSession, offer: ExtendedDeal) -> str:
         return (f'{borrower} borrows {offer.gold} gold from {lender}.\n'
                 f'{offer.repayment} gold total, including {fee} interest ({100 * fee / offer.gold:g}%).\n'
                 f'Up to {installment(offer)} gold per turn for {offer.duration} turns.')
-    description = LABELS[offer.kind]
-    if offer.kind == 'passage':
+    if offer.kind == 'sponsor_war':
+        assert offer.opponent is not None
+        partner = game.scenario.civilizations[offer.recipient].name
+        opponent = game.scenario.civilizations[offer.opponent].name
+        description = f'{partner} declares war on {opponent}'
+    elif offer.kind == 'passage':
         traveler = game.scenario.civilizations[offer.requester].name
         host = game.scenario.civilizations[offer.recipient].name
         description = f'{traveler} may enter territory held by {host}'
-    if offer.opponent is not None:
-        description += f' against {game.scenario.civilizations[offer.opponent].name}'
-    if offer.kind != 'peace':
+    else:
+        description = LABELS[offer.kind]
+        if offer.opponent is not None:
+            description += f' against {game.scenario.civilizations[offer.opponent].name}'
+    if offer.kind not in ('peace', 'sponsor_war'):
         description += f' for {offer.duration} turns'
     terms = [description]
     if offer.gold:
         payer = offer.requester if offer.gold > 0 else offer.recipient
         terms.append(f'{game.scenario.civilizations[payer].name} pays {abs(offer.gold)} gold.')
     if offer.city:
-        city = next(city for city in game.cities if city.id == abs(offer.city) - 1)
+        city_id = abs(offer.city) - 1
+        name = city_name or next((city.name for city in game.cities if city.id == city_id), f'City #{city_id}')
         owner = game.scenario.civilizations[offer.recipient if offer.city > 0 else offer.requester].name
-        terms.append(f'{city.name} passes to {owner}.')
+        terms.append(f'{name} passes to {owner}.')
     return '\n'.join(terms)
 
 
@@ -155,7 +162,8 @@ def _quote(session: ConsoleSession, request: dict[str, Any]) -> tuple[ExtendedDe
         if kind == 'lend':
             brief = Briefing(game, other)
             affordable = installment(deal) <= max(0, brief.net_gold // 2)
-            return deal, affordable and ai._deal_score(brief, deal, loan_proposal_prior(brief, deal), proposing=True) > 0
+            gain = ai._deal_score(brief, deal, loan_proposal_prior(brief, deal), proposing=True) if affordable else 0
+            return deal, gain > 0 and (ai.campaign_planner is None or ai.campaign_planner.assess_offer(game, other, deal, gain))
         priced = lender_quote(Briefing(game, other), deal)
         if priced is None:
             return deal, False
@@ -164,7 +172,7 @@ def _quote(session: ConsoleSession, request: dict[str, Any]) -> tuple[ExtendedDe
         deal = ExtendedDeal(kind, owner, other, gold, duration=duration,
                             city=city if kind == 'peace' else 0, opponent=target if kind == 'joint_war' else None)
     validate_extended_deal(game, deal)
-    return deal, ai._rate_response(Briefing(game, owner), deal, {}) > 0
+    return deal, ai.accepts_treaty(game, deal)
 
 
 def quote_treaty(session: ConsoleSession, request: dict[str, Any]) -> dict[str, Any]:

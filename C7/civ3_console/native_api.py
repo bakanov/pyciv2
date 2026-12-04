@@ -49,7 +49,7 @@ from openciv3.improvement_render import improvement_draws
 from openciv3.json_io import Json, read_object
 from openciv3.json_rules import decode_standalone_scenario
 from openciv3.map_view import MapCamera, terrain_draws, tile_info_coverage
-from openciv3.new_game import PlayerSelection, generate_new_game
+from openciv3.new_game import PlayerSelection, classic_pacing_rules, generate_new_game
 from openciv3.palace import PalaceBuilding, PalaceCulture, available_palace_buildings, parse_palace
 from openciv3.pathfinding import describe_route
 from openciv3.pedia import PediaIcons, default_race
@@ -145,12 +145,15 @@ def new_world_options(definition: ScenarioDefinition) -> str:
 def create_world_game(definition: ScenarioDefinition, civilization: str, difficulty: str,
                       size_id: int, seed: int, landform: int, ocean: int, age: int,
                       climate: int, temperature: int, barbarians: int,
-                      opponents: list[str], domination: bool, conquest: bool) -> GameState:
+                      opponents: list[str], domination: bool, conquest: bool,
+                      classic_pacing: bool = False) -> GameState:
     sizes = world_sizes(definition)
     if not 0 <= size_id < len(sizes) or not 0 <= seed <= 2147483647:
         raise ValueError("Select a world size and enter a seed from 0 to 2147483647")
     if not (0 <= landform <= 2 and 0 <= climate <= 2 and 0 <= temperature <= 2 and 3 <= age <= 5):
         raise ValueError("Invalid world characteristics")
+    if classic_pacing:
+        definition = classic_pacing_rules(definition)
     settings = WorldSettings(
         sizes[size_id], seed, (Landform.ARCHIPELAGO, Landform.CONTINENTS, Landform.PANGAEA)[landform], ocean,
         WorldAge(age), (Climate.ARID, Climate.NORMAL, Climate.WET)[climate],
@@ -853,13 +856,14 @@ def submit_trade(session: ConsoleSession, command: str) -> str:
     return "Agreement accepted."
 
 
-def set_observer_mode(session: ConsoleSession, enabled: bool) -> str:
+def set_observer_mode(session: ConsoleSession, enabled: bool, *, autopilot: bool = False) -> str:
     controller = session.controller
     game = controller.game
     waiting = controller.human_turn
     if enabled and (waiting is None or waiting.turn != game.turn or game.game_over):
         raise ValueError("Observer Mode requires a game waiting for the next turn")
-    game.observer_mode = enabled
+    game.observer_mode = enabled and not autopilot
+    game.autopilot_mode = enabled and autopilot
     controller.game = game
     session.controller = controller
     controls = session.units.clear_selection_state()
@@ -996,7 +1000,7 @@ def execute(session: ConsoleSession, command: str) -> tuple[ConsoleSession, str]
             result = f"Research updated: {name}"
     elif parts == ["research", "prompt"] or parts == ["research", "automatic"]:
         human = session.controller.human_turn
-        if human is not None and not human.defeated and not session.game.observer_mode:
+        if human is not None and not human.defeated and not session.game.automating_player:
             research = session.research
             if research.prepare_prompt(enabled=parts[1] == "prompt"):
                 result = "Choose research"
@@ -1496,6 +1500,8 @@ def turn_playback_with_art(
     previous_turn = session.game.turn
     had_human_turn = session.units.active
     message, replays, notices = session.finish_turn_with_replays(command)
+    if session.game.autopilot_mode:
+        replays = replays[-1:]
     battles: list[TurnBattle] = []
     for replay, bombing in replays:
         if replay is not None:
@@ -2561,12 +2567,13 @@ def unit_interface_data(session: ConsoleSession) -> str:
     player = game.players[game.human_player]
     research_needed = player.researching is None or player.free_technologies > 0
     government_needed = bool(game.scenario.rules.governments[player.government].transition_type) and game.turn >= player.anarchy_until
-    observer_ready = game.observer_mode and not game.game_over and session.controller.human_turn is not None
+    observer_ready = game.automating_player and not game.game_over and session.controller.human_turn is not None
     winner = game.winner
     result: dict[str, Json] = victory_details(game, winner) if winner is not None else {}
     data: dict[str, object] = {
         "active": controls.active,
-        "observer": game.observer_mode,
+        "observer": game.automating_player,
+        "autopilot": game.autopilot_mode,
         "observer_ready": observer_ready,
         "turn": game.turn,
         "research_needed": research_needed,
@@ -2580,7 +2587,8 @@ def unit_interface_data(session: ConsoleSession) -> str:
     prototype = game.scenario.rules.units[unit.prototype]
     data = {
         "active": controls.active,
-        "observer": game.observer_mode,
+        "observer": game.automating_player,
+        "autopilot": game.autopilot_mode,
         "observer_ready": observer_ready,
         "turn": game.turn,
         "research_needed": research_needed,
@@ -2796,7 +2804,7 @@ def city_plot_data(session: ConsoleSession, city_id: int) -> str:
 def riot_warning(session: ConsoleSession) -> str:
     game = session.game
     human = session.controller.human_turn
-    if human is None or human.defeated or game.observer_mode:
+    if human is None or human.defeated or game.automating_player:
         return "{}"
     city = first_ungovernable_city(game, human.owner)
     if city is None:
@@ -2989,7 +2997,7 @@ def render_data_with_art(session: ConsoleSession, camera_x: float, camera_y: flo
             strings, textures, "terrain.fog_of_war", (fog.column * fog_width, fog.row * fog_height, fog_width, fog_height),
             (fog.x, fog.y, fog_width * zoom, fog_height * zoom))
         commands.extend(command)
-    if bombard_mode and not game.observer_mode:
+    if bombard_mode and not game.automating_player:
         firing_unit = units_by_id.get(selected)
         if firing_unit is not None and firing_unit.owner == game.human_player and can_bombard(game, firing_unit):
             attack_range = game.scenario.rules.units[firing_unit.prototype].bombardment_range

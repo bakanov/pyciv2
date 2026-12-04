@@ -25,7 +25,7 @@ def reserved_settlements(game: 'GameState', owner: int, *, excluding_unit: int |
         and unit.settler_mission.goal == 'build_city' and unit.settler_mission.destination is not None)
 
 
-def plan_settler(game: 'GameState', unit: 'Unit') -> SettlerMission:
+def plan_settler(game: 'GameState', unit: 'Unit', *, preferred: Point | None = None) -> SettlerMission:
     from civ3_ai.settler_locations import settlement_scores
     from .city_founding import can_found_city
     from .pathfinding import find_paths
@@ -42,7 +42,8 @@ def plan_settler(game: 'GameState', unit: 'Unit') -> SettlerMission:
     else:
         scores = settlement_scores(game, game.players[unit.owner], origin,
             reserved=reserved_settlements(game, unit.owner, excluding_unit=unit.id), excluded=frozenset(excluded))
-        ordered = sorted(scores, key=lambda point: scores[point], reverse=True)
+        ordered = (sorted(scores, key=lambda point: scores[point], reverse=True) if preferred is None
+                   else [preferred] if preferred in scores else [])
         candidates = [tile for point in ordered if (tile := game.world.tile_at(*point)) is not None]
         path = next((path for path in find_paths(game, unit, candidates) if path.reachable), None)
         destination, steps = (path.destination, path.steps) if path is not None else (None, ())

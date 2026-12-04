@@ -6,6 +6,7 @@ import struct
 import unittest
 from unittest.mock import patch
 
+from civ3_console.native_api import create_world_game
 from openciv3.city_founding import can_found_city, found_city
 from openciv3.game_state import GameState
 from openciv3.new_game import PlayerSelection, initialize_generated_game, select_civilizations
@@ -35,6 +36,34 @@ class NewGameTests(unittest.TestCase):
 
     def make_game(self):
         return initialize_generated_game(self.definition,self.settings,self.generated,self.selection)
+
+    def test_classic_pacing_has_its_own_calendar_and_saved_research_limits(self):
+        source = self.definition
+        authored = replace(source.options, start_year=-9000, time_unit=1, start_month=5,
+                           time_scale=((100, 999),), turn_limit=650)
+        custom = replace(source.rules.global_rules[0], minimum_research_time=1, maximum_research_time=1000)
+        definition = replace(source, options=authored, rules=replace(source.rules, global_rules=(custom,)))
+        with (patch('civ3_console.native_api.world_sizes', return_value=[self.settings.size]),
+              patch('openciv3.new_game.generate_world', return_value=self.generated)):
+            args = (definition, self.selection.civilization, self.selection.difficulty,
+                    0, self.settings.seed, 1, 60, 4, 1, 1, 1, list(self.selection.opponents), True, True)
+            classic = create_world_game(*args, classic_pacing=True)
+            installed = create_world_game(*args)
+
+        self.assertEqual(installed.scenario.options.calendar.display(0), 'May, 9000 BC')
+        self.assertEqual(installed.scenario.rules.global_rules[0].maximum_research_time, 1000)
+        self.assertEqual(classic.year, -4000)
+        self.assertEqual(classic.scenario.options.calendar.display(280), '1450 AD')
+        self.assertEqual(classic.scenario.options.calendar.display(415), '1900 AD')
+        self.assertEqual(classic.scenario.options.turn_limit, 540)
+        controller = TurnController(classic, Random(classic.seed))
+        controller.advance()
+        restored = loads(dumps(controller)).game
+        research = restored.scenario.rules.global_rules[0]
+        self.assertEqual((research.minimum_research_time, research.maximum_research_time), (4, 50))
+        self.assertEqual(restored.scenario.options.calendar, classic.scenario.options.calendar)
+        self.assertEqual(definition.options, authored)
+        self.assertEqual(definition.rules.global_rules, (custom,))
 
     def test_opponents_are_unique_deterministic_and_invalid_capacity_rejected(self):
         selection=replace(self.selection,opponents=(self.human.name,'unknown','NONE'))

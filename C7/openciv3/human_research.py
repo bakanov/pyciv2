@@ -23,7 +23,7 @@ class HumanResearch:
         game = self.controller.game
         human = self.controller.human_turn
         player = game.players[game.human_player]
-        if (game.observer_mode or human is None or human.defeated or human.turn != request.turn or game.turn != request.turn
+        if (game.automating_player or human is None or human.defeated or human.turn != request.turn or game.turn != request.turn
                 or player.has_played_current_turn or request.free != (player.free_technologies > 0)):
             raise ValueError('Research choices changed; reopen Research during your turn')
         return player

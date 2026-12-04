@@ -92,6 +92,11 @@ def can_defend_on_land(game: GameState, unit: Unit) -> bool:
     return unit.hit_points > 0 and unit.transported_by is None and kind.domain == UnitDomain.LAND and kind.defense > 0
 
 
+def can_escort_settler(game: GameState, unit: Unit) -> bool:
+    kind = game.scenario.rules.units[unit.prototype]
+    return can_defend_on_land(game, unit) and kind.movement > 0 and not kind.abilities & UnitAbility.IMMOBILE
+
+
 def has_hidden_nationality(game: GameState, unit: Unit) -> bool:
     return bool(game.scenario.rules.units[unit.prototype].abilities & UnitAbility.HIDDEN_NATIONALITY)
 

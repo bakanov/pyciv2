@@ -54,9 +54,14 @@ class GameState:
     trade_route_cache: TradeRouteCache = field(default_factory=TradeRouteCache, init=False, repr=False, compare=False)
     # Saved games resume with their designated human player in control.
     observer_mode: bool = field(default=False, init=False, repr=False, compare=False)
+    autopilot_mode: bool = field(default=False, init=False, repr=False, compare=False)
+
+    @property
+    def automating_player(self) -> bool:
+        return self.observer_mode or self.autopilot_mode
 
     def is_human_controlled(self, player: Player) -> bool:
-        return player.human and not self.observer_mode
+        return player.human and not self.automating_player
 
     def players_in_order(self) -> list[Player]:
         if not self.player_order:

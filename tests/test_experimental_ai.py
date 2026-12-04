@@ -12,6 +12,7 @@ from civ3_ai.league_policy import LeaguePolicy, ROLES
 from civ3_ai.war_diplomacy import Aggressiveness, campaign, known_frontiers
 from civ3_ai.war_front import siege_targets
 from civ3_console.experimental_treaties import quote_treaty, sign_treaty, treaty_options
+from civ3_console.reference_host import ReferenceHost
 from civ3_console.session import ConsoleSession
 from openciv3.city_production import create_city_unit
 from openciv3.combat import CombatOutcome, fight_state
@@ -83,12 +84,57 @@ class ExperimentalAITests(TestCase):
         self.assertIsInstance(restored.ai, LeagueCivilizationAI)
         self.assertEqual(restored.ai.aggressiveness, Aggressiveness.MORE)
 
+    def test_autopilot_uses_viewer_fog_and_reports_only_their_loan(self):
+        session, viewer, rival = self.fixture()
+        game = session.game
+        game.scenario.difficulties = tuple(
+            replace(level, extra_start_unit_1=0, extra_start_unit_2=0, ai_defensive_units=0, ai_offensive_units=0)
+            for level in game.scenario.difficulties
+        )
+        distant = next(player.civilization for player in game.players
+                       if not player.barbarian and player.civilization not in (viewer, rival))
+        game.players[distant].included = True
+        establish_contact(game, distant, rival)
+        unseen = next(tile for tile in game.world.tiles if (tile.x, tile.y) not in game.visibility[viewer].known)
+        host = ReferenceHost()
+        host.session = session
+        enable_experimental_ai(session.controller, aggressiveness=Aggressiveness.MORE)
+
+        self.assertTrue(host.request("command", ["autopilot on"]).startswith("Autopilot Mode"))
+        ai = session.controller.ai
+        self.assertIn(viewer, ai.policies)
+        self.assertEqual(ai.policies[viewer].id, finalists()[0].id)
+        self.assertNotIn(finalists()[0].id, {policy.id for owner, policy in ai.policies.items() if owner != viewer})
+        self.assertEqual(ai.aggressiveness, Aggressiveness.MORE)
+        self.assertFalse(session.units.active)
+        self.assertEqual(host.request("map_context", [unseen.x, unseen.y]), "{}")
+        with patch.object(ai, '_rate_response', return_value=1.0):
+            deal = ExtendedDeal("loan", rival, viewer, gold=50, repayment=60, duration=12)
+            private_deal = ExtendedDeal("loan", distant, rival, gold=40, repayment=48, duration=12)
+            for agreement in (deal, private_deal):
+                agreed = ai.negotiate_treaty(session.game, agreement, rng=Random(0))
+                self.assertIsNotNone(agreed)
+                session.controller.game = agreed
+
+        _, _, _, notices, _ = host.request("turn_playback", ["end interactive"])
+        loan, = [message for kind, message, *_ in notices if kind == "negotiation" and "borrows" in message]
+        self.assertIn("borrows 50 gold", loan)
+        self.assertIn("60 gold total, including 10 interest (20%)", loan)
+        self.assertEqual(session.game.turn, 1)
+        self.assertIsNone(ai.pending_trade)
+        self.assertEqual(ai.observed_agreements, [])
+
+        host.request("command", ["observer off"])
+        self.assertNotIn(viewer, ai.policies)
+        self.assertTrue(session.units.active)
+
     def test_ai_aggressiveness_scales_direct_and_sponsored_war_attempts(self):
         session, _, _ = self.fixture()
         game = session.game
         game.players[3].included = True
         enable_experimental_ai(session.controller)
         ai = session.controller.ai
+        ai.campaign_planner = None
         sponsor = next(owner for owner, profile in ai.personalities.items() if profile.manipulative)
         aggressor = next(owner for owner, profile in ai.personalities.items() if profile.aggressive)
         with (patch('civ3_ai.league_ai.war_opportunity', return_value=0.5),

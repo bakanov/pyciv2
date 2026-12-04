@@ -5,6 +5,7 @@ import unittest
 from civ3_ai.economic_ai import adjust_sliders,budget_is_tolerable
 from civ3_ai.civilization_ai import CivilizationAI
 from openciv3.citizen_moods import recalculate_all_moods
+from openciv3.city_economy import city_food
 from openciv3.cities import CitizenMood
 from openciv3.player_economy import player_commerce
 from openciv3.rules import Yield
@@ -73,6 +74,30 @@ class EconomicAITests(unittest.TestCase):
         player.gold=0
         adjust_sliders(game,player)
         self.assertTrue(player_commerce(game,player).net_gold>0 or player.science_rate==0)
+
+    def test_ancient_ai_can_hire_a_scientist_while_preserving_city_growth(self):
+        for farm_food, expected in ((2, 0), (3, 1)):
+            with self.subTest(farm_food=farm_food):
+                game, city, player = self.fixture()
+                game.diplomacy.experimental = True
+                player.researching = 0
+                game.scenario.difficulties = tuple(replace(level, content_citizens=3)
+                                                   for level in game.scenario.difficulties)
+                rules = game.scenario.rules
+                laborer = next(citizen for citizen in rules.citizens if citizen.default_citizen)
+                scientist = replace(laborer, default_citizen=False, prerequisite=-1, research=8)
+                game.scenario.rules = replace(rules, citizens=(laborer, scientist), terrains=tuple(
+                    replace(terrain, yields=Yield(farm_food, 1, 0)) for terrain in rules.terrains))
+                game.world = replace(game.world, tiles=tuple(
+                    replace(tile, resource=-1, overlays=Overlay(0)) for tile in game.world.tiles))
+                game.scenario.world = game.world
+
+                game = adjust_sliders(game, player)
+                adjusted = next(candidate for candidate in game.cities if candidate.id == city.id)
+                self.assertEqual(sum(r.citizen_type == 1 for r in adjusted.residents), expected)
+                self.assertGreaterEqual(city_food(game, adjusted).surplus, 1)
+                self.assertFalse(adjusted.disorder)
+                self.assertGreaterEqual(player_commerce(game, player).net_gold, 0)
 
     def test_no_city_and_human_guard(self):
         game,city,player = self.fixture()

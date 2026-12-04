@@ -8,6 +8,7 @@ from random import Random
 
 from civ3_ai.barbarian_ai import BarbarianTurn, play_barbarian_turn_state
 from civ3_ai.civilization_ai import AITradePause, AIUnitTurn, CivilizationAI
+from civ3_ai.strategic_ai import StrategyUpdate
 from .city_governor import govern_human_cities_state
 from .diplomacy_actions import WarDeclaration
 from .game_state import GameState
@@ -47,6 +48,12 @@ class RoundAdvanced:
 
 
 TurnEvent = HumanTurn | CivilizationMoved | BarbariansMoved | RoundAdvanced | AITradePause
+
+
+def new_declaration(previous: StrategyUpdate | None, current: StrategyUpdate | None) -> WarDeclaration | None:
+    if current is None or current.declaration is None:
+        return None
+    return current.declaration if previous is None or previous.declaration != current.declaration else None
 
 
 @dataclass
@@ -103,23 +110,27 @@ class TurnController:
                 game, barbarian_reports = play_barbarian_turn_state(game, rng=self.rng)
                 self.game = game
                 return BarbariansMoved(barbarian_reports)
-            previous = self.ai.strategy_updates.get(player.civilization)
-            result = self.ai.play_turn(game, player.civilization, rng=self.rng)
+            owner = player.civilization
+            previous = self.ai.strategy_updates.get(owner)
+            result = self.ai.play_turn(game, owner, rng=self.rng)
             if self.ai.last_game is not None:
                 self.game = self.ai.last_game
                 game = self.game
-            update = self.ai.strategy_updates.get(player.civilization)
-            declaration = (update.declaration if update is not None and update.declaration is not None
-                           and (previous is None or update.declaration != previous.declaration) else None)
+            declaration = new_declaration(previous, self.ai.strategy_updates.get(owner))
             if isinstance(result, AITradePause):
                 self._pending_declaration = declaration
                 return result
-            return CivilizationMoved(player.civilization, result, declaration, tuple(self.ai.last_completed_jobs))
+            return CivilizationMoved(owner, result, declaration, tuple(self.ai.last_completed_jobs))
         strategies = None
         if game.diplomacy.experimental:
             strategies = {player.civilization: strategy for player in game.players
                           if (strategy := self.ai.war_strategy_for(player.civilization)) is not None}
-        game, reports = advance_economic_round_state(game, rng=self.rng, war_strategies=strategies)
+        commitments = self.ai.production_commitments() if game.diplomacy.experimental else None
+        game, reports = advance_economic_round_state(game, rng=self.rng, war_strategies=strategies,
+                                                     production_commitments=commitments)
+        if game.diplomacy.experimental:
+            self.ai.production_results(tuple(step for report in reports for step in report.completed_production),
+                                       tuple(report.owner for report in reports if report.treasury.emergency_cuts))
         game, victory = check_victory_state(game)
         self.game = game
         return RoundAdvanced(game.turn, game.year, reports, victory)
@@ -130,7 +141,7 @@ class TurnController:
 
     def launch_human_spaceship_state(self, *, turn: int) -> tuple["TurnController", VictoryResult]:
         waiting = self.human_turn
-        if self.game.observer_mode or waiting is None or waiting.turn != turn or self.game.turn != turn:
+        if self.game.automating_player or waiting is None or waiting.turn != turn or self.game.turn != turn:
             raise ValueError('A spaceship can only launch during your turn')
         game, victory = launch_spaceship_state(self.game, waiting.owner)
         self.game = game

@@ -61,9 +61,9 @@ def check_shared_resources(stage: Path) -> None:
             raise ValueError(f"The shared Godot project contains an unexpected extension: {relative}")
 
 
-def initialize_optional_diplomacy(stage: Path) -> None:
-    # The native bridge reads standard Python saves. These fields are kept
-    # out of that format, so the generated initializer needs their defaults.
+def initialize_unsaved_engine_fields(stage: Path) -> None:
+    # The native bridge reads standard Python saves. Initialize fields that
+    # the standard save format omits or that belong to the live session.
     path = stage / "native" / "savegame.rs"
     bridge = path.read_text(encoding="utf-8")
     initializer = re.compile(r"(py__openciv3__diplomacy__Diplomacy\s*\{)([^}]*)(\})")
@@ -76,11 +76,18 @@ def initialize_optional_diplomacy(stage: Path) -> None:
     optional = (("experimental", "false"), ("reputation", "Default::default()"),
                 ("loans", "Vec::new()"), ("war_memories", "Default::default()"))
     defaults = "".join(f"{indent}{name}: {value},\n" for name, value in optional if f"{name}:" not in fields)
-    if not defaults:
-        return
-    end = match.start(2) + anchor.end()
+    if defaults:
+        end = match.start(2) + anchor.end()
+        bridge = bridge[:end] + defaults + bridge[end:]
+    if "autopilot_mode:" not in bridge:
+        bridge, count = re.subn(
+            r"(?m)^([ \t]*)observer_mode: false,\n",
+            r"\g<0>\1autopilot_mode: false,\n", bridge,
+        )
+        if count != 1:
+            raise ValueError("The generated game state initializer has changed")
     modified = path.with_suffix(".rs.tmp")
-    modified.write_text(bridge[:end] + defaults + bridge[end:], encoding="utf-8")
+    modified.write_text(bridge, encoding="utf-8")
     modified.replace(path)
 
 
@@ -121,15 +128,27 @@ def main() -> None:
     compiler = os.environ.get("PY2RUST_PYTHON", sys.executable)
     target = Path(os.environ.get("CARGO_TARGET_DIR", str(output / "native-cargo"))).resolve()
 
+    simulator = root.parent / "OpenCiv3-Diplomacy-Sim" / "Cargo.toml"
+    if simulator.is_file() and not os.environ.get("OPENCIV3_CAMPAIGN_PLAN"):
+        build_forecast = ["cargo", "build", "--release", "--locked", "--bin", "campaign_plan",
+                          "--manifest-path", str(simulator), "--target-dir", str(output / "campaign-cargo")]
+        if options.offline:
+            build_forecast.append("--offline")
+        subprocess.run(build_forecast, check=True)
+        executable = "campaign_plan.exe" if os.name == "nt" else "campaign_plan"
+        with tempfile.TemporaryDirectory(prefix="campaign-worker-", dir=output) as directory:
+            temporary = Path(directory) / executable
+            shutil.copy2(output / "campaign-cargo" / "release" / executable, temporary)
+            temporary.replace(output / executable)
+
     stage = Path(tempfile.mkdtemp(prefix="stage-", dir=stages))
     print(f"Building the Rust game in {stage}", flush=True)
     copy_shell(source, stage)
     subprocess.run([compiler, "-m", "py2rust.godot", str(source), "--output", str(stage)], check=True)
-    # Forward ordinary tile clicks to the campaign shell while the map keeps
-    # handling drag, double-click, right-click, and specialized targeting.
-    subprocess.run(["git", "apply", "--no-index", str(root / "scripts" / "native-map-controls.patch")],
-                   cwd=stage, env={**os.environ, "GIT_CEILING_DIRECTORIES": str(stage.parent)}, check=True)
-    initialize_optional_diplomacy(stage)
+    for patch in ("native-map-controls.patch", "native-world-pacing.patch"):
+        subprocess.run(["git", "apply", "--no-index", str(root / "scripts" / patch)],
+                       cwd=stage, env={**os.environ, "GIT_CEILING_DIRECTORIES": str(stage.parent)}, check=True)
+    initialize_unsaved_engine_fields(stage)
     check_shared_resources(stage)
     cargo = ["cargo", "build", "--release", "--lib", "--manifest-path", str(stage / "native/Cargo.toml")]
     if options.offline:

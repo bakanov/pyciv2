@@ -1,0 +1,28 @@
+--- a/native/game_node.rs
++++ b/native/game_node.rs
+@@ -69,6 +69,8 @@
+     barbarians: i64,
+     opponents: Vec<String>,
+     domination: bool,
+     conquest: bool,
++    #[serde(default)]
++    classic_pacing: bool,
+ }
+ 
+@@ -2442,7 +2444,7 @@
+         let rules = Self::world_rules(install)?;
+         let media = ScenarioMedia::open(rules.install, &rules.definition)?;
+         let game = openciv3_engine::py__civ3_console__native_api__create_world_game(
+-            &rules.definition,
++            rules.definition,
+             &plan.civilization,
+             &plan.difficulty,
+             plan.size_id,
+@@ -2453,6 +2455,7 @@
+             plan.barbarians,
+             &plan.opponents,
+             plan.domination,
+             plan.conquest,
++            plan.classic_pacing,
+         )
+         .map_err(|error| error.to_string())?;

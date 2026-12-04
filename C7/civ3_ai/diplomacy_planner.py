@@ -314,21 +314,35 @@ def solve_goal(game: GameState, owner: int, goal: Goal, *, allow_human_partner: 
                 operators.append(Operator(ALLIANCE, {'peace'}, {'alliance'}, set()))
 
     desired = {WAR: 'war', PEACE: 'peace', PASSAGE: 'passage', EMBARGO: 'embargo', ALLIANCE: 'alliance'}[goal.kind]
+    return next(iter(symbolic_paths(facts, operators, {desired})), ())
+
+
+def symbolic_paths(facts: set[str], operators: list[Operator], desired: set[str], *,
+                   alternatives: bool = False) -> list[tuple[str, ...]]:
+    """Find the shortest plan, or one shortest plan per initial action."""
     initial = frozenset(facts)
     pending: deque[tuple[frozenset[str], tuple[str, ...]]] = deque([(initial, ())])
-    seen = {initial}
+    seen = {(initial, '')}
+    paths: dict[str, tuple[str, ...]] = {}
     while pending:
         state, steps = pending.popleft()
-        if desired in state:
-            return steps
+        first = steps[0] if alternatives and steps else ''
+        if first in paths:
+            continue
+        if desired <= state:
+            paths[first] = steps
+            if not alternatives or not steps:
+                break
+            continue
         for operator in operators:
             if not operator.requires <= state:
                 continue
             successor = (state - operator.removes) | operator.adds
-            if successor not in seen:
-                seen.add(successor)
+            key = successor, (first or operator.name) if alternatives else ''
+            if successor != state and key not in seen:
+                seen.add(key)
                 pending.append((successor, (*steps, operator.name)))
-    return ()
+    return list(paths.values())
 
 
 def preferred_plan(brief: Briefing, continuation: Goal | None, decision_noise: float,

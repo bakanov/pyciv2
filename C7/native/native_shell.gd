@@ -90,6 +90,7 @@ var turn_report_lines := PackedStringArray()
 var turn_dialogs: Array = []
 var pending_trade_message := ""
 var observer_turns_remaining := 0
+var autopilot: Control
 var presenting_turn := false
 var presented_victory: Dictionary
 var foreign_advisor_tab := "treaties"
@@ -534,7 +535,7 @@ func issue_automation(action: String) -> void:
 func refresh_unit_hud(snapshot: Variant = null) -> void:
     if unit_status == null:
         return
-    if presenting_turn:
+    if presenting_turn and not is_instance_valid(autopilot):
         stop_turn_ready_reminder()
         unit_panel.set_turn_state(false, false, false)
         unit_panel.clear_unit()
@@ -562,7 +563,8 @@ func refresh_unit_hud(snapshot: Variant = null) -> void:
     var active := bool(data.get("active", false))
     var map := game.get_node("Map")
     var moving: bool = map.movement_playing()
-    var can_step := bool(data.get("observer_ready", false)) and observer_turns_remaining == 0
+    var can_step := (bool(data.get("observer_ready", false)) and observer_turns_remaining == 0
+        and not is_instance_valid(autopilot))
     var can_end := (active or can_step) and not moving
     var ready_to_end := can_end and available == 0 and not selected
     unit_panel.set_turn_state(can_end, ready_to_end, selected)
@@ -584,6 +586,8 @@ func refresh_unit_hud(snapshot: Variant = null) -> void:
         unit_panel.clear_unit()
         if observing:
             unit_status.text = "%d turns remaining" % observer_turns_remaining if observer_turns_remaining > 0 else ""
+            if is_instance_valid(autopilot):
+                unit_status.text = "Autopilot Mode"
         else:
             unit_status.text = "Select a unit" if available > 0 else "No units need orders"
             unit_status.text += "  •  " + str(available) + " awaiting orders"
@@ -1033,6 +1037,7 @@ func enter_campaign(result: String) -> void:
     pending_trade_message = ""
     presenting_turn = false
     observer_turns_remaining = 0
+    stop_autopilot()
     var map: Node = game.get_node("Map")
     map.finish_movement()
     map.set_animations_enabled(animate_units)
@@ -1075,6 +1080,8 @@ func set_observer_mode(enabled: bool, turns := 0) -> void:
         show_file_error("Could not change Observer Mode", result)
         return
     observer_turns_remaining = turns if enabled else 0
+    if not enabled:
+        stop_autopilot()
     native_interface.hide()
     var map: Node = game.get_node("Map")
     map.set_animations_enabled(animate_units and not enabled)
@@ -1082,6 +1089,29 @@ func set_observer_mode(enabled: bool, turns := 0) -> void:
         map.set_tile_coordinates(false)
     status.text = result
     refresh_unit_hud()
+
+
+func start_autopilot(result: String, plan: Dictionary) -> void:
+    var activation: String = game.command("autopilot on")
+    enter_campaign(result)
+    if not activation.begins_with("Autopilot Mode"):
+        show_file_error("Could not start Autopilot Mode", activation)
+        return
+    autopilot = preload("res://native/autopilot.gd").new()
+    autopilot.shell = self
+    autopilot.civilization = str(plan.civilization)
+    $CanvasLayer.add_child(autopilot)
+    refresh_unit_hud()
+    print("Autopilot Mode follows %s on seed %d with %d civilizations" % [plan.civilization, plan.seed, plan.opponents.size() + 1])
+    print(game.map_options_report().get_slice("\n", 0))
+    print(activation.get_slice("\n", 0))
+
+
+func stop_autopilot() -> void:
+    if is_instance_valid(autopilot):
+        autopilot.queue_free()
+        autopilot = null
+        presenting_turn = false
 
 
 func step_observer() -> void:
@@ -1099,7 +1129,7 @@ func end_turn() -> void:
     map.set_bombard_mode(false)
     map.cancel_rebase()
     if unit_data.get("observer", false):
-        if observer_turns_remaining == 0 and unit_data.get("observer_ready", false):
+        if not is_instance_valid(autopilot) and observer_turns_remaining == 0 and unit_data.get("observer_ready", false):
             step_observer()
         return
     var warning: Dictionary = JSON.parse_string(game.riot_warning())
@@ -1334,6 +1364,8 @@ func refresh_hud_notice() -> void:
         hud_status.text = "Processing turn events…"
     elif Time.get_ticks_msec() < hud_notice_until:
         hud_status.text = hud_notice
+    elif is_instance_valid(autopilot):
+        hud_status.text = "Following %s" % autopilot.civilization
     elif unit_data.get("observer", false):
         hud_status.text = "Observer Mode"
     elif turn_report_unread:
@@ -2091,8 +2123,11 @@ func show_ai_mode_picker() -> void:
 
 func _ready() -> void:
     var arguments := OS.get_cmdline_user_args()
+    var autoplay := arguments.has("--autopilot")
     preferences.load(PREFERENCES_FILE)
-    if arguments.has("--standard-ai"):
+    if autoplay:
+        enable_experimental_ai()
+    elif arguments.has("--standard-ai"):
         OS.unset_environment("OPENCIV3_EXPERIMENTAL_AI")
     elif arguments.has("--experimental-ai") or OS.get_environment("OPENCIV3_EXPERIMENTAL_AI") == "1":
         enable_experimental_ai()
@@ -2143,8 +2178,8 @@ func _ready() -> void:
     map_context.name = "MapInteraction"
     map_context.shell = self
     add_child(map_context)
-    var normal_launch := Array(arguments).all(func(argument): return argument in ["--native", "--experimental-ai", "--standard-ai"])
-    if arguments.size() <= 1 or normal_launch or arguments.has("--menu-smoke") or arguments.has("--menu-load"):
+    var normal_launch := Array(arguments).all(func(argument): return argument in ["--native", "--experimental-ai", "--standard-ai", "--autopilot"])
+    if arguments.size() <= 1 or normal_launch or autoplay or arguments.has("--menu-smoke") or arguments.has("--menu-load"):
         $CanvasLayer/MainMenu.visible = false
         $CanvasLayer.visible = false
         native_menu = preload("res://native/native_main_menu.tscn").instantiate()
@@ -2152,7 +2187,10 @@ func _ready() -> void:
         add_child(native_menu)
         play_catalog_audio("menu.main_menu_1", title_music)
         status.text = "Native graphical mode"
-        if (normal_launch and not experimental_ai and not arguments.has("--standard-ai")
+        if autoplay and experimental_ai and not get_tree().has_meta("autopilot_launched"):
+            get_tree().set_meta("autopilot_launched", true)
+            native_menu.start_autopilot.call_deferred()
+        if (normal_launch and not autoplay and not experimental_ai and not arguments.has("--standard-ai")
                 and not OS.has_environment("OPENCIV3_AI_MODE_CHOSEN") and DisplayServer.get_name() != "headless"):
             show_ai_mode_picker()
     else:

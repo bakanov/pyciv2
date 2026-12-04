@@ -10,7 +10,7 @@ var scenario_setup: Control
 
 func _ready() -> void:
     var installed: bool = not shell.classic_media_directory.is_empty()
-    for name in ["NewGame", "QuickStart", "LoadGame", "LoadScenario"]:
+    for name in ["NewGame", "QuickStart", "Autopilot", "LoadGame", "LoadScenario"]:
         get_node("%MainMenuContainer/" + name).visible = installed
     %MissingMedia.visible = not installed
     media_dialog = file_dialog("Locate Civilization III Files", [])
@@ -63,7 +63,14 @@ func quick_start() -> void:
     open_world_setup(true)
 
 
-func open_world_setup(quick: bool) -> void:
+func start_autopilot() -> void:
+    if not shell.experimental_ai:
+        shell.enable_experimental_ai()
+    if shell.experimental_ai:
+        open_world_setup(true, true)
+
+
+func open_world_setup(quick: bool, autopilot := false) -> void:
     if has_node("WorldSetup"):
         return
     var options: Variant = JSON.parse_string(shell.game.new_world_options())
@@ -76,6 +83,7 @@ func open_world_setup(quick: bool) -> void:
     setup.shell = shell
     setup.options = options
     setup.quick_start = quick
+    setup.autopilot = autopilot
     add_child(setup)
 
 

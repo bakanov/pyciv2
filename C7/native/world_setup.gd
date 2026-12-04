@@ -6,6 +6,7 @@ const SETTINGS_FILE = "user://world-setup.cfg"
 var shell: Node
 var options: Array
 var quick_start := false
+var autopilot := false
 var settings := ConfigFile.new()
 var frame: CenterContainer
 var error: Label
@@ -23,12 +24,12 @@ func _ready() -> void:
     shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     settings.load(SETTINGS_FILE)
     if quick_start:
-        page("Quick Start")
+        page("Autopilot Mode" if autopilot else "Quick Start")
         error = frame.label("")
         error.name = "SetupError"
         frame.body.add_child(error)
         frame.action(frame.footer, "Back", close)
-        begin_generation(quick_start_plan())
+        begin_generation(autopilot_plan() if autopilot else quick_start_plan())
     else:
         show_world()
 
@@ -64,6 +65,10 @@ func preference(key: String, fallback: int) -> int:
     return int(world.get(key, settings.get_value("world", key, fallback)))
 
 
+func classic_pacing() -> bool:
+    return bool(world.get("classic_pacing", settings.get_value("world", "classic_pacing", true)))
+
+
 func illustration(parent: Container, node_name: String, key: String) -> TextureRect:
     var preview := TextureRect.new()
     preview.name = node_name
@@ -93,6 +98,8 @@ func show_world() -> void:
     for data in options[2]:
         sizes.append("%s (%d × %d)" % [data[0], data[1], data[2]])
     var size := choice(form, "World Size", sizes, preference("size_id", default_size()))
+    var pacing := choice(form, "Pacing", ["Classic Civ III", "Installed Rules"], 0 if classic_pacing() else 1)
+    pacing.tooltip_text = "Classic Civ III starts in 4000 BC with research limits of 4 and 50 turns."
     var land := choice(form, "Landform", ["Archipelago", "Continents", "Pangaea"], preference("landform", 2))
     var ocean := choice(form, "Ocean Coverage", ["60%", "70%", "80%"], (preference("ocean", 70) - 60) / 10)
     var climate := choice(form, "Climate", ["Arid", "Normal", "Wet"], preference("climate", 1))
@@ -144,6 +151,7 @@ func show_world() -> void:
             "size_id": size.selected, "seed": randi_range(0, 2147483647) if text.is_empty() else text.to_int(),
             "landform": land.selected, "ocean": 60 + ocean.selected * 10, "climate": climate.selected,
             "temperature": temperature.selected, "age": 3 + age.selected, "barbarians": barbarians.selected - 1,
+            "classic_pacing": pacing.selected == 0,
         }, true)
         show_players()
     )
@@ -155,6 +163,20 @@ func default_size() -> int:
         if size[1] == 100 and size[2] == 100:
             return index
     return 0
+
+
+func opponent_capacity(size_id: int) -> int:
+    return mini(int(options[2][size_id][3]), options[0].size()) - 1
+
+
+func default_opponents(size_id: int) -> int:
+    var capacity := opponent_capacity(size_id)
+    if not classic_pacing():
+        return capacity
+    var size: Array = options[2][size_id]
+    # Stock Conquests starts six civilizations on an 80 × 80 map.
+    var civilizations := maxi(4, roundi(float(size[1]) * float(size[2]) * 6.0 / 6400.0))
+    return mini(capacity, civilizations - 1)
 
 
 func quick_start_plan() -> Dictionary:
@@ -172,8 +194,10 @@ func quick_start_plan() -> Dictionary:
     var saved: Array = settings.get_value("players", "opponents", [])
     var opponents: Array[String] = []
     var taken := {civilization: true}
-    for index in mini(int(sizes[size][3]), nations.size()) - 1:
-        var name := str(saved[index]) if index < saved.size() else "Random"
+    var defaults := default_opponents(size)
+    for index in opponent_capacity(size):
+        var fallback := "Random" if index < defaults else "None"
+        var name := str(saved[index]) if index < saved.size() else fallback
         if name == "None" or name == "NONE":
             opponents.append("NONE")
         elif name in nations and not taken.has(name):
@@ -183,6 +207,7 @@ func quick_start_plan() -> Dictionary:
             opponents.append("Random")
     return {
         "size_id": size, "seed": randi_range(0, 2147483647),
+        "classic_pacing": classic_pacing(),
         "landform": clampi(preference("landform", 2), 0, 2),
         "ocean": ocean if ocean in [60, 70, 80] else 70,
         "climate": clampi(preference("climate", 1), 0, 2),
@@ -192,6 +217,38 @@ func quick_start_plan() -> Dictionary:
         "civilization": civilization, "difficulty": difficulty, "opponents": opponents,
         "domination": bool(settings.get_value("players", "domination", true)),
         "conquest": bool(settings.get_value("players", "conquest", true)),
+    }
+
+
+func autopilot_plan() -> Dictionary:
+    var nations: Array = options[0]
+    var levels: Array = options[1]
+    var sizes: Array = options[2]
+    var size := 0
+    for index in sizes.size():
+        if sizes[index][1] == 80 and sizes[index][2] == 80:
+            size = index
+            break
+    var opponent_count := mini(29, default_opponents(size))
+    var requested := OS.get_environment("OPENCIV3_AUTOPILOT_MAP_SIZE")
+    if not requested.is_empty():
+        var found := false
+        for index in sizes.size():
+            if requested == "%dx%d" % [int(sizes[index][1]), int(sizes[index][2])]:
+                size = index
+                found = true
+                break
+        if not found:
+            push_warning("Autopilot map size %s is unavailable in the installed rules." % requested)
+    var opponents: Array[String] = []
+    opponents.resize(mini(opponent_count, opponent_capacity(size)))
+    opponents.fill("Random")
+    return {
+        "size_id": size, "seed": randi_range(0, 2147483647),
+        "classic_pacing": classic_pacing(),
+        "landform": 2, "ocean": 60, "age": 4, "climate": 1, "temperature": 1, "barbarians": 1,
+        "civilization": str(nations.pick_random()), "difficulty": str(levels[mini(2, levels.size() - 1)]),
+        "opponents": opponents, "domination": true, "conquest": true,
     }
 
 
@@ -215,9 +272,12 @@ func show_players() -> void:
     frame.body.add_child(opponent_box)
     var opponents: Array[OptionButton] = []
     var saved: Array = settings.get_value("players", "opponents", [])
-    for index in mini(int(options[2][int(world.size_id)][3]), nations.size()) - 1:
+    var size := int(world.size_id)
+    var defaults := default_opponents(size)
+    for index in opponent_capacity(size):
         var names := ["Random", "None"] + nations
-        var name: String = str(saved[index]) if index < saved.size() else "Random"
+        var fallback := "Random" if index < defaults else "None"
+        var name := str(saved[index]) if index < saved.size() else fallback
         var selected: int = names.find("None" if name == "NONE" else name)
         opponents.append(choice(opponent_box, "Opponent %d" % (index + 1), names, selected))
     var refresh_opponents := func(_index: int): update_opponents(player, opponents)
@@ -286,6 +346,9 @@ func _process(_delta: float) -> void:
         pending_plan.clear()
         error.text = result
         set_generation_controls_enabled(true)
+        return
+    if autopilot:
+        shell.start_autopilot(result, pending_plan)
         return
     if not quick_start:
         for key in world:

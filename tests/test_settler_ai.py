@@ -6,7 +6,7 @@ from unittest.mock import patch
 from civ3_ai.settler_ai import advance_settler, recruit_escort, play_escort, next_city_name, SettlerStatus as S
 from openciv3.city_production import create_city_unit
 from openciv3.unit_missions import SettlerMission
-from openciv3.unit_rules import UnitOrder
+from openciv3.unit_rules import UnitAbility, UnitOrder
 from openciv3.world import Overlay
 import test_city_founding
 import test_pathfinding
@@ -81,6 +81,24 @@ class SettlerAITests(unittest.TestCase):
             self.assertEqual((unit.previous_x, unit.previous_y), (14, 10))
             self.assertAlmostEqual(unit.movement_remaining, 0)
         game.validate()
+
+    def test_immobile_escort_is_rejected_and_old_assignment_is_cleared(self):
+        game, settler = self.fixture()
+        settler.settler_mission = SettlerMission('build_city', (16, 10))
+        rules = game.scenario.rules
+        prototype = replace(rules.units[0], defense=2, abilities=UnitAbility.IMMOBILE)
+        game.scenario.rules = replace(rules, units=(*rules.units, prototype))
+        guard = replace(settler, id=game.allocate_unit_id(), prototype=len(rules.units), settler_mission=None)
+        game.units.append(guard)
+
+        self.assertIsNone(recruit_escort(game, guard))
+        settler.settler_mission.escort = guard.id
+        guard.escorting = settler.id
+
+        self.assertEqual(advance_settler(game, settler, rng=Random(0)).status, S.REPLAN)
+        self.assertIsNone(settler.settler_mission)
+        self.assertIsNone(guard.escorting)
+        self.assertEqual((settler.x, settler.y), (guard.x, guard.y))
 
     def test_unreachable_destination_is_excluded_and_turn_ends(self):
         game,settler = self.fixture()

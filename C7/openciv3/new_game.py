@@ -2,6 +2,7 @@
 from dataclasses import dataclass, replace
 
 from .binary import Record
+from .calendar import DEFAULT_SCALE, DEFAULT_TURN_LIMIT, TimeUnit
 from .game_state import GameState
 from strategy.random import MapRandom, seed32
 from .scenario_model import VICTORY_POINT_SCORING, PlayerSlot, ScenarioDefinition
@@ -17,6 +18,17 @@ class PlayerSelection:
     difficulty: str
     opponents: tuple[str, ...]
     victory_flags: int | None = None
+
+
+def classic_pacing_rules(definition: ScenarioDefinition) -> ScenarioDefinition:
+    """Apply the standard Conquests calendar and research limits to a new world."""
+    calendar = replace(definition.options, start_year=-4000, time_unit=int(TimeUnit.YEARS),
+                       time_scale=DEFAULT_SCALE, turn_limit=DEFAULT_TURN_LIMIT)
+    rules = replace(definition.rules, global_rules=tuple(
+        replace(rule, minimum_research_time=4, maximum_research_time=50)
+        for rule in definition.rules.global_rules
+    ))
+    return replace(definition, options=calendar, rules=rules)
 
 
 def select_civilizations(definition: ScenarioDefinition, selection: PlayerSelection, seed: int) -> tuple[int, ...]:

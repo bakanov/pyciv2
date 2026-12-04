@@ -186,7 +186,7 @@ def _tourism_bonus(age: int) -> int:
 
 def city_commerce(game: GameState, city: City, corruption: float,
                   hydro: Hydrology | None = None, *, disorder: bool | None = None,
-                  respect_disorder: bool = True) -> Commerce:
+                  respect_disorder: bool = True, science_rate: int | None = None) -> Commerce:
     player = game.players[city.owner]
     rules = game.scenario.rules
     tourism = sum(_tourism_bonus(game.year - item.year) for item in city.buildings
@@ -194,7 +194,8 @@ def city_commerce(game: GameState, city: City, corruption: float,
     gross = city_tile_yields(game, city, hydro).commerce + tourism
     adjusted = after_corruption(gross, corruption, disabled=rules.governments[player.government].transition_type
                                 or ((city.disorder if disorder is None else disorder) and respect_disorder))
-    taxes, science, luxury = split_commerce(adjusted.useful, player.science_rate, player.luxury_rate)
+    rate = player.science_rate if science_rate is None else science_rate
+    taxes, science, luxury = split_commerce(adjusted.useful, rate, player.luxury_rate)
     # Only locally constructed, nonobsolete buildings supply these bonuses.
     tax_bonus = 0.0
     science_bonus = 0.0

@@ -104,12 +104,35 @@ campaign from **Game Menu → Preferences** during your turn. Its choice is stor
 with its save.
 
 The experiment combines the 52-weight policies from the 5,000-match league
-with the STRIPS diplomacy planner. In **Diplomacy**, open **Treaties & Loans**
+with the STRIPS campaign planner. Each AI civilization compares continuing
+its current plan with alternatives for expansion, spending, research, war,
+and diplomacy. The Rust worker runs the candidates from that civilization's
+view of the map and scores settlement, growth, research, finances, and risk.
+The game applies the next step with its usual rules, and the AI revisits the
+plan every four turns or after a change such as a refused treaty or emergency
+treasury cuts. A loaded game builds fresh plans from its current orders.
+
+When `OpenCiv3-Diplomacy-Sim` is a sibling checkout, `scripts/build-native.py`
+builds the worker along with the desktop game. To use a separately built
+worker, set `OPENCIV3_CAMPAIGN_PLAN` to the `campaign_plan` executable. Set it
+to `0` to run a comparison with the previous Experimental AI. The previous
+policy is also available when the worker cannot be found.
+
+In **Diplomacy**, open **Treaties & Loans**
 to quote a loan, make a pact, recruit a partner for war, request passage, or
 negotiate a peace settlement. The quote shows principal, interest, total
 repayment, and installments. Peace can include gold and a noncapital city.
 The panel shows reputation and any outstanding loan between the two sides.
 Open saves made in this mode by choosing **Yes** at launch.
+
+Choose **Autopilot Mode** on the main menu or run
+`scripts/run-native.sh -- --autopilot` to watch one civilization on a random
+map with its normal fog of war. Experimental AI plays every civilization.
+The civilization you follow uses the highest-ranked policy from the
+held-out engine league. Set `OPENCIV3_AUTOPILOT_MAP_SIZE=140x140` to choose
+an available map size and run with the usual Autopilot population.
+Offers involving the civilization you follow stay on screen for three seconds
+before the agreement result appears, and play resumes automatically.
 
 Every game with AI opponents has an aggressive rival. In games with several
 opponents, manipulative leaders can recruit neighbors into wars while staying
@@ -132,6 +155,16 @@ start of a campaign.
 **New Game** uses the rules from your Civilization III installation. Choose
 map size, seed, landform, climate, and other world settings, then choose
 your civilization, opponents, difficulty, and victory conditions.
+
+New maps default to **Classic Civ III** pacing. The calendar starts in
+4000 BC and reaches 1900 AD at turn 415. Funded research uses the Conquests
+limits of 4 and 50 turns. **Installed Rules** uses the calendar and research
+limits from the installation. Classic pacing starts six civilizations on
+an 80 × 80 Autopilot map.
+
+Experimental AI can run a balanced budget while funding Ancient research.
+When science income is low it assigns an unlocked scientist if the town
+can spare a worker and the empire can cover its budget and loan payments.
 
 **Go To** activates as soon as a movable unit is selected. Point at a tile to
 preview the route and left-click to move. Shift+left-click targets a tile with

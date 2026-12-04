@@ -16,6 +16,7 @@ from .combat_ai import CombatPlan, advance_combat_plan_state, plan_camp_attack, 
 from .defender_ai import DefensePlan, advance_defense_plan, defend_in_place, plan_city_defense
 from .explorer_ai import ExplorationPlan, advance_exploration_plan, clear_exploration_target, plan_exploration_state
 from .economic_ai import adjust_sliders
+from .production_ai import ProductionChoice
 from openciv3.diplomacy_actions import establish_contact_state
 from openciv3.game_state import GameState
 from strategy.grid_geometry import distance
@@ -165,6 +166,15 @@ class CivilizationAI:
     def war_strategy_for(self, owner: int) -> WarStrategy | None:
         return None
 
+    def production_commitments(self) -> dict[int, ProductionChoice]:
+        return {}
+
+    def production_results(self, completed: tuple[tuple[int, str, int], ...], cuts: tuple[int, ...]) -> None:
+        pass
+
+    def treasury_reserve(self, owner: int) -> int | None:
+        return None
+
     def plan_war_attack(self, game: GameState, unit: Unit) -> CombatPlan | None:
         return plan_combat(game, unit)
 
@@ -198,7 +208,8 @@ class CivilizationAI:
         reports = self.play_movement(game, owner, rng=rng, automated_human=automated_human)
         updated_game = self.last_game
         assert updated_game is not None
-        self.last_game = adjust_sliders(updated_game, updated_game.players[owner], automated_human=automated_human)
+        self.last_game = adjust_sliders(updated_game, updated_game.players[owner], automated_human=automated_human,
+                                        reserve_gold=self.treasury_reserve(owner))
         return reports
 
     def _continue_trading(self) -> tuple[AIUnitTurn, ...] | AITradePause:
@@ -216,10 +227,13 @@ class CivilizationAI:
                 session.pending = AITradePause(offer)
                 self._trade_session = session
                 return session.pending
-            session.game = execute_deal_state(session.game, offer)
+            session.game = self._execute_ai_trade(session.game, offer)
         self._trade_session = None
         return self._finish_turn(session.game, session.owner, session.rng,
                                  automated_human=session.automated_human)
+
+    def _execute_ai_trade(self, game: GameState, deal: TradeDeal) -> GameState:
+        return execute_deal_state(game, deal)
 
     def _active_trade_session(self, game: GameState) -> _TradeSession:
         session = self._trade_session
@@ -297,17 +311,17 @@ class CivilizationAI:
                             and can_defend_on_land(game, other) for other in game.units)):
             place = defend_in_place(unit)
             return _record_defense_destination(game, unit, place), place
+        unit, recruited = recruit_escort_state(game, unit)
+        if recruited is not None:
+            game = _store_unit(game, recruited)
+            game = _store_unit(game, unit)
+            return game, MissionTask.ESCORT
         camp_attack = plan_camp_attack(game, unit)
         if camp_attack is not None:
             return game, camp_attack
         if kind.name == 'Catapult':
             place = defend_in_place(unit)
             return _record_defense_destination(game, unit, place), place
-        unit, recruited = recruit_escort_state(game, unit)
-        if recruited is not None:
-            game = _store_unit(game, recruited)
-            game = _store_unit(game, unit)
-            return game, MissionTask.ESCORT
         war = any(player.included and not player.barbarian and not player.defeated
                   and game.diplomacy.at_war(unit.owner, player.civilization) for player in game.players)
         if war:
@@ -378,7 +392,7 @@ class CivilizationAI:
         return game, plan if unit.escorting is not None else None, moves
 
     def play_movement(self, game: GameState, owner: int, *, rng: Random,
-                      automated_human: bool = False) -> tuple[AIUnitTurn, ...]:
+                      automated_human: bool = False, held_units: frozenset[int] = frozenset()) -> tuple[AIUnitTurn, ...]:
         if self._trade_session is not None:
             raise ValueError('Respond to the pending trade before movement')
         player = game.players[owner]
@@ -396,7 +410,7 @@ class CivilizationAI:
                 game, unit = self._clear(game, unit)
         units: list[Unit] = []
         for unit in game.units:
-            if unit.owner != owner or unit.id in treasure_moves or is_treasure(game, unit):
+            if unit.owner != owner or unit.id in held_units or unit.id in treasure_moves or is_treasure(game, unit):
                 continue
             if unit.transported_by is not None and game.scenario.rules.units[unit.prototype].domain != UnitDomain.AIR:
                 continue

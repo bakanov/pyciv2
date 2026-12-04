@@ -8,7 +8,7 @@ planning rather than assumptions; the returned choice is applied by city rules.
 from openciv3.building_effects import building_culture_rate, effective_buildings
 from openciv3.building_rules import BuildingEffect as E
 from openciv3.cities import City, CitizenMood
-from openciv3.city_economy import CityProduction, city_food, city_production, production_turns
+from openciv3.city_economy import CityProduction, city_commerce, city_food, city_production, production_turns
 from openciv3.city_growth import forecast_growth
 from openciv3.corruption import corruption_levels
 from .combat_ai import is_naval_combat_prototype, plan_combat
@@ -21,9 +21,9 @@ from openciv3.naval_risk import movement_allowance
 from openciv3.players import Player
 from openciv3.production_cost import city_building_cost, city_unit_cost
 from openciv3.trade_network import TradeNetwork
-from openciv3.player_economy import unit_support
-from openciv3.unit_entry import can_defend_on_land
-from openciv3.unit_rules import UnitOrder, UnitDomain
+from openciv3.player_economy import loan_payment_due, player_commerce, unit_support
+from openciv3.unit_entry import can_defend_on_land, can_escort_settler
+from openciv3.unit_rules import UnitAbility, UnitOrder, UnitDomain
 from openciv3.units import Unit
 from openciv3.world import Overlay
 from dataclasses import dataclass
@@ -32,7 +32,7 @@ from typing import Literal
 from openciv3.production_eligibility import can_train, can_build
 from .settler_locations import settlement_scores, count_open_sites
 from .treasure_ai import is_treasure_transport, replacement_treasure_transport
-from .war_strategy import military_prototype
+from .war_strategy import at_civilization_war, military_prototype
 from openciv3.inflows import Inflow, WealthRule
 from openciv3.unit_missions import reserved_settlements as mission_reservations
 from openciv3.worker_rules import is_worker_prototype
@@ -40,6 +40,8 @@ from openciv3.worker_rules import is_worker_prototype
 
 UNAVAILABLE_SCORE: float = -1e300
 NAVAL_REINFORCEMENT_RANGE = 6
+PRODUCTION_RESERVE_TURNS = 10
+PRODUCTION_REVIEW_INTERVAL = 4
 
 
 @dataclass(frozen=True)
@@ -62,24 +64,45 @@ class ProductionChoice:
         return city
 
 
+def _review_score(score: float, keeping_order: bool, cost: int, stored: int, shields: int) -> float:
+    if keeping_order:
+        return score + 4
+    # A cheaper order can use only its own cost. Wealth consumes the whole bank.
+    return score - max(0, stored - cost) / max(1, shields)
+
+
+def _can_spend_population(game: GameState, city: City, population_cost: int, turns: int | None,
+                          hydro: Hydrology) -> bool:
+    if population_cost < city.size:
+        return True
+    if population_cost > city.size or turns is None:
+        return False
+    growth = forecast_growth(game, city, city_food(game, city, hydro), hydro).turns
+    return growth is not None and 1 <= growth <= turns
+
+
 def choose_production(game: GameState, city: City, corruption: float, *, rng: Random,
                       worker_types: frozenset[int],
                       reserved_settlements: frozenset[tuple[int, int]] | None = None,
                       unescorted_settler: bool = False, hydro: Hydrology | None = None,
                       founding_settler: int | None = None,
-                      military_share: float | None = None) -> ProductionChoice:
+                      military_share: float | None = None,
+                      reviewing: bool = False) -> ProductionChoice:
     """Rank legal targets with legacy 90–109% random score variation.
 
     The caller supplies this player's actual mission state and persistent RNG.
     Selection is read-only; apply the returned choice after the caller commits.
+    A scheduled review compares progress and current priorities without rerolling scores.
     """
     rules = game.scenario.rules
     player = game.players[city.owner]
+    automated = not game.is_human_controlled(player) and not player.barbarian
     if reserved_settlements is None:
         reserved_settlements = mission_reservations(game, city.owner)
     if not unescorted_settler:
         unescorted_settler = any(unit.owner == city.owner and (unit.x, unit.y) == (city.x, city.y)
-            and unit.settler_mission is not None and unit.settler_mission.escort is None for unit in game.units)
+            and unit.settler_mission is not None and unit.settler_mission.goal == 'build_city'
+            and unit.settler_mission.escort is None for unit in game.units)
     unescorted = True if unescorted_settler else False
     network = TradeNetwork(game, owner=city.owner)
     if hydro is None:
@@ -94,27 +117,91 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
         open_sites = count_open_sites(game, sites)
     expanding = cities < 5 or open_sites > cities * 2
     production = city_production(game, city, corruption, hydro) if units or buildings else None
+    shields = production.useful if production is not None else 0
+    if reviewing and shields == 0:
+        # A temporary loss of shields is not a reason to clear a valid queue.
+        if city.producing_unit is not None and city.producing_unit in units:
+            return ProductionChoice('unit', city.producing_unit, 0)
+        if city.producing_building is not None and city.producing_building in buildings:
+            return ProductionChoice('building', city.producing_building, 0)
     best_attack = max((rules.units[index].attack for index in units), default=0)
     best_defense = max((rules.units[index].defense for index in units), default=0)
+    upkeep_budget: int | None = None
+    continuation_budget: int | None = None
+    extra_support = 0
+    if automated:
+        # Count orders already in progress and the Wealth this city would give up.
+        # A government can redirect science into taxes and spend a fraction of its reserves.
+        support = unit_support(game, player)
+        government = rules.governments[player.government]
+        cash_flow = player_commerce(game, player, hydro=hydro, science_rate=0).net_gold
+        cash_flow -= loan_payment_due(game, city.owner)
+        if city.producing_inflow == Inflow.WEALTH:
+            cash_flow -= city_commerce(game, city, corruption, hydro).wealth
+        if government.free_units != -1:
+            queued = sum(other.owner == city.owner and other.id != city.id and other.producing_unit is not None
+                         and rules.units[other.producing_unit].require_support for other in game.cities)
+            cash_flow -= max(0, support.total + queued - support.allowed) * government.unit_cost - support.cost
+            if support.total + queued >= support.allowed:
+                extra_support = government.unit_cost
+        upkeep_budget = cash_flow + player.gold // PRODUCTION_RESERVE_TURNS
+        # A project already under way can ride out a temporary shortfall until its next review.
+        continuation_budget = cash_flow + player.gold // PRODUCTION_REVIEW_INTERVAL
     choices: list[ProductionChoice] = []
     for index in units:
         score = score_unit(game, city, index, corruption, best_attack=best_attack, best_defense=best_defense,
             open_city_spots=open_sites, expanding=expanding, unescorted_settler=unescorted,
             worker_types=worker_types, network=network, hydro=hydro, founding_settler=founding_settler,
             production=production)
-        jitter = rng.randrange(90, 110)
-        if score != UNAVAILABLE_SCORE:
+        jitter = 100 if reviewing else rng.randrange(90, 110)
+        expense = extra_support if rules.units[index].require_support else 0
+        keeping = reviewing and city.producing_unit == index
+        budget = continuation_budget if keeping else upkeep_budget
+        if score != UNAVAILABLE_SCORE and (budget is None or expense <= budget):
+            if reviewing:
+                cost = city_unit_cost(game, city, rules.units[index])
+                score = _review_score(score, keeping, cost, city.shields_stored, shields)
             choices.append(ProductionChoice('unit', index, score * jitter / 100))
     for index in buildings:
         score = score_building(game, city, index, corruption, expanding=expanding, network=network, hydro=hydro,
                                production=production)
-        jitter = rng.randrange(90, 110)
-        if score != UNAVAILABLE_SCORE:
+        jitter = 100 if reviewing else rng.randrange(90, 110)
+        keeping = reviewing and city.producing_building == index
+        budget = continuation_budget if keeping else upkeep_budget
+        if score != UNAVAILABLE_SCORE and (budget is None or rules.buildings[index].maintenance_cost <= budget):
+            if reviewing:
+                cost = city_building_cost(game, city, rules.buildings[index])
+                score = _review_score(score, keeping, cost, city.shields_stored, shields)
             choices.append(ProductionChoice('building', index, score * jitter / 100))
     wealth_rule = rules.global_rules[0].wealth
     if wealth_rule is not WealthRule.UNAVAILABLE:
         wealth = 100 - player.gold if wealth_rule is WealthRule.COMMERCE and weak_economy(player) else -1000
-        choices.append(ProductionChoice('wealth', None, wealth * rng.randrange(90, 110) / 100))
+        if upkeep_budget is not None:
+            wealth = 0 if wealth_rule is WealthRule.COMMERCE and expanding else -1000
+        wealth_score = (_review_score(wealth, city.producing_inflow == Inflow.WEALTH, 0, city.shields_stored, shields)
+                        if reviewing else wealth * rng.randrange(90, 110) / 100)
+        choices.append(ProductionChoice('wealth', None, wealth_score))
+    if automated and production is not None and production.useful > 0:
+        defenders = [other for other in game.units if other.owner == city.owner and (other.x, other.y) == (city.x, city.y)
+                     and other.escorting is None and can_defend_on_land(game, other)]
+        needs_escort = unescorted and (len(defenders) < 2 or not any(can_escort_settler(game, unit) for unit in defenders))
+        if not defenders or needs_escort:
+            reinforcements = [choice for choice in choices if choice.kind == 'unit' and choice.index is not None
+                              and rules.units[choice.index].domain == UnitDomain.LAND
+                              and rules.units[choice.index].defense > 0
+                              and military_prototype(rules.units[choice.index])
+                              and (not defenders or not needs_escort or (rules.units[choice.index].movement > 0
+                                   and not rules.units[choice.index].abilities & UnitAbility.IMMOBILE))]
+            if reinforcements:
+                return max(reinforcements, key=lambda choice: choice.score)
+        # A first colony is worth taking longer to build than another scout.
+        if cities == 1 and not at_civilization_war(game, city.owner) and not any(
+                other.owner == city.owner and rules.units[other.prototype].orders & UnitOrder.BUILD_CITY
+                and other.id != founding_settler for other in game.units):
+            settlers = [choice for choice in choices if choice.kind == 'unit' and choice.index is not None
+                        and rules.units[choice.index].orders & UnitOrder.BUILD_CITY]
+            if settlers:
+                return max(settlers, key=lambda choice: choice.score)
     transport = choose_treasure_transport(game, city, corruption, hydro=hydro, eligible=units, production=production)
     if transport is not None:
         return transport
@@ -294,12 +381,8 @@ def score_unit(game: GameState, city: City, index: int, corruption: float, *,
     cost = city_unit_cost(game, city, unit)
     turns = production_turns(cost, city.shields_stored, production.useful)
     turn_penalty = 2147483647 if turns is None else turns
-    if unit.population_cost > city.size:
+    if not _can_spend_population(game, city, unit.population_cost, turns, hydro):
         return UNAVAILABLE_SCORE
-    if unit.population_cost == city.size:
-        growth = forecast_growth(game, city, city_food(game, city, hydro), hydro).turns
-        if growth is None or growth < 1 or turns is None or growth > turns:
-            return UNAVAILABLE_SCORE
     weight = 15 if at_war else 10
     population_penalty = 10 * unit.population_cost
     # Zero maxima contribute zero instead of the legacy 0/0 NaN.
@@ -312,7 +395,8 @@ def score_unit(game: GameState, city: City, index: int, corruption: float, *,
         if weak_economy(player):
             score -= support * 2
     if unit.orders & UnitOrder.BUILD_CITY:
-        settlers_building = sum(other.producing_unit is not None and bool(rules.units[other.producing_unit].orders & UnitOrder.BUILD_CITY)
+        settlers_building = sum(other.id != city.id and other.producing_unit is not None
+                                and bool(rules.units[other.producing_unit].orders & UnitOrder.BUILD_CITY)
                                 for other in own_cities)
         # Settlers with destinations already reserve their sites in settlement_scores.
         unassigned = sum(1 for other in game.units
@@ -401,6 +485,8 @@ def score_building(game: GameState, city: City, index: int, corruption: float, *
         score += (city.size // 5) * (3 if at_war else 1)
     cost = city_building_cost(game, city, building)
     turns = production_turns(cost, city.shields_stored, production.useful)
+    if not _can_spend_population(game, city, building.population_cost, turns, hydro):
+        return UNAVAILABLE_SCORE
     # Preserve the legacy integer division of the completion-time penalty.
     score -= (2147483647 if turns is None else turns) // (1 if expanding else 2)
     score -= building.maintenance_cost

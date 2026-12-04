@@ -127,7 +127,7 @@ class HumanUnits:
     def active(self) -> bool:
         game = self.controller.game
         turn = self.controller.human_turn
-        return (not game.observer_mode and turn is not None and turn.turn == game.turn and not turn.defeated
+        return (not game.automating_player and turn is not None and turn.turn == game.turn and not turn.defeated
                 and not game.players[turn.owner].has_played_current_turn)
 
     def current(self) -> Unit | None:

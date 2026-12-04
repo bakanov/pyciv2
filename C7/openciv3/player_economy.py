@@ -85,7 +85,8 @@ def loan_payment_due(game: GameState, borrower: int) -> int:
 
 
 def player_commerce(game: GameState, player: Player, *, interest_rate: float | None = None,
-                    max_interest: int | None = None, hydro: Hydrology | None = None) -> PlayerCommerce:
+                    max_interest: int | None = None, hydro: Hydrology | None = None,
+                    science_rate: int | None = None) -> PlayerCommerce:
     """Aggregate current income and expenses."""
     result = PlayerCommerce()
     cities = [city for city in game.cities if city.owner == player.civilization]
@@ -108,7 +109,7 @@ def player_commerce(game: GameState, player: Player, *, interest_rate: float | N
     interest_buildings = 0
     trade_maintenance_paid = pays_trade_maintenance(game, player.civilization)
     for city in cities:
-        commerce = city_commerce(game, city, corruption[city.id], hydro)
+        commerce = city_commerce(game, city, corruption[city.id], hydro, science_rate=science_rate)
         specialist_taxes = sum(rules.citizens[resident.citizen_type].taxes for resident in city.residents)
         result.corrupted += commerce.corrupted
         result.taxes += commerce.taxes - specialist_taxes

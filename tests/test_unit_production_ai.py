@@ -75,6 +75,32 @@ class UnitProductionAITests(unittest.TestCase):
                     choice = choose_production(game, city, 0, rng=Random(1), worker_types=frozenset())
                 self.assertEqual(choice.kind, 'idle')
 
+    def test_review_can_keep_a_queued_unit_through_a_temporary_budget_shortfall(self):
+        game, city, unit = self.fixture()
+        game.autopilot_mode = True
+        game.units.clear()
+        city.buildings.clear()
+        rules = game.scenario.rules
+        player = game.players[city.owner]
+        player.gold = 250
+        governments = tuple(
+            replace(gov, free_units=0, free_units_per_town=0, free_units_per_city=0, unit_cost=50)
+            if index == player.government else gov for index, gov in enumerate(rules.governments)
+        )
+        unit = replace(unit, shield_cost=100, require_support=True, prerequisite=-1,
+                       abilities=UnitAbility(0), available_to=(city.owner,), required_resources=(),
+                       upgrade_to=-1, upgrade_branches=(), unproducible=False)
+        game.scenario.rules = replace(rules, units=(unit,), buildings=(), governments=governments)
+        game.scenario.difficulties = tuple(replace(level, additional_free_support=0, support_per_settlement=0)
+                                          for level in game.scenario.difficulties)
+        city.select_unit(0)
+        city.shields_stored = 20
+
+        fresh = choose_production(game, city, 0, rng=Random(1), worker_types=frozenset())
+        review = choose_production(game, city, 0, rng=Random(1), worker_types=frozenset(), reviewing=True)
+        self.assertEqual(fresh.kind, 'wealth')
+        self.assertEqual((review.kind, review.index), ('unit', 0))
+
     def test_settlers_require_open_sites_and_worker_boost_uses_unimproved_tiles(self):
         game, city, unit = self.fixture()
         game.scenario.rules = replace(game.scenario.rules, units=(replace(unit, orders=UnitOrder.BUILD_CITY, population_cost=1),))
@@ -84,6 +110,25 @@ class UnitProductionAITests(unittest.TestCase):
         game.world = replace(game.world, tiles=tuple(replace(tile, overlays=Overlay(0)) for tile in game.world.tiles))
         game.scenario.world = game.world
         self.assertGreater(self.score(game, city, worker_types=frozenset({0})), self.score(game, city))
+
+    def test_first_colony_takes_priority_over_a_faster_military_unit_at_peace(self):
+        game, city, unit = self.fixture()
+        game.players[city.owner].human = False
+        game.players[city.owner].gold = 1000
+        game.units.clear()
+        city.buildings.clear()
+        rules = game.scenario.rules
+        guard = replace(unit, abilities=UnitAbility(0), required_resources=(), prerequisite=-1,
+                        available_to=(city.owner,), upgrade_to=-1, upgrade_branches=(), unproducible=False)
+        settler = replace(guard, attack=0, defense=0, population_cost=2, shield_cost=200,
+                          orders=UnitOrder.BUILD_CITY)
+        game.scenario.rules = replace(rules, units=(guard, settler), buildings=())
+        create_city_unit(game, city, 0)
+
+        with patch('civ3_ai.production_ai.count_open_sites', return_value=4):
+            choice = choose_production(game, city, 0, rng=Random(1), worker_types=frozenset())
+
+        self.assertEqual((choice.kind, choice.index), ('unit', 1))
 
     def test_completed_settler_counts_once_before_it_has_a_destination(self):
         for sites, next_unit in ((1, None), (2, 0)):
@@ -163,7 +208,8 @@ class UnitProductionAITests(unittest.TestCase):
                           available_to=(city.owner,), prerequisite=-1, required_resources=(),
                           upgrade_branches=(), upgrade_to=-1)
         transport = replace(warship, strategies=UnitStrategy.NAVAL_TRANSPORT, capacity=2, shield_cost=1)
-        game.scenario.rules = replace(rules, units=(land, warship, transport))
+        wealth_rules = replace(rules.global_rules[0], shields_cost_per_gold=8)
+        game.scenario.rules = replace(rules, units=(land, warship, transport), global_rules=(wealth_rules,))
         create_city_unit(game, city, 0)
         center = game.world.tile_at(city.x, city.y)
         coast = game.world.neighbors(center)[0]
