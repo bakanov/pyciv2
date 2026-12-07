@@ -1562,17 +1562,6 @@ theme_override_styles/normal = SubResource("city_button")
 theme_override_styles/hover = SubResource("city_button_hover")
 theme_override_styles/pressed = SubResource("city_button_hover")
 
-[node name="Abandon" type="Button" parent="City/Contents"]
-layout_mode = 0
-text = "Abandon City…"
-offset_left = 866.0
-offset_top = 683.0
-offset_right = 1004.0
-offset_bottom = 715.0
-theme_override_styles/normal = SubResource("city_button")
-theme_override_styles/hover = SubResource("city_button_hover")
-theme_override_styles/pressed = SubResource("city_button_hover")
-
 [node name="Error" type="Label" parent="City/Contents"]
 offset_left = 212.0
 offset_top = 371.0
@@ -1592,14 +1581,6 @@ offset_left = 630.0
 offset_top = 96.0
 offset_right = 1005.0
 offset_bottom = 453.0
-
-[node name="Abandon" type="ConfirmationDialog" parent="."]
-theme = SubResource("HUDTheme")
-title = "Abandon City"
-size = Vector2i(510, 170)
-transient = true
-exclusive = true
-ok_button_text = "Abandon City"
 
 [node name="Hurry" type="ConfirmationDialog" parent="."]
 theme = SubResource("HUDTheme")
@@ -1914,10 +1895,6 @@ text = "Back"
 [connection signal="pressed" from="City/Contents/Production" to="." method="toggle_city_production"]
 [connection signal="choice_selected" from="City/Contents/ProductionPicker" to="." method="confirm_production"]
 
-[connection signal="pressed" from="City/Contents/Abandon" to="." method="request_abandon"]
-[connection signal="confirmed" from="Abandon" to="." method="confirm_abandon"]
-[connection signal="canceled" from="Abandon" to="." method="cancel_abandon"]
-
 [connection signal="pressed" from="City/Contents/Hurry" to="." method="request_hurry"]
 [connection signal="confirmed" from="Hurry" to="." method="confirm_hurry"]
 [connection signal="canceled" from="Hurry" to="." method="cancel_hurry"]
@@ -1958,12 +1935,12 @@ text = "Back"
 [connection signal="pressed" from="Trade/Contents/Suggest" to="." method="suggest_negotiation"]
 [connection signal="value_changed" from="Trade/Contents/Terms/Give/Gold" to="." method="preview_trade" unbinds=1]
 [connection signal="value_changed" from="Trade/Contents/Terms/Give/GoldPerTurn" to="." method="preview_trade" unbinds=1]
-[connection signal="multi_selected" from="Trade/Contents/Terms/Give/Technologies" to="." method="preview_trade" unbinds=2]
+[connection signal="multi_selected" from="Trade/Contents/Terms/Give/Technologies" to="." method="select_trade_good" binds=["Give"]]
 [connection signal="item_clicked" from="Trade/Contents/Terms/Give/SelectedTerms" to="." method="click_trade_term" binds=["Give"]]
 [connection signal="item_activated" from="Trade/Contents/Terms/Give/SelectedTerms" to="." method="remove_trade_term" binds=["Give"]]
 [connection signal="value_changed" from="Trade/Contents/Terms/Receive/Gold" to="." method="preview_trade" unbinds=1]
 [connection signal="value_changed" from="Trade/Contents/Terms/Receive/GoldPerTurn" to="." method="preview_trade" unbinds=1]
-[connection signal="multi_selected" from="Trade/Contents/Terms/Receive/Technologies" to="." method="preview_trade" unbinds=2]
+[connection signal="multi_selected" from="Trade/Contents/Terms/Receive/Technologies" to="." method="select_trade_good" binds=["Receive"]]
 [connection signal="item_clicked" from="Trade/Contents/Terms/Receive/SelectedTerms" to="." method="click_trade_term" binds=["Receive"]]
 [connection signal="item_activated" from="Trade/Contents/Terms/Receive/SelectedTerms" to="." method="remove_trade_term" binds=["Receive"]]
 [connection signal="toggled" from="Trade/Contents/RightOfPassage" to="." method="preview_trade" unbinds=1]

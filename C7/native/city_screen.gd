@@ -407,7 +407,6 @@ func add_production(rows: VBoxContainer, data: Dictionary) -> void:
     var hurry: Button = menu.action(rows, "Hurry…", interface.confirm_city_hurry.bind(data))
     hurry.name = "CityHurry"
     hurry.disabled = production.cost == null
-    menu.action(rows, "Abandon city…", interface.confirm_city_abandonment.bind(data)).name = "CityAbandon"
 
 
 func image(value: Texture2D, height: float) -> TextureRect:

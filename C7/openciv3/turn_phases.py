@@ -109,7 +109,8 @@ def advance_economic_round(game: GameState, *, rng: Random, year: int | None = N
 
 def advance_economic_round_state(game: GameState, *, rng: Random, year: int | None = None,
                                  war_strategies: dict[int, WarStrategy] | None = None,
-                                 production_commitments: dict[int, ProductionChoice] | None = None
+                                 production_commitments: dict[int, ProductionChoice] | None = None,
+                                 recovery_owners: frozenset[int] = frozenset(),
                                  ) -> tuple[GameState, tuple[PlayerRound, ...]]:
     """Run one completed round's economy and reset units for the next movement.
 
@@ -169,7 +170,8 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
             else:
                 city, _ = recalculate_moods_state(game, city, fraction, luxuries, hydro, enter_disorder=True)
             game.cities[city_index] = city
-        game, player, treasury = settle_treasury_state(game, player, rng=rng, hydro=hydro)
+        recovery = player.civilization in recovery_owners
+        game, player, treasury = settle_treasury_state(game, player, rng=rng, hydro=hydro, recovery=recovery)
         game.players[player.civilization] = player
         strategy = war_strategies.get(player.civilization) if war_strategies is not None else None
         military_share = None
@@ -219,7 +221,7 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
                           and (city.producing_unit is not None or city.producing_building is not None))
             if not committed and military_share is not None and city.shields_stored == 0:
                 city = choose_production(game, city, corruption[city.id], rng=rng, worker_types=workers,
-                                         hydro=hydro, military_share=military_share).apply(city)
+                                         hydro=hydro, military_share=military_share, recovery=recovery).apply(city)
                 game.cities[city_index] = city
             finished = False
             if city.producing_unit is not None:
@@ -258,15 +260,18 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
                         city = transport.apply(city)
                 elif not committed:
                     city = choose_production(game, city, corruption[city.id], rng=rng,
-                                             worker_types=workers, hydro=hydro, military_share=military_share).apply(city)
+                                             worker_types=workers, hydro=hydro, military_share=military_share,
+                                             recovery=recovery).apply(city)
             game.cities[city_index] = city
             if finished or (city.producing_unit is None and city.producing_building is None and city.producing_inflow is None):
                 city = choose_production(game, city, corruption[city.id], rng=rng,
-                                         worker_types=workers, hydro=hydro, military_share=military_share).apply(city)
+                                         worker_types=workers, hydro=hydro, military_share=military_share,
+                                         recovery=recovery).apply(city)
                 game.cities[city_index] = city
             elif review_due and city.producing_inflow is None:
                 city = choose_production(game, city, corruption[city.id], rng=rng, worker_types=workers,
-                                         hydro=hydro, military_share=military_share, reviewing=True).apply(city)
+                                         hydro=hydro, military_share=military_share, reviewing=True,
+                                         recovery=recovery).apply(city)
                 game.cities[city_index] = city
         if created_units:
             game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules,

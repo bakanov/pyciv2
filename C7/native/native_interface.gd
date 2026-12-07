@@ -287,33 +287,6 @@ func confirm_city_hurry(data: Dictionary, from_map := false) -> void:
     dialog.popup_centered()
 
 
-func confirm_city_abandonment(data: Dictionary, from_map := false) -> void:
-    var city_id := int(data.id)
-    var turn := int(data.turn)
-    var command := "abandonquote %d" % city_id
-    var quote := city_command_report(command)
-    var can_abandon := quote.begins_with("Abandon ")
-    var dialog := ConfirmationDialog.new()
-    dialog.name = "CityAbandonConfirmation"
-    dialog.title = "Abandon city"
-    dialog.dialog_text = quote.trim_prefix("Native command error: ")
-    dialog.ok_button_text = "Abandon city" if can_abandon else "Close"
-    dialog.get_cancel_button().visible = can_abandon
-    var parent: Node = shell if from_map else self
-    parent.add_child(dialog)
-    dialog.canceled.connect(dialog.queue_free)
-    dialog.confirmed.connect(func():
-        dialog.queue_free()
-        if not can_abandon or (not from_map and shell.selected_city != city_id):
-            return
-        if city_command_report(command) != quote:
-            shell.report_city_action("The city changed. Review the current abandonment warning.", from_map)
-            return
-        shell.abandon_city(city_id, turn, Vector2i(int(data.x), int(data.y)), from_map)
-    )
-    dialog.popup_centered()
-
-
 func show_domestic(data: Dictionary, open_government: bool) -> void:
     var menu := menu_frame("Domestic Advisor", 860.0)
     var panel := DOMESTIC_PANEL.new()

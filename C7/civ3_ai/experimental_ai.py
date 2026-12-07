@@ -13,6 +13,7 @@ from openciv3.war_history import remember_war
 from .league_ai import LeagueCivilizationAI
 from .campaign_planner import CampaignPlanner
 from .league_policy import LeaguePolicy, load_policies
+from .policy_audit import PolicyAudit
 from .war_diplomacy import Aggressiveness, assign_leader_personalities
 from .war_strategy import WarStrategy
 
@@ -69,4 +70,6 @@ def enable_experimental_ai(controller: TurnController, *, aggressiveness: Aggres
     controller.game = game
     controller.ai = LeagueCivilizationAI(plans=ai.plans, strategy_updates=ai.strategy_updates,
                                         policies=assignments, personalities=assign_leader_personalities(game, owners),
-                                        aggressiveness=aggressiveness, campaign_planner=CampaignPlanner.discover())
+                                        aggressiveness=aggressiveness, campaign_planner=CampaignPlanner.discover(),
+                                        policy_audit=ai.policy_audit if isinstance(ai, LeagueCivilizationAI)
+                                        and ai.policy_audit is not None else PolicyAudit())

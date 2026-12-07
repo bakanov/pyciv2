@@ -35,7 +35,7 @@ def found_city(game: GameState, settler: Unit, name: str, *, rng: Random) -> Cit
     return city
 
 
-def found_city_state(game: GameState, settler: Unit, name: str, *, rng: Random) -> tuple[GameState, City]:
+def found_city_state(game: GameState, settler: Unit, name: str, *, rng: Random, recovery: bool = False) -> tuple[GameState, City]:
     if not can_found_city(game, settler):
         raise ValueError('Settler cannot found a city here')
     if not name.strip():
@@ -71,7 +71,7 @@ def found_city_state(game: GameState, settler: Unit, name: str, *, rng: Random) 
     corruption = corruption_levels(game)[city.id]
     city, _ = recalculate_moods_state(game, city, corruption)
     city = choose_production(game, city, corruption, rng=rng,
-                             worker_types=workers, founding_settler=settler.id).apply(city)
+                             worker_types=workers, founding_settler=settler.id, recovery=recovery).apply(city)
     city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
     game.cities[city_index] = city
     game, removal = remove_unit_state(game, settler)

@@ -2,10 +2,12 @@ from dataclasses import replace
 import unittest
 
 from openciv3.combat import CombatOutcome as O
+from openciv3.diplomacy import Relationship
 from openciv3.unit_animation import facing
+from openciv3.unit_entry import EntryIntent
 from openciv3.unit_movement import AttackCue, move_unit, follow_path, MoveStatus as S
 from openciv3.unit_rules import UnitAbility
-from openciv3.pathfinding import UnitPath
+from openciv3.pathfinding import UnitPath, find_goto_path
 from openciv3.city_culture import refresh_ownership
 import test_combat
 
@@ -77,18 +79,64 @@ class CombatMovementTests(unittest.TestCase):
         self.assertEqual(progress.remaining.steps,())
         self.assertEqual((attacker.x,attacker.y),(12,10))
 
-    def test_city_victory_destroys_city_and_preserves_attacker(self):
-        game,attacker,defender = self.fixture()
+    def enemy_city(self, game, defender, *, x=12):
         city = game.cities[0]
-        enemy = replace(city,id=1,owner=1,x=12,residents=[replace(r,city=1,tile_worked=None) for r in city.residents],buildings=[])
+        enemy = replace(city, id=1, owner=defender.owner, name='Rival City', x=x, buildings=[], culture={defender.owner: 15},
+                        residents=[replace(person, city=1, nationality=defender.owner, tile_worked=None) for person in city.residents])
         game.cities.append(enemy)
         refresh_ownership(game)
+        return enemy
+
+    def test_winning_the_city_transfers_ownership_and_preserves_population(self):
+        game, attacker, defender = self.fixture()
+        enemy = self.enemy_city(game, defender)
         result = move_unit(game,attacker,game.world.tile_at(12,10),rng=test_combat.FixedRandom([0,0.99]))
         self.assertEqual(result.status,S.MOVED)
-        self.assertEqual(result.city_destroyed.city_id,1)
-        self.assertNotIn(enemy,game.cities)
+        self.assertEqual((result.city_captured.city_id, result.city_captured.former_owner), (enemy.id, defender.owner))
+        captured = next(city for city in game.cities if city.id == enemy.id)
+        self.assertEqual((captured.owner, captured.name, captured.size), (attacker.owner, enemy.name, enemy.size))
+        self.assertEqual(captured.culture, enemy.culture)
+        self.assertEqual(game.ownership[(enemy.x, enemy.y)], enemy.id)
+        self.assertEqual(game.world.tile_at(enemy.x, enemy.y).ruin, 0)
+        self.assertTrue(game.players[defender.owner].defeated)
         self.assertIn(attacker,game.units)
         game.validate()
+
+    def test_friendly_unit_on_the_tile_does_not_block_advancing_after_combat(self):
+        game, attacker, defender = self.fixture()
+        friendly = replace(attacker, id=2, x=defender.x, y=defender.y)
+        game.units.append(friendly)
+        result = move_unit(game, attacker, game.world.tile_at(12, 10), rng=test_combat.FixedRandom([0, 0.99]))
+        self.assertEqual(result.status, S.MOVED)
+        self.assertEqual((attacker.x, attacker.y), (friendly.x, friendly.y))
+
+    def test_adjacent_enemy_city_order_can_request_war_across_closed_borders(self):
+        game, attacker, defender = self.fixture()
+        self.enemy_city(game, defender)
+        game.diplomacy.relationships[attacker.owner, defender.owner] = Relationship()
+        game.diplomacy.experimental = True
+        tile = game.world.tile_at(12, 10)
+        game.visibility[attacker.owner].observe(game.world, {(10, 10), (12, 10)})
+
+        self.assertTrue(find_goto_path(game, attacker, tile).reachable)
+        step = move_unit(game, attacker, tile, rng=test_combat.FixedRandom([]))
+        self.assertEqual((step.status, step.intent), (S.INTERACTION, EntryIntent.WAR_DECLARATION))
+        self.assertFalse(game.diplomacy.at_war(attacker.owner, defender.owner))
+        self.assertEqual((attacker.x, attacker.y), (10, 10))
+
+    def test_visible_city_is_a_route_endpoint_in_war_and_requires_an_attacking_unit(self):
+        game, attacker, defender = self.fixture()
+        defender.x = 16
+        city = self.enemy_city(game, defender, x=14)
+        game.visibility[attacker.owner].observe(game.world, {(10, 10), (12, 10), (14, 10)})
+        target = game.world.tile_at(city.x, city.y)
+        route = find_goto_path(game, attacker, target)
+        self.assertTrue(route.reachable)
+        self.assertEqual(route.steps[-1], (14, 10))
+
+        rules = game.scenario.rules
+        game.scenario.rules = replace(rules, units=(replace(rules.units[0], attack=0), *rules.units[1:]))
+        self.assertFalse(find_goto_path(game, attacker, target).reachable)
 
     def test_undefended_city_is_raided_by_barbarian(self):
         game,attacker,defender = self.fixture()

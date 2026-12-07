@@ -12,7 +12,7 @@ from openciv3.hydrology import Hydrology
 from openciv3.player_economy import loan_payment_due, player_commerce
 from openciv3.players import Player
 from openciv3.trade_network import TradeNetwork
-from .production_ai import PRODUCTION_RESERVE_TURNS
+from .production_ai import PRODUCTION_RESERVE_TURNS, recovery_production_reserve
 
 
 def budget_is_tolerable(game: GameState, player: Player, *, saving_for_production: bool = False) -> bool:
@@ -79,7 +79,7 @@ def _assign_early_scientist(game: GameState, player: Player, city_indices: list[
 
 
 def adjust_sliders(game: GameState, player: Player, *, automated_human: bool = False,
-                   reserve_gold: int | None = None) -> GameState:
+                   reserve_gold: int | None = None, recovery: bool = False) -> GameState:
     if (game.is_human_controlled(player) and not automated_human) or player.barbarian:
         raise ValueError('Automatic sliders require a nonhuman civilization')
     owner = player.civilization
@@ -113,9 +113,14 @@ def adjust_sliders(game: GameState, player: Player, *, automated_human: bool = F
     game.players[owner] = player
     government = game.scenario.rules.governments[player.government]
     # Idle industries need enough cash to fund a new unit once Wealth stops.
-    saving = (government.free_units != -1 and player.gold < government.unit_cost * PRODUCTION_RESERVE_TURNS
-              and bool(city_indices) and all(game.cities[index].producing_inflow is not None for index in city_indices))
-    minimum = max(1, (reserve_gold - player.gold) // 8) if reserve_gold is not None and reserve_gold > player.gold else 0
+    idle = bool(city_indices) and all(game.cities[index].producing_inflow is not None for index in city_indices)
+    saving = idle and not recovery and government.free_units != -1 and player.gold < government.unit_cost * PRODUCTION_RESERVE_TURNS
+    target = reserve_gold or 0
+    if recovery and idle:
+        taxes = player_commerce(game, player, hydro=hydro, science_rate=0)
+        if taxes.net_gold > loan_payment_due(game, owner):
+            target = max(target, recovery_production_reserve(game, game.cities[city_indices[0]], hydro))
+    minimum = max(1, (target - player.gold) // 8) if target > player.gold else 0
     while player.science_rate > 0 and (
             not budget_is_tolerable(game, player, saving_for_production=saving)
             or (minimum > 0 and player_commerce(game, player, hydro=hydro).net_gold - loan_payment_due(game, owner) < minimum)):

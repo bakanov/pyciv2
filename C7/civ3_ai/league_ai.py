@@ -38,7 +38,9 @@ from .peace_terms import (
     REFERENCE_GOLD, RESERVE, peace_budget, peace_features, peace_offers, peace_response_prior,
     peace_terms_value, treaty_price_unit, war_weariness,
 )
+from .policy_audit import LEARNED_POLICY_START_TURN, PolicyAudit
 from .production_ai import ProductionChoice
+from .robust_policy import REJECT, RecoveryPosition, home_defense_orders, treaty_score as recovery_treaty_score
 from .strategic_ai import StrategyUpdate, reevaluate_priorities_state
 from .war_diplomacy import (
     Aggressiveness, Campaign, campaign, first_human_conflict, known_frontiers, opening_grace, territorial_contacts, war_draw,
@@ -163,6 +165,8 @@ class LeagueCivilizationAI(CivilizationAI):
     last_hostility_warning: int = -4
     aggressiveness: Aggressiveness = Aggressiveness.BALANCED
     campaign_planner: CampaignPlanner | None = None
+    policy_audit: PolicyAudit | None = None
+    _recovery_positions: dict[int, RecoveryPosition] = field(default_factory=dict, init=False, repr=False)
     observed_agreements: list[tuple[TradeDeal | ExtendedDeal, str | None]] = field(default_factory=list, init=False, repr=False)
     _human_proposal: AITradePause | None = field(default=None, init=False, repr=False)
 
@@ -170,7 +174,10 @@ class LeagueCivilizationAI(CivilizationAI):
         if not 0 <= self.decision_noise <= 0.5:
             raise ValueError("Diplomacy decision noise must be between zero and 0.5 score points")
 
-    def war_strategy_for(self, owner: int) -> WarStrategy | None:
+    def war_strategy_for(self, game: GameState, owner: int) -> WarStrategy | None:
+        if self.uses_robust_policy(game, owner):
+            position = self._recovery_positions.get(owner)
+            return position.war_strategy() if position is not None else WarStrategy(0.45, 0.0)
         policy = self.policies.get(owner)
         strategy = policy.war_strategy if policy is not None else None
         active = self.campaign_planner.commitments.get(owner) if self.campaign_planner is not None else None
@@ -191,9 +198,42 @@ class LeagueCivilizationAI(CivilizationAI):
         if self.campaign_planner is not None:
             self.campaign_planner.completed(completed, cuts)
 
-    def treasury_reserve(self, owner: int) -> int | None:
+    def uses_robust_policy(self, game: GameState, owner: int) -> bool:
+        return self.policy_audit is not None and self.policy_audit.uses_robust_policy(game, owner)
+
+    def robust_owners(self, game: GameState) -> frozenset[int]:
+        return self.policy_audit.robust_owners(game) if self.policy_audit is not None else frozenset()
+
+    def _change_policies(self, game: GameState, owners: set[int]) -> None:
+        if not owners:
+            return
+        for owner in owners:
+            self.strategic_plans.pop(owner, None)
+            self.remaining_goals.pop(owner, None)
+            self._recovery_positions.pop(owner, None)
+            if self.campaign_planner is not None:
+                self.campaign_planner.commitments.pop(owner, None)
+        for unit in game.units:
+            if unit.owner in owners and isinstance(self.plans.get(unit.id), CombatPlan):
+                self.plans.pop(unit.id)
+
+    def observe_round(self, game: GameState) -> None:
+        if self.policy_audit is None:
+            return
+        if game.turn == LEARNED_POLICY_START_TURN:
+            _, eligible = self.policy_audit.roster(game)
+            self._change_policies(game, eligible)
+        report = self.policy_audit.review(game)
+        if report is None:
+            self._change_policies(game, set(self.policy_audit.enforce_capacity(game)))
+        else:
+            self._change_policies(game, set(report.assigned) | set(report.released))
+
+    def treasury_reserve(self, game: GameState, owner: int) -> int | None:
         active = self.campaign_planner.commitments.get(owner) if self.campaign_planner is not None else None
-        return active.reserve if active is not None and not active.failed else None
+        plan = active.reserve if active is not None and not active.failed else None
+        recovery = self._recovery_positions.get(owner) if self.uses_robust_policy(game, owner) else None
+        return max(plan or 0, recovery.reserve) if recovery is not None and recovery.maximum_balance > 0 else plan
 
     def take_treaty_offer(self) -> AITradePause | None:
         proposal = self._human_proposal
@@ -228,7 +268,7 @@ class LeagueCivilizationAI(CivilizationAI):
         return None
 
     def plan_war_attack(self, game: GameState, unit: Unit) -> CombatPlan | None:
-        strategy = self.war_strategy_for(unit.owner)
+        strategy = self.war_strategy_for(game, unit.owner)
         if strategy is None:
             return super().plan_war_attack(game, unit)
         player = game.players[unit.owner]
@@ -236,7 +276,7 @@ class LeagueCivilizationAI(CivilizationAI):
             financing = player.last_gold_per_turn - loan_payment_due(game, unit.owner)
             strategy = strategy.with_financing(player.gold, financing)
         reach = strategy.attack_range
-        if unit.owner in self.personalities and strategy.offensive_bias > 0:
+        if unit.owner in self.personalities and strategy.offensive_bias > 0 and not self.uses_robust_policy(game, unit.owner):
             reach = max(8, reach)
         return plan_combat(game, unit, max_distance=reach, target_points=self._war_targets(game, unit, strategy))
 
@@ -257,7 +297,7 @@ class LeagueCivilizationAI(CivilizationAI):
 
     def _step_without_contacts(self, game: GameState, unit: Unit, plan: UnitPlan,
                                rng: Random) -> tuple[GameState, UnitPlan | None, tuple[MoveResult, ...]]:
-        strategy = self.war_strategy_for(unit.owner) if self.campaign_enemies.get(unit.owner) else None
+        strategy = self.war_strategy_for(game, unit.owner) if self.campaign_enemies.get(unit.owner) else None
         if isinstance(plan, CombatPlan) and strategy is not None and land_soldier(game, unit):
             targets = self._war_targets(game, unit, strategy)
             game, combat = advance_combat_plan_state(game, unit, plan, rng=rng, target_points=targets)
@@ -277,6 +317,15 @@ class LeagueCivilizationAI(CivilizationAI):
                         unit.fortified = False
                         game, _ = self._clear(game, unit)
         active = self.campaign_planner.commitments.get(owner) if self.campaign_planner is not None else None
+        recovery = self.uses_robust_policy(game, owner)
+        if recovery:
+            for unit, order in home_defense_orders(game, owner):
+                if self.plans.get(unit.id) != order:
+                    game, unit = self._clear(game, unit)
+                    unit.defender_destination = order.path.destination
+                    self.plans[unit.id] = order
+                if order.path.steps:
+                    unit.fortified = False
         if active is not None and not active.failed and active.plan.destination is not None:
             city = next((town for town in game.cities if town.owner == owner and town.id == active.plan.origin), None)
             if city is not None and not any((town.x, town.y) == active.plan.destination for town in game.cities):
@@ -285,6 +334,8 @@ class LeagueCivilizationAI(CivilizationAI):
                 settlers = [unit for unit in local if unit.transported_by is None
                             and game.scenario.rules.units[unit.prototype].orders & UnitOrder.BUILD_CITY]
                 ready = active.current < len(active.plan.steps) and active.plan.steps[active.current].kind == 'settle'
+                if recovery and len(guards) >= 2 and any(can_escort_settler(game, unit) for unit in guards):
+                    ready = True
                 if settlers and ready:
                     settler = settlers[0]
                     if settler.settler_mission is None or settler.settler_mission.destination != active.plan.destination:
@@ -311,7 +362,7 @@ class LeagueCivilizationAI(CivilizationAI):
                      and other.escorting is None and can_defend_on_land(game, other) for other in game.units)
         if at_home and guards <= 1 and can_defend_on_land(game, unit):
             return game, defend_in_place(unit)
-        strategy = self.war_strategy_for(unit.owner)
+        strategy = self.war_strategy_for(game, unit.owner)
         garrisons = 1 if strategy is None or strategy.offensive_bias >= 0.4 else 2
         defense = plan_city_defense(game, unit, garrisons)
         if defense is not None:
@@ -321,13 +372,16 @@ class LeagueCivilizationAI(CivilizationAI):
             if attack is not None:
                 return game, attack
             if strategy is not None and strategy.offensive_bias > 0:
-                scouts = scout_front(game, unit, rivals, max(8, strategy.attack_range))
+                reach = strategy.attack_range if self.uses_robust_policy(game, unit.owner) else max(8, strategy.attack_range)
+                scouts = scout_front(game, unit, rivals, reach)
                 if scouts is not None:
                     return game, scouts
         return game, plan_city_defense(game, unit, 2**31 - 1) or defend_in_place(unit)
 
-    def _score(self, owner: int, role: str, prior: float, features: tuple[float, float, float],
+    def _score(self, game: GameState, owner: int, role: str, prior: float, features: tuple[float, float, float],
                *, jitter: float = 0.0) -> float:
+        if self.uses_robust_policy(game, owner):
+            return REJECT if role == 'war' else (prior - 50) / 32 + jitter
         policy = self.policies.get(owner)
         if policy is None:
             code = self.handwritten.get(owner)
@@ -374,7 +428,10 @@ class LeagueCivilizationAI(CivilizationAI):
             jitter -= 3.2 if profile.aggressive else 1.5
             if brief.game.turn < 24 and not brief.wars:
                 jitter -= 1.2
-        return self._score(owner, role, prior, features, jitter=jitter)
+        if self.uses_robust_policy(brief.game, owner):
+            score = recovery_treaty_score(brief, deal, prior, features, proposing=proposing)
+            return score + max(-0.2, min(0.2, jitter)) if score != REJECT else REJECT
+        return self._score(brief.game, owner, role, prior, features, jitter=jitter)
 
     def _offers(self, brief: Briefing, viable_rivals: dict[int, float]) -> Iterator[tuple[ExtendedDeal, float]]:
         game, a = brief.game, brief.owner
@@ -391,7 +448,7 @@ class LeagueCivilizationAI(CivilizationAI):
 
         cash = game.players[a].gold
         treasury = min(brief.spendable_treasury, max(0, cash - reserve(cash)))
-        broker = a in self.personalities and self.personality(game, a).manipulative
+        broker = a in self.personalities and self.personality(game, a).manipulative and not self.uses_robust_policy(game, a)
         for b in brief.contacts:
             partner = game.players[b]
             if a not in partner.contacts:
@@ -429,6 +486,8 @@ class LeagueCivilizationAI(CivilizationAI):
 
     def _rate_response(self, proposer: Briefing, deal: ExtendedDeal, responding: dict[int, Briefing]) -> float:
         owner = deal.recipient
+        if self.uses_robust_policy(proposer.game, owner) and deal.kind == 'sponsor_war':
+            return REJECT
         if owner not in responding:
             responding[owner] = Briefing(proposer.game, owner)
         brief = responding[owner]
@@ -469,7 +528,7 @@ class LeagueCivilizationAI(CivilizationAI):
         breach = float(current_pact(game, owner, rival, DealKind.NON_AGGRESSION))
         jitter = decision_jitter(game, owner, "war", (rival,), self.decision_noise)
         self.prospects["war"] += 1
-        return self._score(owner, "war", opportunity.pressure + 29,
+        return self._score(game, owner, "war", opportunity.pressure + 29,
                            (balance - guarantee, brief.net_gold / 16, breach), jitter=jitter)
 
     def _sponsor_willingness(self, brief: Briefing, deal: ExtendedDeal, opportunity: Campaign | None) -> float:
@@ -514,6 +573,8 @@ class LeagueCivilizationAI(CivilizationAI):
                      and rival not in brief.wars}
         best: tuple[float, ExtendedDeal] | None = None
         for partner in sorted(neighbors & self.personalities.keys()):
+            if self.uses_robust_policy(game, partner):
+                continue
             recipient = Briefing(game, partner)
             role = self.personality(game, partner)
             if recipient.wars or role.manipulative:
@@ -649,9 +710,13 @@ class LeagueCivilizationAI(CivilizationAI):
                           automated_human: bool) -> tuple[GameState, Player, StrategyUpdate | None]:
         owner = player.civilization
         policy = self.policies.get(owner)
-        if (not game.diplomacy.experimental or (policy is None and owner not in self.handwritten)
+        if (not game.diplomacy.experimental
+                or (policy is None and owner not in self.handwritten and not self.uses_robust_policy(game, owner))
                 or game.is_human_controlled(player)):
             return super().evaluate_strategy(game, player, rng=rng, automated_human=automated_human)
+        if self.policy_audit is not None:
+            self._change_policies(game, set(self.policy_audit.enforce_capacity(game)))
+        recovery = self.uses_robust_policy(game, owner)
         options: list[StrategicOffer] = []
         preferred = None
         continuation = None
@@ -667,7 +732,11 @@ class LeagueCivilizationAI(CivilizationAI):
             war_checks: dict[int, tuple[float, str]] = {}
             viable_rivals: dict[int, float] = {}
             sponsored = None
-            if profile is not None:
+            if recovery:
+                self._recovery_positions[owner] = brief.recovery
+                self.threats.pop(owner, None)
+                war_checks = {rival: (0.0, 'protect the recovering economy') for rival in brief.contacts}
+            elif profile is not None:
                 frontiers = known_frontiers(brief)
                 availability = war_opportunity(game, self.aggressiveness) * self.aggressiveness.campaign_multiplier
                 if profile.manipulative:
@@ -697,7 +766,7 @@ class LeagueCivilizationAI(CivilizationAI):
                 # Account for known defensive commitments in the score as well as the readiness gate.
                 guarantee = brief.pact_risk(enemy) / 4
                 jitter = decision_jitter(game, owner, "war", (enemy,), self.decision_noise)
-                gain = self._score(owner, "war", prior, (balance - guarantee, brief.net_gold / 16, breach / 75),
+                gain = self._score(game, owner, "war", prior, (balance - guarantee, brief.net_gold / 16, breach / 75),
                                    jitter=jitter)
                 if goal is not None and step == WAR and goal.partner == enemy:
                     gain += plan_bias
@@ -754,9 +823,11 @@ class LeagueCivilizationAI(CivilizationAI):
             if embargo is not None:
                 options.append(StrategicOffer(plan_bias, embargo=embargo))
         action = preferred
+        if recovery and not diplomacy_due:
+            self._recovery_positions[owner] = Briefing(game, owner).recovery
         if self.campaign_planner is not None:
             action = self.campaign_planner.select(game, owner, options, preferred, self.decision_noise,
-                                                  passage_after_peace=passage_after_peace)
+                                                  passage_after_peace=passage_after_peace, recovery=recovery)
             active = self.campaign_planner.commitments.get(owner)
             if active is not None and not active.failed and active.queue is not None:
                 city_id, choice = active.queue

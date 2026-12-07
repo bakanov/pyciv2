@@ -163,7 +163,7 @@ class CivilizationAI:
     def take_treaty_offer(self) -> AITradePause | None:
         return None
 
-    def war_strategy_for(self, owner: int) -> WarStrategy | None:
+    def war_strategy_for(self, game: GameState, owner: int) -> WarStrategy | None:
         return None
 
     def production_commitments(self) -> dict[int, ProductionChoice]:
@@ -172,7 +172,16 @@ class CivilizationAI:
     def production_results(self, completed: tuple[tuple[int, str, int], ...], cuts: tuple[int, ...]) -> None:
         pass
 
-    def treasury_reserve(self, owner: int) -> int | None:
+    def observe_round(self, game: GameState) -> None:
+        pass
+
+    def uses_robust_policy(self, game: GameState, owner: int) -> bool:
+        return False
+
+    def robust_owners(self, game: GameState) -> frozenset[int]:
+        return frozenset()
+
+    def treasury_reserve(self, game: GameState, owner: int) -> int | None:
         return None
 
     def plan_war_attack(self, game: GameState, unit: Unit) -> CombatPlan | None:
@@ -209,7 +218,8 @@ class CivilizationAI:
         updated_game = self.last_game
         assert updated_game is not None
         self.last_game = adjust_sliders(updated_game, updated_game.players[owner], automated_human=automated_human,
-                                        reserve_gold=self.treasury_reserve(owner))
+                                        reserve_gold=self.treasury_reserve(updated_game, owner),
+                                        recovery=self.uses_robust_policy(updated_game, owner))
         return reports
 
     def _continue_trading(self) -> tuple[AIUnitTurn, ...] | AITradePause:
@@ -379,14 +389,15 @@ class CivilizationAI:
                 game = worker.game
             return game, worker.plan, () if worker.movement is None else (worker.movement,)
         if plan == MissionTask.SETTLER:
-            settler = advance_settler(game, unit, rng=rng)
+            settler = advance_settler(game, unit, rng=rng, recovery=self.uses_robust_policy(game, unit.owner))
             self.last_step = settler.status.name
             self.last_unit = settler.settler
             if settler.game is not None:
                 game = settler.game
             done = settler.status in (SettlerStatus.REPLAN, SettlerStatus.FOUNDED, SettlerStatus.REMOVED)
             return game, None if done else plan, () if settler.movement is None else (settler.movement,)
-        game, unit, escort_settler, moves = play_escort_state(game, unit, rng=rng)
+        game, unit, escort_settler, moves = play_escort_state(game, unit, rng=rng,
+                                                             recovery=self.uses_robust_policy(game, unit.owner))
         game = _store_unit(game, escort_settler)
         self.last_unit = unit
         return game, plan if unit.escorting is not None else None, moves

@@ -41,6 +41,7 @@ from openciv3.worker_rules import is_worker_prototype
 UNAVAILABLE_SCORE: float = -1e300
 NAVAL_REINFORCEMENT_RANGE = 6
 PRODUCTION_RESERVE_TURNS = 10
+RECOVERY_RESERVE_TURNS = 14
 PRODUCTION_REVIEW_INTERVAL = 4
 
 
@@ -62,6 +63,102 @@ class ProductionChoice:
         else:
             city = city.select_building(self.index)
         return city
+
+
+@dataclass(frozen=True)
+class ProductionBudget:
+    balance: int
+    treasury: int
+    support_slots: int
+    unit_upkeep: int
+
+    def limit(self, keeping: bool, recovery: bool) -> int:
+        runway = PRODUCTION_REVIEW_INTERVAL if keeping else (RECOVERY_RESERVE_TURNS if recovery else PRODUCTION_RESERVE_TURNS)
+        return self.balance + self.treasury // runway
+
+    def unit_expense(self, requiring_support: int) -> int:
+        return max(0, requiring_support - self.support_slots) * self.unit_upkeep
+
+
+def _production_budget(game: GameState, city: City, corruption: float, hydro: Hydrology,
+                       *, recovery: bool) -> ProductionBudget:
+    rules = game.scenario.rules
+    player = game.players[city.owner]
+    support = unit_support(game, player)
+    government = rules.governments[player.government]
+    tax = player_commerce(game, player, hydro=hydro, science_rate=0)
+    balance = tax.net_gold - loan_payment_due(game, city.owner)
+    if recovery:
+        balance -= tax.wealth
+    elif city.producing_inflow == Inflow.WEALTH:
+        balance -= city_commerce(game, city, corruption, hydro).wealth
+    slots = upkeep = 0
+    if government.free_units != -1:
+        queued = sum(other.owner == city.owner and other.id != city.id and other.producing_unit is not None
+                     and rules.units[other.producing_unit].require_support for other in game.cities)
+        balance -= max(0, support.total + queued - support.allowed) * government.unit_cost - support.cost
+        slots = max(0, support.allowed - support.total - queued)
+        upkeep = government.unit_cost
+    return ProductionBudget(balance, player.gold, slots, upkeep)
+
+
+def recovery_can_queue(game: GameState, city: City, choice: ProductionChoice, *, protecting_expansion: bool = False) -> bool:
+    """Recheck a forecast's production order against the current treasury."""
+    index = choice.index
+    if index is None:
+        return True
+    rules = game.scenario.rules
+    training = choice.kind == 'unit'
+    keeping = index == (city.producing_unit if training else city.producing_building)
+    if not keeping and recovery_preserve_guard_order(game, city) and not (training and _is_land_guard(game, index)):
+        return False
+    support = int(rules.units[index].require_support) if training else 0
+    maintenance = 0 if training else rules.buildings[index].maintenance_cost
+    if support == 0 and maintenance <= 0:
+        return True
+    # Recovery budgets exclude all Wealth, so local corruption is already
+    # accounted for in the tax projection and needs no separate calculation.
+    finances = _production_budget(game, city, 0, Hydrology.from_world(game.world), recovery=True)
+    expense = maintenance + finances.unit_expense(support)
+    if training and expense > 0 and not keeping and not protecting_expansion and military_prototype(rules.units[index]):
+        if finances.balance <= expense and not _urgent_defense(game, city, _defenders(game, city)):
+            return False
+    return expense <= 0 or expense <= finances.limit(keeping, True)
+
+
+def recovery_production_reserve(game: GameState, city: City, hydro: Hydrology) -> int:
+    """Use the production threshold when setting the treasury's savings target."""
+    finances = _production_budget(game, city, 0, hydro, recovery=True)
+    return max(0, finances.unit_expense(1) - finances.balance) * RECOVERY_RESERVE_TURNS
+
+
+def _defenders(game: GameState, city: City) -> list[Unit]:
+    return [other for other in game.units if other.owner == city.owner and (other.x, other.y) == (city.x, city.y)
+            and other.escorting is None and can_defend_on_land(game, other)]
+
+
+def _is_land_guard(game: GameState, index: int) -> bool:
+    kind = game.scenario.rules.units[index]
+    return kind.domain == UnitDomain.LAND and kind.defense > 0 and military_prototype(kind)
+
+
+def recovery_preserve_guard_order(game: GameState, city: City) -> bool:
+    return city.producing_unit is not None and _is_land_guard(game, city.producing_unit) and not _defenders(game, city)
+
+
+def _waiting_for_escort(game: GameState, city: City) -> bool:
+    return any(unit.owner == city.owner and (unit.x, unit.y) == (city.x, city.y)
+               and unit.settler_mission is not None and unit.settler_mission.goal == 'build_city'
+               and unit.settler_mission.escort is None for unit in game.units)
+
+
+def _has_spare_escort(game: GameState, defenders: list[Unit]) -> bool:
+    return len(defenders) >= 2 and any(can_escort_settler(game, unit) for unit in defenders)
+
+
+def _urgent_defense(game: GameState, city: City, defenders: list[Unit]) -> bool:
+    return (not defenders or (_waiting_for_escort(game, city) and not _has_spare_escort(game, defenders))
+            or at_civilization_war(game, city.owner))
 
 
 def _review_score(score: float, keeping_order: bool, cost: int, stored: int, shields: int) -> float:
@@ -87,7 +184,7 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
                       unescorted_settler: bool = False, hydro: Hydrology | None = None,
                       founding_settler: int | None = None,
                       military_share: float | None = None,
-                      reviewing: bool = False) -> ProductionChoice:
+                      reviewing: bool = False, recovery: bool = False) -> ProductionChoice:
     """Rank legal targets with legacy 90–109% random score variation.
 
     The caller supplies this player's actual mission state and persistent RNG.
@@ -99,11 +196,7 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
     automated = not game.is_human_controlled(player) and not player.barbarian
     if reserved_settlements is None:
         reserved_settlements = mission_reservations(game, city.owner)
-    if not unescorted_settler:
-        unescorted_settler = any(unit.owner == city.owner and (unit.x, unit.y) == (city.x, city.y)
-            and unit.settler_mission is not None and unit.settler_mission.goal == 'build_city'
-            and unit.settler_mission.escort is None for unit in game.units)
-    unescorted = True if unescorted_settler else False
+    unescorted = unescorted_settler or _waiting_for_escort(game, city)
     network = TradeNetwork(game, owner=city.owner)
     if hydro is None:
         hydro = Hydrology.from_world(game.world)
@@ -126,28 +219,21 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
             return ProductionChoice('building', city.producing_building, 0)
     best_attack = max((rules.units[index].attack for index in units), default=0)
     best_defense = max((rules.units[index].defense for index in units), default=0)
-    upkeep_budget: int | None = None
-    continuation_budget: int | None = None
-    extra_support = 0
-    if automated:
-        # Count orders already in progress and the Wealth this city would give up.
-        # A government can redirect science into taxes and spend a fraction of its reserves.
-        support = unit_support(game, player)
-        government = rules.governments[player.government]
-        cash_flow = player_commerce(game, player, hydro=hydro, science_rate=0).net_gold
-        cash_flow -= loan_payment_due(game, city.owner)
-        if city.producing_inflow == Inflow.WEALTH:
-            cash_flow -= city_commerce(game, city, corruption, hydro).wealth
-        if government.free_units != -1:
-            queued = sum(other.owner == city.owner and other.id != city.id and other.producing_unit is not None
-                         and rules.units[other.producing_unit].require_support for other in game.cities)
-            cash_flow -= max(0, support.total + queued - support.allowed) * government.unit_cost - support.cost
-            if support.total + queued >= support.allowed:
-                extra_support = government.unit_cost
-        upkeep_budget = cash_flow + player.gold // PRODUCTION_RESERVE_TURNS
-        # A project already under way can ride out a temporary shortfall until its next review.
-        continuation_budget = cash_flow + player.gold // PRODUCTION_REVIEW_INTERVAL
+    finances = _production_budget(game, city, corruption, hydro, recovery=recovery) if automated else None
+    upkeep_budget = finances.limit(False, recovery) if finances is not None else None
+    continuation_budget = finances.limit(True, recovery) if finances is not None else None
+    extra_support = finances.unit_expense(1) if finances is not None else 0
     choices: list[ProductionChoice] = []
+    food_surplus = city_food(game, city, hydro).surplus if recovery else 0
+    commerce = city_commerce(game, city, corruption, hydro) if recovery else None
+    defenders = _defenders(game, city) if automated and shields > 0 else []
+    spare_escort = _has_spare_escort(game, defenders)
+    preparing_colony = (recovery and cities == 1 and city.size >= 2 and food_surplus > 0 and open_sites > 0
+                        and any(rules.units[index].orders & UnitOrder.BUILD_CITY for index in units)
+                        and not any(other.owner == city.owner and rules.units[other.prototype].orders & UnitOrder.BUILD_CITY
+                                    and other.id != founding_settler for other in game.units))
+    needs_escort = (unescorted or preparing_colony) and not spare_escort
+    urgent_defense = not defenders or needs_escort or (recovery and at_civilization_war(game, city.owner))
     for index in units:
         score = score_unit(game, city, index, corruption, best_attack=best_attack, best_defense=best_defense,
             open_city_spots=open_sites, expanding=expanding, unescorted_settler=unescorted,
@@ -157,7 +243,24 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
         expense = extra_support if rules.units[index].require_support else 0
         keeping = reviewing and city.producing_unit == index
         budget = continuation_budget if keeping else upkeep_budget
-        if score != UNAVAILABLE_SCORE and (budget is None or expense <= budget):
+        if score != UNAVAILABLE_SCORE and (budget is None or expense <= budget or (recovery and expense == 0)):
+            if recovery:
+                prototype = rules.units[index]
+                if military_prototype(prototype):
+                    if expense > 0 and not keeping and not urgent_defense and finances is not None and finances.balance <= expense:
+                        continue
+                    score -= 4 * expense
+                elif prototype.orders & UnitOrder.BUILD_CITY and finances is not None:
+                    # Consider the escort's support and preserve growing towns.
+                    if preparing_colony and not spare_escort:
+                        continue
+                    needs_support = int(prototype.require_support) + int(not spare_escort)
+                    expedition_cost = finances.unit_expense(needs_support)
+                    if expedition_cost > 0 and budget is not None and expedition_cost > budget:
+                        continue
+                    score += 6 * (food_surplus > 0) - 5 * (food_surplus < 0)
+                elif index in worker_types and food_surplus > 0:
+                    score += 5
             if reviewing:
                 cost = city_unit_cost(game, city, rules.units[index])
                 score = _review_score(score, keeping, cost, city.shields_stored, shields)
@@ -168,7 +271,17 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
         jitter = 100 if reviewing else rng.randrange(90, 110)
         keeping = reviewing and city.producing_building == index
         budget = continuation_budget if keeping else upkeep_budget
-        if score != UNAVAILABLE_SCORE and (budget is None or rules.buildings[index].maintenance_cost <= budget):
+        maintenance = rules.buildings[index].maintenance_cost
+        if score != UNAVAILABLE_SCORE and (budget is None or maintenance <= budget or (recovery and maintenance <= 0)):
+            if recovery and commerce is not None:
+                building = rules.buildings[index]
+                flags = building.effects
+                score += 8 * min(3, max(0, food_surplus)) * bool(flags & E.DOUBLES_CITY_GROWTH_RATE)
+                if building.commerce_bonus or flags & E.PLUS50_PERCENT_COMMERCE:
+                    score += 5 * min(6, max(0, commerce.taxes - building.maintenance_cost))
+                if building.research_bonus or flags & E.PLUS50_PERCENT_RESEARCH:
+                    score += 4 * min(6, commerce.beakers)
+                score -= 4 * max(0, building.maintenance_cost - commerce.taxes)
             if reviewing:
                 cost = city_building_cost(game, city, rules.buildings[index])
                 score = _review_score(score, keeping, cost, city.shields_stored, shields)
@@ -182,14 +295,9 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
                         if reviewing else wealth * rng.randrange(90, 110) / 100)
         choices.append(ProductionChoice('wealth', None, wealth_score))
     if automated and production is not None and production.useful > 0:
-        defenders = [other for other in game.units if other.owner == city.owner and (other.x, other.y) == (city.x, city.y)
-                     and other.escorting is None and can_defend_on_land(game, other)]
-        needs_escort = unescorted and (len(defenders) < 2 or not any(can_escort_settler(game, unit) for unit in defenders))
         if not defenders or needs_escort:
             reinforcements = [choice for choice in choices if choice.kind == 'unit' and choice.index is not None
-                              and rules.units[choice.index].domain == UnitDomain.LAND
-                              and rules.units[choice.index].defense > 0
-                              and military_prototype(rules.units[choice.index])
+                              and _is_land_guard(game, choice.index)
                               and (not defenders or not needs_escort or (rules.units[choice.index].movement > 0
                                    and not rules.units[choice.index].abilities & UnitAbility.IMMOBILE))]
             if reinforcements:
@@ -203,16 +311,24 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
             if settlers:
                 return max(settlers, key=lambda choice: choice.score)
     transport = choose_treasure_transport(game, city, corruption, hydro=hydro, eligible=units, production=production)
-    if transport is not None:
+    if transport is not None and _can_fund_reinforcement(game, city, transport, recovery, extra_support, upkeep_budget, continuation_budget):
         return transport
     warship = choose_naval_reinforcement(game, city, corruption, hydro=hydro, eligible=units, production=production)
-    if warship is not None:
+    if warship is not None and _can_fund_reinforcement(game, city, warship, recovery, extra_support, upkeep_budget, continuation_budget):
         if military_share is None:
             return warship
         choices.append(warship)
     if military_share is not None and choices and production is not None:
         return _wartime_production(game, city, choices, production.useful, military_share, hydro)
     return max(choices, key=lambda choice: choice.score, default=ProductionChoice('idle', None, 0))
+
+
+def _can_fund_reinforcement(game: GameState, city: City, choice: ProductionChoice, recovery: bool, support_cost: int,
+                            start_budget: int | None, continuation_budget: int | None) -> bool:
+    if not recovery or support_cost == 0 or choice.index is None:
+        return True
+    budget = continuation_budget if choice.index == city.producing_unit else start_budget
+    return budget is None or not game.scenario.rules.units[choice.index].require_support or support_cost <= budget
 
 
 def projected_shield_allocation(game: GameState, owner: int, hydro: Hydrology,

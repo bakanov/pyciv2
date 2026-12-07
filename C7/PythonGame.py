@@ -83,6 +83,7 @@ from openciv3.trading import (
     affordable_gold_per_turn,
     can_offer_right_of_passage,
     embargo_targets,
+    exchange_values,
     execute_deal,
     proposal_values,
     suggest_terms,
@@ -99,7 +100,6 @@ from openciv3.turn_controller import (
 from openciv3.unit_entry import EntryIntent, has_hidden_nationality, movement_denial_message, resolve_entry
 from openciv3.unit_animation import record_unit_action
 from openciv3.unit_indicators import describe_stack_unit, selected_unit_status
-from openciv3.city_lifecycle import abandonment_warning
 from openciv3.unit_media import unit_icon_index
 from openciv3.unit_movement import MoveResult, MoveStatus, PathProgress
 from openciv3.unit_render import original_prototype_art, original_unit_art
@@ -215,8 +215,6 @@ class PythonGame(Node):
     _pending_map_notice: tuple[str, int, int] | None = None
     _pending_unit_order: PendingFounding | DisbandRequest | None = None
     _city_request: CityRequest | None = None
-    _abandon_request: CityRequest | None = None
-    _abandon_dialog: ConfirmationDialog
     _hurry_order: tuple[CityRequest, HurryQuote] | None = None
     _hurry_dialog: ConfirmationDialog
     _production_options: tuple[ProductionOption, ...] = ()
@@ -266,7 +264,6 @@ class PythonGame(Node):
         self._autosaves = Autosaves(runtime.settings.save_folder / 'Auto', fresh_game=self._controller is not restored)
         self._units = HumanUnits(self._controller, _routes_resumed_turn=game.turn if self._controller is restored else -1)
         self._cities = HumanCities(self._controller)
-        self._abandon_dialog = cast(ConfirmationDialog, self.get_node('Abandon'))
         self._hurry_dialog = cast(ConfirmationDialog, self.get_node('Hurry'))
         cast(Label, self._hurry_dialog.call('get_label')).hide()
         self._research = HumanResearch(self._controller)
@@ -530,10 +527,11 @@ class PythonGame(Node):
         self._pending_turn_news.extend(notice + '.' for notice in self.movement_protection_notices(move))
         self._pending_turn_news.extend(notice + '.' for notice in self.combat_notices(move.combat))
         owner = self._controller.game.human_player
-        loss = move.city_destroyed
-        if loss is not None and loss.city_owner == owner:
-            self._map.call('center_tile', *loss.position)
-            self._pending_turn_news.append(f'{loss.city_name} was destroyed.')
+        capture = move.city_captured
+        if capture is not None and capture.former_owner == owner:
+            self._map.call('center_tile', *capture.position)
+            captor = self._controller.game.scenario.civilizations[capture.captor].name
+            self._pending_turn_news.append(f'{captor} captured {capture.city_name}.')
         raid = move.raid
         if raid is not None and raid.city_owner == owner:
             message = f'Barbarians raided {raid.city_name} and took {raid.gold_taken} gold.'
@@ -1037,6 +1035,8 @@ class PythonGame(Node):
     def movement_notices(self, result: MoveResult) -> list[str]:
         self.queue_move_animations(result)
         notices = [self.camp_clear_notice(result.camp_gold)] if result.camp_cleared else []
+        if result.city_captured is not None:
+            notices.append(f'Captured {result.city_captured.city_name}')
         if result.treasure_delivery is not None:
             notices.append(result.treasure_delivery.notice())
             self.queue_victory_notice(result.treasure_delivery.victory)
@@ -1923,7 +1923,6 @@ class PythonGame(Node):
             add(f'Zoom to {city.name}', 'city')
             add('Change Production', 'production')
             add('Hurry Production', 'hurry')
-            add('Abandon City', 'abandon')
         if not observing and (foreign or (city is not None and city.owner != owner)):
             menu.add_separator()
             shown = foreign if city is None else sorted(
@@ -1985,13 +1984,10 @@ class PythonGame(Node):
                 self.seize_selected_treasure(escort)
             elif order == 'city':
                 self.open_city(x, y)
-            elif order in ('hurry', 'abandon'):
+            elif order == 'hurry':
                 cast(PopupMenu, self.get_node('MapContext')).hide()
                 request = self._cities.open(x, y)
-                if order == 'hurry':
-                    self.show_hurry_prompt(request)
-                else:
-                    self.show_abandon_prompt(request)
+                self.show_hurry_prompt(request)
         except UnitAlreadyMoved as error:
             self.show_map_notice(str(error), x, y)
             self.refresh_units(str(error))
@@ -2478,44 +2474,6 @@ class PythonGame(Node):
         except ValueError as error:
             cast(Label, self.get_node('City/Contents/Error')).text = str(error)
 
-    def request_abandon(self) -> None:
-        if self._city_request is not None and not self._failed:
-            self.show_abandon_prompt(self._city_request)
-
-    def show_abandon_prompt(self, request: CityRequest) -> None:
-        try:
-            city = self._cities.city(request)
-            message = abandonment_warning(self._controller.game, city)
-            self._abandon_request = request
-            self.open_city_order_dialog(self._abandon_dialog, request, message)
-        except ValueError as error:
-            self.show_city_order_error(request, str(error))
-
-    def confirm_abandon(self) -> None:
-        request = self._abandon_request
-        self.cancel_abandon()
-        if request is None or self._failed:
-            return
-        try:
-            city = self._cities.city(request)
-            result = self._cities.abandon(request)
-        except ValueError as error:
-            self.show_city_order_error(request, str(error))
-            return
-        if self._city_request == request:
-            self.close_city()
-        self._human = self._controller.human_turn
-        if city.owner in result.defeated:
-            self._units.clear_selection()
-        elif self._units.current() is None:
-            self.advance_unit_selection()
-        self._map.call('center_tile', *result.position)
-        self.refresh_city_displays()
-        self.refresh_units(f'{city.name} abandoned')
-
-    def cancel_abandon(self) -> None:
-        self._abandon_request = None
-
     def request_hurry(self) -> None:
         if self._city_request is not None and not self._failed:
             self.show_hurry_prompt(self._city_request)
@@ -2590,7 +2548,6 @@ class PythonGame(Node):
         self.close_city_production()
         self._city_request = None
         self.cancel_hurry()
-        self.cancel_abandon()
         cast(Window, self.get_node('City')).hide()
 
     def city_window_input(self, event: InputEvent) -> None:
@@ -3261,6 +3218,14 @@ class PythonGame(Node):
             cast(ItemList, self.get_node(f'{path}/Technologies')).deselect(source)
         self.preview_trade()
 
+    def select_trade_good(self, index: int, selected: bool, side: str) -> None:
+        entries = cast(ItemList, self.get_node(f'Trade/Contents/Terms/{side}/Technologies'))
+        if selected and int(entries.get_item_metadata(index)) >= 0:
+            for other in entries.get_selected_items():
+                if other != index and int(entries.get_item_metadata(other)) >= 0:
+                    entries.deselect(other)
+        self.preview_trade()
+
     def preview_trade(self) -> None:
         negotiation = self._negotiation
         if negotiation is None or not self._trade.visible:
@@ -3279,10 +3244,9 @@ class PythonGame(Node):
         if requires_peace:
             label.text = 'Add a Peace Treaty to negotiate terms.'
             return
-        offered = deal.gives.value_for(game, deal.recipient)
-        requested = deal.receives.value_for(game, deal.recipient)
+        offered, requested = exchange_values(game, deal)
         treaty = 'Both sides offer a peace treaty.\n' if deal.gives.peace else ''
-        label.text = f'{treaty}Value to the other civilization\nYou offer {offered} gold · You request {requested} gold'
+        label.text = f'{treaty}Trade value\nYou offer {offered} gold · You request {requested} gold'
         if negotiation.incoming is None:
             submit.text = 'Propose Agreement'
         else:

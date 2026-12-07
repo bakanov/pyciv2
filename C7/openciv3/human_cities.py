@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .cities import City, Resident
-from .city_lifecycle import CityDestruction, destroy_city
 from .city_economy import city_production, production_forecast
 from .corruption import corruption_levels
 from .production_cost import city_building_cost, city_unit_cost
@@ -145,10 +144,6 @@ class HumanCities:
         game.cities[city_index] = city
         self.controller.game = game
         return self.controller
-
-    def abandon(self, request: CityRequest) -> CityDestruction:
-        city = self.city(request)
-        return destroy_city(self.controller.game, city)
 
     def hurry_cost(self, request: CityRequest) -> HurryQuote:
         return hurry_quote(self.controller.game, self.city(request))

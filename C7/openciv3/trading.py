@@ -33,6 +33,8 @@ class TradeOffer:
             raise ValueError('Trade gold cannot be negative')
         if len(set(self.technologies)) != len(self.technologies):
             raise ValueError('Trade cannot contain duplicate technologies')
+        if len(self.technologies) > 1:
+            raise ValueError('Each side can include at most one technology per deal.')
         if any(not 0 <= technology < len(game.scenario.rules.technologies) for technology in self.technologies):
             raise ValueError('Invalid trade technology')
         if len(set(self.resources)) != len(self.resources):
@@ -139,7 +141,7 @@ def validate_deal(game: GameState, deal: TradeDeal) -> None:
 
 
 def proposal_values(game: GameState, deal: TradeDeal) -> tuple[int, int]:
-    """Return the AI recipient's valuations of the offered and requested terms."""
+    """Check that both sides can negotiate, then quote the exchange."""
     validate_deal(game, deal)
     if deal.recipient not in game.players[deal.proposer].contacts:
         raise ValueError('Trade requires diplomatic contact')
@@ -148,11 +150,27 @@ def proposal_values(game: GameState, deal: TradeDeal) -> tuple[int, int]:
     if (deal.gives == deal.receives == TradeOffer() and not deal.right_of_passage
             and deal.embargo_target is None):
         raise ValueError('Add a trade term or treaty to the proposal.')
-    return deal.gives.value_for(game, deal.recipient), deal.receives.value_for(game, deal.recipient)
+    return exchange_values(game, deal)
+
+
+def exchange_values(game: GameState, deal: TradeDeal) -> tuple[int, int]:
+    """Value research and goods to the civilization receiving each side."""
+    return deal.gives.value_for(game, deal.recipient), deal.receives.value_for(game, deal.proposer)
+
+
+def validate_trade_balance(game: GameState, deal: TradeDeal) -> None:
+    # Gifts and diplomatic concessions have no reciprocal commercial price.
+    if deal.gives.peace or deal.right_of_passage or deal.embargo_target is not None:
+        return
+    if deal.gives == TradeOffer() or deal.receives == TradeOffer():
+        return
+    offered, requested = exchange_values(game, deal)
+    if 2 * max(offered, requested) > 3 * min(offered, requested):
+        raise ValueError('This exchange is too one-sided. Balance the terms with gold or other goods.')
 
 
 def suggest_terms(game: GameState, deal: TradeDeal) -> TradeDeal:
-    """Price the current proposal by adding gold or technologies to its terms."""
+    """Price the current proposal using gold and at most one technology per side."""
     offered, requested = proposal_values(game, deal)
     buyer = game.players[deal.proposer]
     seller = game.players[deal.recipient]
@@ -160,30 +178,33 @@ def suggest_terms(game: GameState, deal: TradeDeal) -> TradeDeal:
         payment = min(seller.gold, offered)
         if payment <= 0:
             raise ValueError('They have no gold to offer.')
-        return replace(deal, receives=replace(deal.receives, gold=payment))
+        quote = replace(deal, receives=replace(deal.receives, gold=payment))
+        validate_trade_balance(game, quote)
+        return quote
     shortfall = requested - offered
     if shortfall <= 0:
+        validate_trade_balance(game, deal)
         return deal
     available_gold = 0 if deal.receives.gold else max(0, buyer.gold - deal.gives.gold)
-    candidates = [(remaining_research_cost(game, seller, tech), tech)
-                  for tech in tradable_technologies(game, deal.proposer, deal.recipient) - set(deal.gives.technologies)]
-    candidates = sorted((value, tech) for value, tech in candidates if value > 0)
-    technologies = list(deal.gives.technologies)
-    while shortfall > available_gold and candidates:
-        needed = shortfall - available_gold
-        index = next((i for i, (value, _) in enumerate(candidates) if value >= needed), len(candidates) - 1)
-        value, technology = candidates.pop(index)
-        technologies.append(technology)
-        shortfall -= value
+    technologies = deal.gives.technologies
+    if shortfall > available_gold and not technologies:
+        candidates = [(remaining_research_cost(game, seller, tech), tech)
+                      for tech in tradable_technologies(game, deal.proposer, deal.recipient)]
+        option = min((entry for entry in candidates if entry[0] >= shortfall - available_gold), default=None)
+        if option is not None:
+            shortfall -= option[0]
+            technologies = (option[1],)
     if shortfall > available_gold:
-        raise ValueError('Your available gold and technologies would not cover their price.')
-    return replace(deal, gives=replace(deal.gives, gold=deal.gives.gold + max(0, shortfall),
-                                       technologies=tuple(technologies)))
+        raise ValueError('Your available gold and one technology would not cover their price.')
+    quote = replace(deal, gives=replace(deal.gives, gold=deal.gives.gold + max(0, shortfall), technologies=technologies))
+    validate_trade_balance(game, quote)
+    return quote
 
 
 def execute_deal_state(game: GameState, deal: TradeDeal) -> GameState:
     """Apply an agreed offer; revalidate stale offers before changing either side."""
     validate_deal(game, deal)
+    validate_trade_balance(game, deal)
     duration = game.scenario.rules.deal_duration
     if deal.gives.peace:
         game = sign_peace_state(game, deal.proposer, deal.recipient)
@@ -228,7 +249,7 @@ def execute_deal(game: GameState, deal: TradeDeal) -> None:
 
 
 def propose_technology_trade(game: GameState, owner: int, other: int) -> TradeDeal | None:
-    """Legacy greedy AI negotiation; returns an offer without applying it."""
+    """Find a technology exchange both treasuries can fund at the recipients' prices."""
     if owner == other or owner <= 0 or other <= 0 or max(owner, other) >= len(game.players):
         return None
     us, them = game.players[owner], game.players[other]
@@ -236,51 +257,36 @@ def propose_technology_trade(game: GameState, owner: int, other: int) -> TradeDe
         return None
     if (owner, other) not in game.diplomacy.relationships:
         return None
+    if not game.is_human_controlled(them) and game.scenario.difficulties[game.difficulty].ai_trade_rate < 100:
+        return None
     ours_available = tradable_technologies(game, owner, other)
     theirs_available = tradable_technologies(game, other, owner)
     if not ours_available and not theirs_available:
         return None
 
-    available = ours_available | theirs_available
-    our_prices = {tech: remaining_research_cost(game, us, tech) for tech in available}
-    their_prices = {tech: remaining_research_cost(game, them, tech) for tech in available}
-    ours = sorted(ours_available, key=lambda tech: (-their_prices[tech], tech))
-    theirs = sorted(theirs_available, key=lambda tech: (-our_prices[tech], tech))
+    ours = [(tech, remaining_research_cost(game, them, tech)) for tech in sorted(ours_available)]
+    theirs = [(tech, remaining_research_cost(game, us, tech)) for tech in sorted(theirs_available)]
     our_treasury, their_treasury = max(0, us.gold), max(0, them.gold)
-
-    def give_value(gold: int, technologies: list[int]) -> int:
-        return gold + max(sum(our_prices[tech] for tech in technologies),
-                          sum(their_prices[tech] for tech in technologies))
-
-    def want_value(gold: int, technologies: list[int]) -> int:
-        return gold + min(sum(our_prices[tech] for tech in technologies),
-                          sum(their_prices[tech] for tech in technologies))
-
-    budget = give_value(our_treasury, ours)
-    wanted: list[int] = []
-    for technology in theirs:
-        cost = our_prices[technology]
-        if cost <= budget:
-            wanted.append(technology)
-            budget -= cost
-    want_gold = min(budget, their_treasury)
-    their_value = want_value(want_gold, wanted)
-    index = 0
-    while index < len(ours):
-        without_technology = ours[:index] + ours[index + 1:]
-        if give_value(our_treasury, without_technology) >= their_value:
-            ours = without_technology
-        else:
-            index += 1
-    give_gold = our_treasury - min(max(0, give_value(our_treasury, ours) - their_value), our_treasury)
-    redundant = min(give_gold, want_gold)
-    gives = TradeOffer(give_gold - redundant, tuple(ours))
-    receives = TradeOffer(want_gold - redundant, tuple(wanted))
-    trade_rate = 100 if game.is_human_controlled(them) else game.scenario.difficulties[game.difficulty].ai_trade_rate
-    if 100 * give_value(gives.gold, ours) > trade_rate * want_value(receives.gold, wanted):
+    choices_to_give = [(-1, 0), *(item for item in ours if item[1] > 0)]
+    choices_to_get = [(-1, 0), *(item for item in theirs if item[1] > 0)]
+    best_rank = (-1, 0, 0)
+    offered_tech = wanted_tech = -1
+    gold = 0
+    for ours_tech, ours_price in choices_to_give:
+        for theirs_tech, theirs_price in choices_to_get:
+            if ours_price == 0 and theirs_price == 0:
+                continue
+            payment = theirs_price - ours_price
+            if not -their_treasury <= payment <= our_treasury:
+                continue
+            rank = (int(ours_tech >= 0 and theirs_tech >= 0), ours_price + theirs_price, -abs(payment))
+            if rank > best_rank:
+                best_rank = rank
+                offered_tech, wanted_tech, gold = ours_tech, theirs_tech, payment
+    if offered_tech < 0 and wanted_tech < 0:
         return None
-    if not ours and not wanted:
-        return None
+    gives = TradeOffer(max(0, gold), (offered_tech,) if offered_tech >= 0 else ())
+    receives = TradeOffer(max(0, -gold), (wanted_tech,) if wanted_tech >= 0 else ())
     result = TradeDeal(owner, other, gives, receives)
     validate_deal(game, result)
     return result

@@ -47,6 +47,27 @@ class TreasuryTests(unittest.TestCase):
         self.assertGreaterEqual(player.gold,0)
         game.validate()
 
+    def test_robust_treasury_pays_the_shortfall_without_disbanding_the_last_guard(self):
+        game, player = self.fixture()
+        rules = game.scenario.rules
+        soldier = replace(rules.units[0], defense=1, domain=UnitDomain.LAND, orders=UnitOrder(0))
+        game.scenario.rules = replace(rules, units=(soldier, *rules.units[1:]))
+        capital = game.cities[0]
+        guard = game.units[0]
+        game.units[0] = replace(guard, x=capital.x, y=capital.y)
+        for index, unit in enumerate(game.units[1:], 1):
+            game.units[index] = replace(unit, x=capital.x + 2, y=capital.y)
+        player.science_rate, player.tax_rate, player.luxury_rate = 0, 10, 0
+        income = player_commerce(game, player).net_gold
+        self.assertLess(income, 0)
+        player.gold = -income - 1
+
+        _, settled, result = settle_treasury_state(game, player, rng=Random(1), recovery=True)
+
+        self.assertEqual(len(result.removed_units), 1)
+        self.assertNotIn(guard.id, result.removed_units)
+        self.assertGreaterEqual(settled.gold, 0)
+
     def test_insolvency_keeps_units_exempt_from_support(self):
         game, player = self.fixture()
         rules = game.scenario.rules

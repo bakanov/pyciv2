@@ -264,18 +264,9 @@ func run_test() -> void:
     production.hide()
     await process_frame
     await click_at(root, position, MOUSE_BUTTON_RIGHT)
-    assert(context.visible and menu_entry(context, "Abandon City") >= 0)
-    await choose_entry(context, menu_entry(context, "Abandon City"))
-    var abandon := game.get_node("Abandon") as ConfirmationDialog
-    if not abandon.visible or dialog.visible or not "Roma" in abandon.dialog_text:
-        push_error("HUMAN_CITY_SMOKE: Abandon confirmation did not open")
-        quit(1)
-        return
-    await click_city(abandon, abandon.get_ok_button().get_global_rect().get_center())
-    if dialog.visible or not probe.call("city_abandoned"):
-        push_error("HUMAN_CITY_SMOKE: Abandon did not remove city and leave ruins")
-        quit(1)
-        return
+    assert(context.visible and menu_entry(context, "Abandon City") < 0)
+    assert(not dialog.has_node("Contents/Abandon"))
+    context.hide()
     var padua_residents := dialog.get_node("Contents/Residents") as OptionButton
     game.call("open_city", 47, 55)
     assert(dialog.visible and dialog.title == "Padua")
@@ -291,5 +282,5 @@ func run_test() -> void:
     assert(padua_residents.get_item_text(2).ends_with("(unhappy)"),
         "Padua did not refresh its citizen moods after its garrison left")
     game.call("close_city")
-    print("HUMAN_CITY_SMOKE: PASS — production, map hurry and abandon, city navigation, storage, citizen assignments, mood refresh and stack orders")
+    print("HUMAN_CITY_SMOKE: PASS — production, map hurry, city navigation, storage, citizen assignments, mood refresh and stack orders")
     quit(0)

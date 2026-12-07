@@ -94,15 +94,31 @@ func run() -> void:
     if not check(portrait.get_parent().name == "Body" and int(receive.value) == 7,
             "Widening the trade screen lost the desktop portrait layout or the draft"):
         return
-    receive.value = 0
+    give.get_line_edit().text = str(treasury)
+    submit.pressed.emit()
+    unchanged = JSON.parse_string(game.trade_options("China"))
+    if not check("too one-sided" in feedback.text and int(unchanged.give.gold) == treasury, feedback.text):
+        return
+    for payment_field in [give, receive]:
+        payment_field.get_line_edit().text = "0"
+        payment_field.apply()
+    await process_frame
     var bronze := -1
+    var alphabet := -1
     for row in goods.item_count:
         if goods.get_item_text(row) == "Bronze Working":
             bronze = row
-            break
-    if not check(bronze >= 0, "The fixture lacked Bronze Working to offer"):
+        elif goods.get_item_text(row) == "Alphabet":
+            alphabet = row
+    if not check(bronze >= 0 and alphabet >= 0, "The fixture lacked two technologies to offer"):
         return
+    goods.select(alphabet, false)
+    goods.multi_selected.emit(alphabet, true)
     goods.select(bronze, false)
+    goods.multi_selected.emit(bronze, true)
+    if not check(goods.get_selected_items() == PackedInt32Array([bronze]),
+            "Selecting another technology did not replace the first"):
+        return
     if not check(click_caption(panel, "Suggest Terms") and receive.value > 0
             and "would accept" in feedback.text, feedback.text):
         return
@@ -214,10 +230,13 @@ func check_incoming(shell: Node, fixture: String, response: String) -> bool:
         return check(not rejected.has("error") and int(rejected.turn) == 1
                 and rejected.receive.technologies == before.receive.technologies,
                 "Rejecting did not resume the turn or changed the offered technology")
-    var counteroffer := response == "counteroffer"
-    if counteroffer:
+    var paid := int(before.draft.give.gold)
+    var received := int(before.draft.receive.gold)
+    if response == "counteroffer":
         var give := panel.find_child("GiveGold", true, false) as SpinBox
-        give.value = minf(1, give.max_value)
+        paid += 1
+        give.get_line_edit().text = str(paid)
+        give.apply()
         await process_frame
         if not check(submit.text == "Make Counteroffer", "Editing an offer did not enable a counteroffer"):
             return false
@@ -228,7 +247,7 @@ func check_incoming(shell: Node, fixture: String, response: String) -> bool:
     var held: Dictionary = JSON.parse_string(game.trade_options(""))
     if not check(not held.has("error") and int(held.turn) == 0
             and held.receive.technologies.is_empty()
-            and int(held.give.gold) == int(before.give.gold) - int(counteroffer),
+            and int(held.give.gold) == int(before.give.gold) + received - paid,
             "The agreement did not transfer the negotiated terms while paused: " + str(held)):
         return false
     if not check(click_caption(panel, "Continue"), "The accepted offer could not resume the AI turn"):

@@ -163,14 +163,6 @@ class HumanUnitSmoke(Node):
         return sum(unit.owner == game.human_player and (unit.x, unit.y) == self._target and unit.fortified
                    for unit in game.units)
 
-    def city_abandoned(self) -> bool:
-        game = services().pending_game
-        assert game is not None
-        game.validate()
-        tile = game.world.tile_at(*self._target)
-        return (tile is not None and bool(tile.ruin)
-                and all((city.x, city.y) != self._target for city in game.cities))
-
     def city_makes_wealth(self) -> bool:
         from openciv3.inflows import Inflow
         game = services().pending_game

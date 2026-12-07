@@ -110,37 +110,19 @@ func run() -> void:
     var game: Node = shell.game
     var city: Dictionary = JSON.parse_string(game.city_interface(0))
     shell.show_production()
+    await process_frame
     var interface: Control = shell.native_interface
     if not check(int(city.food.retained) == 0 and interface.find_child("CityFoodStorage", true, false) != null,
             "The starting city's food storage is missing"):
         return
     var original_units: String = game.command("units")
-    var abandon := interface.find_child("CityAbandon", true, false) as Button
-    abandon.pressed.emit()
-    var confirm := interface.get_node("CityAbandonConfirmation") as ConfirmationDialog
-    if not check(city.name in confirm.dialog_text and "Units in the city will be lost" in confirm.dialog_text
-            and "eliminate your civilization" in confirm.dialog_text, confirm.dialog_text):
+    if not check(interface.find_child("CityAbandon", true, false) == null,
+            "The city screen still offers abandonment"):
         return
-    confirm.canceled.emit()
-    await process_frame
-    if not check(game.command("units") == original_units and not game.city_interface(0).is_empty(),
-            "Canceling abandonment changed the campaign"):
-        return
-    var stale: String = game.command("abandoncity 0 %d" % [int(city.turn) + 1])
-    if not check(stale.begins_with("Native command error:") and not game.city_interface(0).is_empty(),
-            "A request from the wrong turn changed the city"):
-        return
-    abandon.pressed.emit()
-    confirm = interface.get_node("CityAbandonConfirmation") as ConfirmationDialog
-    confirm.confirmed.emit()
-    if not check(not interface.visible and shell.get_node("CanvasLayer/GameHUD").visible,
-            "The city screen did not return to the map"):
-        return
-    var state: Dictionary = JSON.parse_string(game.unit_interface())
-    if not check(game.city_interface(0).is_empty() and not state.active and int(state.selected) == -1,
-            "The last city was not removed, or the defeated player still has an active turn"):
-        return
-    if not check("0 cities" in game.campaign_status(), "The game status still shows an owned city"):
+    var rejected: String = game.command("abandoncity 0 %d" % int(city.turn))
+    if not check(rejected.begins_with("Native command error:") and "Cities cannot be abandoned" in rejected
+            and game.command("units") == original_units and not game.city_interface(0).is_empty(),
+            "An abandonment command changed the campaign: " + rejected):
         return
 
     var extension := ".c7py" if OS.has_environment("OPENCIV3_REFERENCE_ROOT") else ".c7native"
@@ -150,8 +132,8 @@ func run() -> void:
         return
     var loaded: String = game.load_game(path)
     DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
-    if not check(loaded.begins_with("Loaded ") and "0 cities" in game.campaign_status(),
-            "Save did not preserve the city removal: %s" % loaded):
+    if not check(loaded.begins_with("Loaded ") and not game.city_interface(0).is_empty(),
+            "The city did not survive reloading: %s" % loaded):
         return
     var fixture := OS.get_environment("OPENCIV3_TEST_STARVATION_SAVE")
     if not fixture.is_empty() and not await check_starvation(shell, fixture):

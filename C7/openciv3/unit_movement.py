@@ -22,7 +22,7 @@ from .world import Overlay, Tile
 
 if TYPE_CHECKING:
     from .combat import CombatResult
-    from .city_lifecycle import CityDestruction, CityRaid
+    from .city_lifecycle import CityCapture, CityRaid
 
 
 class MoveStatus(Enum):
@@ -50,7 +50,6 @@ class MoveResult:
     camp_gold: int = 0
     contacts: tuple[int, ...] = ()
     combat: "CombatResult | None" = None
-    city_destroyed: "CityDestruction | None" = None
     raid: "CityRaid | None" = None
     attack_cue: AttackCue | None = None
     camp_cleared: bool = False
@@ -59,6 +58,7 @@ class MoveResult:
     move_replay: UnitMoveReplay | None = None
     treasure_seized: str | None = None
     treasure_delivery: TreasureDelivery | None = None
+    city_captured: "CityCapture | None" = None
 
 
 def board_transport(game: GameState, passenger: Unit, transport: Unit) -> None:
@@ -237,7 +237,7 @@ def _combat_move(game: GameState, unit: Unit, source: Tile, destination: Tile,
     # Local imports keep combat's retreat movement dependency acyclic.
     from .combat import CombatOutcome, fight_state
     from .combat_strength import top_defender
-    from .city_lifecycle import destroy_city_state, ransack_city_state
+    from .city_lifecycle import capture_city_state, ransack_city_state
     from .war_history import remember_losses
 
     defender = top_defender(game, unit, destination)
@@ -261,7 +261,9 @@ def _combat_move(game: GameState, unit: Unit, source: Tile, destination: Tile,
             unit = attacker
         combat_cost = 1.0
         unit.movement_remaining = max(0.0, unit.movement_remaining - combat_cost)
-        if resolved.outcome == CombatOutcome.ATTACKER_RETREATED or top_defender(game, unit, destination) is not None:
+        remaining_defender = top_defender(game, unit, destination)
+        if resolved.outcome == CombatOutcome.ATTACKER_RETREATED or (
+                remaining_defender is not None and can_attack_unit(game, unit, remaining_defender)):
             rotate = bool(game.scenario.rules.units[unit.prototype].abilities & UnitAbility.TURN_TO_ATTACK)
             unit.facing_override = facing_toward(game.world, cue.target, cue.origin, rotate_before_attack=rotate)
             game = store_moved_unit(game, unit)
@@ -269,7 +271,7 @@ def _combat_move(game: GameState, unit: Unit, source: Tile, destination: Tile,
         battle = resolved
     # Winning units may advance even if combat consumed their last movement point.
     game, unit, result = _enter_tile(game, unit, source, destination, EntryIntent.FIGHT, passage, camp_gold)
-    destroyed: CityDestruction | None = None
+    capture: CityCapture | None = None
     raid: CityRaid | None = None
     wars: tuple[WarDeclaration, ...] = ()
     if city is not None and any(other.id == city.id for other in game.cities):
@@ -284,10 +286,10 @@ def _combat_move(game: GameState, unit: Unit, source: Tile, destination: Tile,
             scoring = game.scenario.victory_point_rules
             if scoring is not None and not game.game_over:
                 game.players[unit.owner].victory_points += scoring.city * city.size
-            game, destruction = destroy_city_state(game, city, conquered=True)
-            destroyed = destruction
+            game, conquest = capture_city_state(game, city, unit.owner)
+            capture = conquest
     return game, unit, replace(result, status=MoveStatus.KILLED if raid is not None else MoveStatus.MOVED,
-                   cost=result.cost + combat_cost, combat=battle, city_destroyed=destroyed, raid=raid,
+                   cost=result.cost + combat_cost, combat=battle, city_captured=capture, raid=raid,
                    attack_cue=cue, protection_wars=wars,
                    move_replay=result.move_replay if raid is None else None)
 
@@ -332,7 +334,7 @@ def follow_path_state(game: GameState, unit: Unit, path: UnitPath, *,
     for index, point in enumerate(path.steps):
         tile = game.world.tile_at(*point)
         game, unit, result = move_unit_state(game, unit, tile, passage=passage, camp_gold=camp_gold, rng=rng)
-        if result.combat is not None or result.raid is not None:
+        if result.combat is not None or result.raid is not None or result.city_captured is not None:
             if result.status == MoveStatus.MOVED:
                 moves.append(result)
             return game, unit, PathProgress(UnitPath(path.destination, (), False), tuple(moves), result, cancelled=True)

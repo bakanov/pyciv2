@@ -88,8 +88,7 @@ func open(x: int, y: int, position: Vector2, shift: bool, alt: bool) -> void:
         menu.add_separator()
         add_action("Zoom to %s" % city.name, func(): open_city(int(city.id), int(data.turn)))
         add_action("Change Production", func(): show_map_production(int(city.id), int(data.turn)))
-        add_action("Hurry Production…", func(): show_city_order(int(city.id), int(data.turn), false))
-        add_action("Abandon City…", func(): show_city_order(int(city.id), int(data.turn), true))
+        add_action("Hurry Production…", func(): show_city_hurry(int(city.id), int(data.turn)))
     if foreign_city is Dictionary or not foreign_units.is_empty():
         menu.add_separator()
         if foreign_city is Dictionary:
@@ -215,14 +214,11 @@ func show_map_production(city: int, turn: int) -> void:
     popup.popup_on_parent(Rect2i(Vector2i(hovered_point), area))
 
 
-func show_city_order(city: int, turn: int, abandon: bool) -> void:
+func show_city_hurry(city: int, turn: int) -> void:
     var data := current_city(city, turn)
     if data.is_empty():
         return
-    if abandon:
-        shell.native_interface.confirm_city_abandonment(data, true)
-    else:
-        shell.native_interface.confirm_city_hurry(data, true)
+    shell.native_interface.confirm_city_hurry(data, true)
 
 
 func activate_unit(tile: Vector2i, unit: int, turn: int) -> void:

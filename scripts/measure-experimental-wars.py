@@ -128,12 +128,13 @@ def measure(task: MatchTask) -> dict[str, Any]:
                      if other.owner not in (0, unit.owner) and (other.x, other.y) == (destination.x,destination.y)} if watch else {}
         updated, moved, outcome = original_melee(state, unit, source, destination, rng, passage, camp_gold)
         if watch:
-            victim = (defenders.get(outcome.attack_cue.defender) if outcome.attack_cue is not None
-                      else outcome.city_destroyed.city_owner if outcome.city_destroyed is not None else None)
+            capture = outcome.city_captured
+            victim = (capture.former_owner if capture is not None
+                      else defenders.get(outcome.attack_cue.defender) if outcome.attack_cue is not None else None)
             if victim is not None and victim != 0:
                 attacks['total'] += 1
-                if outcome.city_destroyed is not None:
-                    attacks['cities_destroyed'] += 1
+                if capture is not None:
+                    attacks['cities_captured'] += 1
                 if victim == human and result['first_human_attack'] is None:
                     result['first_human_attack'] = state.turn
         return updated, moved, outcome

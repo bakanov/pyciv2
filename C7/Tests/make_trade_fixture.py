@@ -19,6 +19,7 @@ def create_trade_session() -> ConsoleSession:
                   if tech.name == "Bronze Working")
     game.players[game.human_player].known_technologies.add(bronze)
     game.players[china].known_technologies.discard(bronze)
+    game.players[game.human_player].gold = 30
     game.players[china].gold = 40
     session.controller.rng = Random(1)
     return session

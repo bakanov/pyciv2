@@ -29,7 +29,7 @@ class TradingTests(unittest.TestCase):
         techs[0] = replace(techs[0], cost=10)
         techs[3] = replace(techs[3], cost=40)
         game.scenario.rules = replace(rules, technologies=tuple(techs))
-        price = remaining_research_cost(game, seller, 3)
+        price = remaining_research_cost(game, buyer, 3)
         barter_value = remaining_research_cost(game, seller, 0)
         deal = TradeDeal(buyer.civilization, seller.civilization, TradeOffer(), TradeOffer(technologies=(3,)))
 
@@ -60,13 +60,36 @@ class TradingTests(unittest.TestCase):
         game,left,right=self.fixture()
         left.researching=3
         left.beakers=20
-        deal=TradeDeal(left.civilization,right.civilization,TradeOffer(100,(0,)),TradeOffer(10,(3,)))
+        deal=TradeDeal(left.civilization,right.civilization,TradeOffer(0,(0,)),TradeOffer(56,(3,)))
         execute_deal(game,deal)
-        self.assertEqual((left.gold,right.gold),(9910,10090))
+        self.assertEqual((left.gold,right.gold),(10056,9944))
         self.assertTrue({0,3} <= left.known_technologies)
         self.assertTrue({0,3} <= right.known_technologies)
         self.assertIsNone(left.researching)
         self.assertEqual(left.beakers,0)
+
+    def test_commercial_exchange_rejects_multiple_advances_or_a_large_imbalance(self):
+        game, left, right = self.fixture()
+        left.known_technologies.add(1)
+        multiple = TradeDeal(left.civilization, right.civilization, TradeOffer(technologies=(0, 1)),
+                             TradeOffer(technologies=(3,)))
+        overpriced = replace(multiple, gives=TradeOffer(gold=500), receives=TradeOffer(technologies=(3,)))
+        for deal, message in ((multiple, 'at most one technology'), (overpriced, 'too one-sided')):
+            with self.subTest(deal=deal), self.assertRaisesRegex(ValueError, message):
+                execute_deal(game, deal)
+        self.assertEqual((left.gold, right.gold), (10000, 10000))
+        self.assertEqual((left.known_technologies, right.known_technologies), ({0, 1}, {3}))
+
+    def test_ai_prices_one_advance_per_side_and_only_the_gold_difference(self):
+        game, buyer, seller = self.fixture()
+        buyer.known_technologies = {0, 1}
+        seller.known_technologies = {2, 3}
+        deal = propose_technology_trade(game, seller.civilization, buyer.civilization)
+        self.assertIsNotNone(deal)
+        self.assertEqual(len(deal.gives.technologies), 1)
+        self.assertEqual(len(deal.receives.technologies), 1)
+        self.assertEqual(deal.gives.value_for(game, buyer.civilization), deal.receives.value_for(game, seller.civilization))
+        self.assertFalse(deal.gives.gold and deal.receives.gold)
 
     def test_invalid_and_stale_offers_do_not_mutate(self):
         for offer in (TradeOffer(-1),TradeOffer(10001),TradeOffer(1,(0,0)),TradeOffer(1,(999,)),TradeOffer(1,(2,))):

@@ -28,7 +28,8 @@ from .unit_rules import UnitAbility, UnitPrototype, decode_biq_orders
 
 FORMAT = 'OpenCiv3 Python'
 VERSION = 42
-EXPERIMENTAL_VERSION = 43
+FIRST_EXPERIMENTAL_VERSION = 43
+EXPERIMENTAL_VERSION = 44
 MAX_SAVE_BYTES = 64 * 1024 * 1024
 type RandomState = tuple[int, tuple[int, ...], float | None]
 
@@ -66,10 +67,13 @@ def dumps(controller: TurnController) -> bytes:
     game.validate()
     version = EXPERIMENTAL_VERSION if game.diplomacy.experimental else VERSION
     ai_aggressiveness = None
+    policy_audit = None
     if version == EXPERIMENTAL_VERSION:
         from civ3_ai.league_ai import LeagueCivilizationAI
         if isinstance(controller.ai, LeagueCivilizationAI):
             ai_aggressiveness = controller.ai.aggressiveness.value
+            if controller.ai.policy_audit is not None:
+                policy_audit = encode(controller.ai.policy_audit.state)
     snapshot = Snapshot(game, cast(RandomState, controller.rng.getstate()),
                         controller.ai.plans, controller.ai.strategy_updates, turn, ai_aggressiveness)
     payload = encode(snapshot)
@@ -80,7 +84,10 @@ def dumps(controller: TurnController) -> bytes:
                                    'Diplomacy')
         for field in ('experimental', 'reputation', 'loans', 'war_memories'):
             diplomacy.pop(field)
-    raw = json.dumps({'format': FORMAT, 'version': version, 'snapshot': payload},
+    envelope: dict[str, object] = {'format': FORMAT, 'version': version, 'snapshot': payload}
+    if policy_audit is not None:
+        envelope['policy_audit'] = policy_audit
+    raw = json.dumps(envelope,
                      ensure_ascii=True, allow_nan=False, separators=(',', ':')).encode('utf-8')
     if len(raw) > MAX_SAVE_BYTES:
         raise ValueError('Save exceeds the supported size')
@@ -101,12 +108,15 @@ def loads(raw: bytes, *, allow_experimental: bool = False) -> TurnController:
         raise ValueError('Save exceeds the supported size')
     try:
         envelope: object = json.loads(raw, object_pairs_hook=_unique_object)
-        if not isinstance(envelope, dict) or set(envelope) != {'format', 'version', 'snapshot'}:
+        names = {'format', 'version', 'snapshot'}
+        if not isinstance(envelope, dict) or not names <= set(envelope) or set(envelope) - names - {'policy_audit'}:
             raise ValueError('Not a Python save file')
         if (envelope['format'] != FORMAT or type(envelope['version']) is not int
                 or not 1 <= envelope['version'] <= EXPERIMENTAL_VERSION):
             raise ValueError('Unsupported save format or version')
-        experimental = envelope['version'] == EXPERIMENTAL_VERSION
+        experimental = envelope['version'] >= FIRST_EXPERIMENTAL_VERSION
+        if 'policy_audit' in envelope and envelope['version'] < EXPERIMENTAL_VERSION:
+            raise ValueError('Unsupported policy audit in save')
         if experimental and not allow_experimental:
             raise ValueError('Open this save in Experimental AI mode')
         if envelope['version'] == 1:
@@ -222,10 +232,21 @@ def loads(raw: bytes, *, allow_experimental: bool = False) -> TurnController:
         controller._human_turn = turn
         if experimental:
             from civ3_ai.experimental_ai import enable_experimental_ai
+            from civ3_ai.league_ai import LeagueCivilizationAI
+            from civ3_ai.policy_audit import PolicyAuditState
             from civ3_ai.war_diplomacy import Aggressiveness
             level = (Aggressiveness.BALANCED if snapshot.ai_aggressiveness is None
                      else Aggressiveness(snapshot.ai_aggressiveness))
             enable_experimental_ai(controller, aggressiveness=level)
+            if 'policy_audit' in envelope:
+                audit = decode(envelope['policy_audit'], PolicyAuditState)
+                ai = controller.ai
+                if (not isinstance(audit, PolicyAuditState) or audit.last_turn > game.turn
+                        or any(owner >= len(game.players) for owner in audit.interventions)
+                        or not isinstance(ai, LeagueCivilizationAI) or ai.policy_audit is None):
+                    raise ValueError('Invalid policy audit in save')
+                ai.policy_audit.state = audit
+                ai.policy_audit.enforce_capacity(game)
         return controller
     except (TypeError, KeyError, IndexError, AttributeError, RecursionError, UnicodeError, OverflowError) as error:
         raise ValueError('Malformed Python save') from error

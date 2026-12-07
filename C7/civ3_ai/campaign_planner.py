@@ -31,7 +31,7 @@ from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder
 from .campaign_projection import CampaignProjection, Point, Survey, point, project_campaign
 from .decision_noise import decision_jitter
 from .diplomacy_planner import Operator, symbolic_paths
-from .production_ai import PRODUCTION_REVIEW_INTERVAL, ProductionChoice
+from .production_ai import PRODUCTION_REVIEW_INTERVAL, ProductionChoice, recovery_can_queue, recovery_preserve_guard_order
 
 MAX_CANDIDATES = 12
 
@@ -174,7 +174,7 @@ class CampaignPlanner:
         return None
 
     def select(self, game: GameState, owner: int, offers: list[StrategicOffer], preferred: StrategicOffer | None,
-               noise: float, *, passage_after_peace: int | None = None) -> StrategicOffer | None:
+               noise: float, *, passage_after_peace: int | None = None, recovery: bool = False) -> StrategicOffer | None:
         if preferred is not None and self.rejected.get((owner, preferred.key), 0) > game.turn:
             preferred = None
         own = [city for city in game.cities if city.owner == owner and city.size]
@@ -184,7 +184,7 @@ class CampaignPlanner:
         previous = self.commitments.get(owner)
         wars = frozenset(other for other in game.players[owner].contacts if game.diplomacy.at_war(owner, other))
         if previous is not None and (previous.review_turn > game.turn and not previous.failed and previous.wars == wars):
-            return preferred if previous.plan.goal == 'ordinary policy' else self.act(game, owner, previous)
+            return preferred if previous.plan.goal == 'ordinary policy' else self.act(game, owner, previous, recovery=recovery)
         if previous is None and (game.turn + owner) % PRODUCTION_REVIEW_INTERVAL and not wars:
             return preferred
         self.rejected = {key: retry for key, retry in self.rejected.items() if retry > game.turn}
@@ -193,7 +193,7 @@ class CampaignPlanner:
         candidates = [Plan('continue current orders')]
         if previous is not None and not previous.failed and (previous.current < len(previous.plan.steps) or previous.deployment is not None):
             candidates.append(previous.remaining())
-        domestic = domestic_plans(survey, wars)
+        domestic = domestic_plans(survey, wars, recovery=recovery)
         available = [offer for offer in offers if (owner, offer.key) not in self.rejected]
         diplomacy = diplomatic_plans(wars, available)
         loan = max((offer for offer in available if offer.kind == 'loan'), key=lambda offer: offer.score, default=None)
@@ -251,7 +251,16 @@ class CampaignPlanner:
             continuation = 2.0 if plan == ongoing and plan.steps else 0.0
             prior = sum(max(-1.0, min(2.0, step.offer.score)) for step in plan.steps if step.offer is not None)
             jitter = 8 * decision_jitter(game, owner, 'campaign plan', (index,), noise)
-            return results[index]['score'] + continuation + prior + jitter
+            evaluation = results[index]
+            score = evaluation['score']
+            if recovery and (samples := evaluation['outcomes']):
+                # The default forecast averages most of the upside. A weak
+                # empire cannot readily replace a lost town or disbanded army.
+                downside = min(sample['score'] for sample in samples)
+                losses = max(max(0, len(own) - sample['cities']) for sample in samples)
+                disbands = max(sample['disbands'] for sample in samples)
+                score = 0.65 * score + 0.35 * downside - 8 * losses - 2 * disbands
+            return score + continuation + prior + jitter
 
         index = max(range(len(valid)), key=rank)
         selected = valid[index]
@@ -263,12 +272,12 @@ class CampaignPlanner:
         if selected == ongoing and previous is not None:
             previous.review_turn = game.turn + PRODUCTION_REVIEW_INTERVAL
             previous.wars = wars
-            return self.act(game, owner, previous)
+            return self.act(game, owner, previous, recovery=recovery)
         active = Commitment(selected, game.turn + PRODUCTION_REVIEW_INTERVAL, wars)
         self.commitments[owner] = active
-        return self.act(game, owner, active)
+        return self.act(game, owner, active, recovery=recovery)
 
-    def act(self, game: GameState, owner: int, active: Commitment) -> StrategicOffer | None:
+    def act(self, game: GameState, owner: int, active: Commitment, *, recovery: bool = False) -> StrategicOffer | None:
         player = game.players[owner]
         active.reserve = None
         active.queue = None
@@ -281,7 +290,7 @@ class CampaignPlanner:
                 break
             if step.kind == 'reserve' and player.gold < step.gold:
                 active.reserve = step.gold
-                if city is not None:
+                if city is not None and (not recovery or not recovery_preserve_guard_order(game, city)):
                     active.queue = city.id, ProductionChoice('wealth', None, 0)
                 break
             if step.kind == 'produce':
@@ -290,14 +299,17 @@ class CampaignPlanner:
                 if choice.kind == 'building' and any(item.building == choice.index for item in city.buildings):
                     active.current += 1
                     continue
-                if not (can_train(game, city, choice.index) if choice.kind == 'unit' else can_build(game, city, choice.index)):
+                allowed = can_train(game, city, choice.index) if choice.kind == 'unit' else can_build(game, city, choice.index)
+                if not allowed or (recovery and not recovery_can_queue(
+                        game, city, choice, protecting_expansion=active.plan.destination is not None)):
                     active.failed = True
                     break
                 active.queue = city.id, choice
                 break
             if step.kind == 'research' and step.technology not in player.known_technologies:
                 if player.researching != step.technology:
-                    if step.technology not in available_technologies(game, player):
+                    if ((recovery and player.researching is not None and player.beakers > 0)
+                            or step.technology not in available_technologies(game, player)):
                         active.failed = True
                         break
                     game.players[owner] = select_research(game, player, step.technology)
@@ -424,7 +436,7 @@ def unit_step(city: City, index: int) -> Step:
     return Step('produce', city.id, ProductionChoice('unit', index, 0))
 
 
-def domestic_plans(survey: Survey, wars: frozenset[int]) -> list[Plan]:
+def domestic_plans(survey: Survey, wars: frozenset[int], *, recovery: bool = False) -> list[Plan]:
     game, owner = survey.game, survey.owner
     rules, player = game.scenario.rules, game.players[owner]
     corruption = corruption_levels(game, owner=owner)
@@ -443,16 +455,21 @@ def domestic_plans(survey: Survey, wars: frozenset[int]) -> list[Plan]:
                                           rules.units[i].movement > 0), default=None)
     escort = max(mobiles, key=lambda i: (rules.units[i].defense / max(1, city_unit_cost(game, city, rules.units[i])),
                                            rules.units[i].movement), default=None)
-    net = player_commerce(game, player, science_rate=0, hydro=hydro).net_gold - loan_payment_due(game, owner)
+    commerce = player_commerce(game, player, science_rate=0, hydro=hydro)
+    net = commerce.net_gold - loan_payment_due(game, owner) - (commerce.wealth if recovery else 0)
     government = rules.governments[player.government]
     reserve = max(10, (max(0, government.unit_cost) * 2 - min(net, 5)) * 6) if government.free_units != -1 else 10
     plans = []
+    has_garrison = not recovery or any(unit.owner == owner and point(unit) == point(city) and unit.escorting is None
+                                       and can_defend_on_land(game, unit) for unit in game.units)
+    if recovery and not has_garrison and defender is not None and not wars:
+        plans.append(Plan('secure the garrison', (unit_step(city, defender),)))
     if wars and defender is not None:
         plans.append(Plan('reinforce the home front', (Step('deploy', defensive=True), unit_step(city, defender))))
         attackers = [i for i in unit_options if rules.units[i].attack > 0 and rules.units[i].movement > 0
                      and not rules.units[i].abilities & UnitAbility.IMMOBILE]
         visible = [town for town in survey.cities if town.owner in wars]
-        if attackers and visible:
+        if attackers and visible and (not recovery or (has_garrison and player.gold >= reserve and net >= 0)):
             routes = survey.routes(point(city))
             nearest = min(visible, key=lambda town: routes.get(point(town), 100))
             attacker = max(attackers, key=lambda i: rules.units[i].attack / max(1, city_unit_cost(game, city, rules.units[i])))
@@ -460,8 +477,10 @@ def domestic_plans(survey: Survey, wars: frozenset[int]) -> list[Plan]:
     if player.gold < reserve and net > 0:
         plans.append(Plan('rebuild the treasury', (Step('reserve', gold=reserve),)))
     if not wars or len(survey.own) == 1:
-        plans.extend(expansion_plans(survey, city, unit_options, defender, escort, reserve))
+        plans.extend(expansion_plans(survey, city, unit_options, defender, escort, reserve, recovery=recovery))
     research = available_technologies(game, player) if game.scenario.world_size is not None else []
+    if recovery and player.researching is not None and player.beakers > 0:
+        research = [technology for technology in research if technology == player.researching]
     economic = [i for i, building in enumerate(rules.buildings) if building.cost > 0 and not building.is_wealth_placeholder
                 and not (building.population_cost or building.effects & (BuildingEffect.WONDER | BuildingEffect.SMALL_WONDER
                                                                          | BuildingEffect.CENTER_OF_EMPIRE))
@@ -486,13 +505,13 @@ def domestic_plans(survey: Survey, wars: frozenset[int]) -> list[Plan]:
             plans.extend(Plan('research an economic improvement', steps) for steps in flow)
         elif player.researching is None or player.beakers == 0:
             plans.append(Plan('research the next advance', (Step('research', technology=research[0]),)))
-    if not wars and defender is not None and len(plans) <= 5:
+    if not recovery and not wars and defender is not None and len(plans) <= 5:
         plans.append(Plan('reinforce before a crisis', (unit_step(city, defender),)))
     return plans[:7]
 
 
 def expansion_plans(survey: Survey, city: City, options: list[int], defender: int | None,
-                    escort: int | None, reserve: int) -> list[Plan]:
+                    escort: int | None, reserve: int, *, recovery: bool = False) -> list[Plan]:
     game, owner = survey.game, survey.owner
     rules = game.scenario.rules
     candidates = survey.destinations(city, reserved=reserved_settlements(game, owner))
@@ -523,7 +542,8 @@ def expansion_plans(survey: Survey, city: City, options: list[int], defender: in
         settler = min(available, key=lambda index: (city.size <= rules.units[index].population_cost,
                                                      city_unit_cost(game, city, rules.units[index])))
         if city.size > rules.units[settler].population_cost or growth is not None:
-            actions.append(('train a settler', {'garrison'}, 'settler', unit_step(city, settler)))
+            needs = {'garrison', 'escort'} if recovery else {'garrison'}
+            actions.append(('train a settler', needs, 'settler', unit_step(city, settler)))
     actions.append(('train an escort', {'garrison'}, 'escort', unit_step(city, escort)))
     result = []
     for destination in candidates[:2]:

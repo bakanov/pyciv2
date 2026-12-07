@@ -9,7 +9,10 @@ from .game_state import GameState
 from .hydrology import Hydrology
 from .player_economy import player_commerce, requires_unit_support, unit_support
 from .players import Player
+from .unit_entry import can_defend_on_land
 from .unit_lifecycle import remove_unit_state
+from .unit_rules import UnitAbility, UnitOrder
+from .units import Unit
 
 
 @dataclass(frozen=True)
@@ -60,13 +63,34 @@ def settle_treasury(game: GameState, player: Player, *, rng: Random,
     return update
 
 
+def _least_essential_unit(game: GameState, owner: int, candidates: list[Unit]) -> Unit:
+    garrisons = {(city.x, city.y): sum(other.owner == owner and (other.x, other.y) == (city.x, city.y)
+                                      and other.escorting is None and can_defend_on_land(game, other) for other in game.units)
+                 for city in game.cities if city.owner == owner}
+    cargo = {unit.transported_by for unit in game.units if unit.transported_by is not None}
+    escorts = {unit.settler_mission.escort for unit in game.units if unit.settler_mission is not None}
+
+    best = candidates[0]
+    best_rank: tuple[bool, bool, bool, int, int] | None = None
+    for unit in candidates:
+        kind = game.scenario.rules.units[unit.prototype]
+        last_guard = garrisons.get((unit.x, unit.y)) == 1 and can_defend_on_land(game, unit) and unit.escorting is None
+        expedition = bool(kind.orders & UnitOrder.BUILD_CITY) or unit.id in escorts or unit.escorting is not None
+        rank = (bool(kind.abilities & UnitAbility.KING), last_guard or expedition,
+                unit.id in cargo or unit.worker_job is not None, kind.attack + kind.defense, unit.id)
+        if best_rank is None or rank < best_rank:
+            best, best_rank = unit, rank
+    return best
+
+
 def settle_treasury_state(game: GameState, player: Player, *, rng: Random,
-                          hydro: Hydrology | None = None) -> tuple[GameState, Player, TreasuryUpdate]:
+                          hydro: Hydrology | None = None, recovery: bool = False) -> tuple[GameState, Player, TreasuryUpdate]:
     """Settle before production; preserve pre-cut science for the research phase.
 
     Remove excess supported units first, then shift science and luxury spending
     to taxes. Experimental campaigns can then forfeit an ordinary improvement
-    whose upkeep they cannot pay.
+    whose upkeep they cannot pay. The robust policy redirects science first
+    and removes one low-priority unit at a time if it still needs to cut costs.
     """
     if player.barbarian:
         return game, player, TreasuryUpdate(0, 0)
@@ -77,18 +101,21 @@ def settle_treasury_state(game: GameState, player: Player, *, rng: Random,
     science_cuts = 0
     luxury_cuts = 0
     while player.gold + commerce.net_gold < 0:
-        if commerce.unit_support > 0:
+        if commerce.unit_support > 0 and not (recovery and player.science_rate > 0):
             # A removal may also take its cargo out of the support count.
             while unit_support(game, player).cost > 0:
                 candidates = [unit for unit in game.units if unit.owner == player.civilization
                               and requires_unit_support(game, unit)]
                 if not candidates:
                     raise ValueError('Treasury owes upkeep with no supported units to disband')
-                game, result = remove_unit_state(game, candidates[rng.randrange(len(candidates))])
+                unit = _least_essential_unit(game, player.civilization, candidates) if recovery else candidates[rng.randrange(len(candidates))]
+                game, result = remove_unit_state(game, unit)
                 updated_player = game.players[player.civilization]
                 player.defeated = updated_player.defeated
                 player.contacts = updated_player.contacts
                 removed.extend(result.removed)
+                if recovery:
+                    break
         elif player.science_rate > 0:
             player.science_rate -= 1
             player.tax_rate += 1

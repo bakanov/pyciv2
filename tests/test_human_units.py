@@ -479,7 +479,7 @@ class HumanUnitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'already moved'):
             controls.select_tile(spent.x, spent.y, activate=True)
         self.assertIs(controls.current(), first)
-        self.assertIsNone(spent.goto_destination)
+        self.assertEqual(spent.goto_destination, (first.x + 4, first.y))
         with self.assertRaisesRegex(ValueError, 'already moved'):
             controls.activate_stack_unit(spent.x, spent.y, spent.id)
         self.assertIs(controls.current(), first)

@@ -24,7 +24,6 @@ from openciv3.citizen_orders import assign_city_tile_state, workable_tiles
 from openciv3.city_economy import city_commerce, city_food, city_maintenance, city_production, worked_tile_yields
 from openciv3.city_founding import can_found_city
 from openciv3.city_growth import forecast_growth
-from openciv3.city_lifecycle import abandonment_warning, destroy_city_state
 from openciv3.city_production import turns_until_building_unit
 from openciv3.city_labels import city_labels
 from openciv3.city_render import city_draws
@@ -72,7 +71,7 @@ from openciv3.trade_network import TradeNetwork
 from openciv3.treasure import is_treasure
 from openciv3.trading import (
     TradeDeal, TradeOffer, affordable_gold_per_turn, can_offer_right_of_passage, embargo_targets,
-    execute_deal_state, proposal_values, suggest_terms, tradable_technologies,
+    exchange_values, execute_deal_state, proposal_values, suggest_terms, tradable_technologies,
 )
 from openciv3.tile_info import tile_information
 from openciv3.turn_controller import TurnController
@@ -835,8 +834,7 @@ def quote_trade(session: ConsoleSession, text: str, suggest: bool) -> str:
     deal = read_trade_draft(session, text)
     if suggest:
         deal = suggest_terms(session.game, deal)
-    offered = deal.gives.value_for(session.game, deal.recipient)
-    requested = deal.receives.value_for(session.game, deal.recipient)
+    offered, requested = exchange_values(session.game, deal)
     return json.dumps({"draft": deal_fields(deal), "offered": offered, "requested": requested})
 
 
@@ -898,11 +896,8 @@ def execute(session: ConsoleSession, command: str) -> tuple[ConsoleSession, str]
         result = advance_observer(session)
     elif len(parts) == 4 and parts[0] == "workplot":
         result = work_city_plot(session, int(parts[1]), int(parts[2]), int(parts[3]))
-    elif len(parts) == 2 and parts[0] == "abandonquote":
-        city = session.cities.city(CityRequest(int(parts[1]), session.game.turn))
-        result = abandonment_warning(session.game, city)
-    elif len(parts) == 3 and parts[0] == "abandoncity":
-        result = abandon_city(session, int(parts[1]), int(parts[2]))
+    elif parts and parts[0] in ("abandonquote", "abandoncity"):
+        raise ValueError("Cities cannot be abandoned.")
     elif len(parts) == 3 and parts[0] == "map-select":
         selected_session, result = select_tile(session, int(parts[1]), int(parts[2]))
         session._units = selected_session._units
@@ -1365,18 +1360,6 @@ def work_city_plot(session: ConsoleSession, city_id: int, x: int, y: int) -> str
     return "City assignments updated"
 
 
-def abandon_city(session: ConsoleSession, city_id: int, turn: int) -> str:
-    city = session.cities.city(CityRequest(city_id, turn))
-    game, removal = destroy_city_state(session.game, city)
-    session.controller.game = game
-    if city.owner in removal.defeated:
-        session._units = session.units.clear_selection_state()
-    else:
-        controls, _ = session.units.after_order_state()
-        session._units = controls
-    return f"{city.name} abandoned"
-
-
 type TilePoint = tuple[int, int]
 type TerrainInspection = tuple[TilePoint, tuple[float, float]]
 type MovementPlayback = tuple[int, int, str, list[tuple[TilePoint, TilePoint]]]
@@ -1662,6 +1645,8 @@ def movement_result_notice(game: GameState, result: MoveResult, destination: Til
             if denial:
                 return denial
         return "This unit cannot move to that tile."
+    if result.city_captured is not None:
+        return f"Captured {result.city_captured.city_name}."
     if result.camp_cleared:
         return f"Barbarian camp cleared. Earned {result.camp_gold} gold." if result.camp_gold else "Barbarian camp cleared."
     if result.treasure_delivery is not None:

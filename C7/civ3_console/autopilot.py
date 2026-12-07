@@ -2,6 +2,7 @@
 
 from civ3_ai.experimental_ai import enable_experimental_ai
 from civ3_ai.league_ai import LeagueCivilizationAI
+from civ3_ai.policy_audit import LEARNED_POLICY_START_TURN, ROBUST_POLICY_NAME
 from openciv3.extended_deals import ExtendedDeal
 from openciv3.game_state import GameState
 from openciv3.trading import TradeDeal
@@ -22,7 +23,8 @@ def start_autopilot(session: ConsoleSession) -> str:
     ai = session.controller.ai
     assert isinstance(ai, LeagueCivilizationAI)
     policy = ai.policies[session.game.human_player]
-    return f"Autopilot Mode uses policy {policy.id} for the followed civilization"
+    return (f"Autopilot Mode opens with the {ROBUST_POLICY_NAME}. "
+            f"The followed civilization switches to learned policy {policy.id} on turn {LEARNED_POLICY_START_TURN}.")
 
 
 def stop_autopilot(session: ConsoleSession) -> None:
@@ -32,6 +34,32 @@ def stop_autopilot(session: ConsoleSession) -> None:
         owner = session.game.human_player
         ai.policies.pop(owner, None)
         ai.personalities.pop(owner, None)
+
+
+def policy_audit_notices(session: ConsoleSession, previous_turn: int) -> list[TurnNotice]:
+    game, ai = session.game, session.controller.ai
+    if not isinstance(ai, LeagueCivilizationAI) or ai.policy_audit is None:
+        return []
+    notices = []
+    if previous_turn < LEARNED_POLICY_START_TURN <= game.turn and not game.game_over:
+        notices.append(('world', f'Turn {LEARNED_POLICY_START_TURN} AI policy change. '
+                        'AI civilizations now use their learned policies.', 0, 0, None))
+    if not ai.policy_audit.reports:
+        return notices
+    report = ai.policy_audit.reports[-1]
+    if not previous_turn < report.turn <= game.turn:
+        return notices
+    viewer = game.human_player
+    observed = game.players[viewer].contacts | {viewer}
+    labels = game.scenario.civilizations
+    assigned = ', '.join(labels[owner].name for owner in report.assigned if owner in observed)
+    released = ', '.join(labels[owner].name for owner in report.released if owner in observed
+                         and not game.players[owner].defeated)
+    if assigned:
+        notices.append(('world', f'Turn {report.turn} AI audit assigned the {ROBUST_POLICY_NAME} to {assigned}.', 0, 0, None))
+    if released:
+        notices.append(('world', f'Turn {report.turn} AI audit restored the learned policy for {released}.', 0, 0, None))
+    return notices
 
 
 def _trade_terms(game: GameState, deal: TradeDeal) -> str:

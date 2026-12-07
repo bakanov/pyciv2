@@ -43,9 +43,10 @@ def movement_notices(game: GameState, movement: MoveResult) -> list[TurnNotice]:
         notices.extend(protection_notices(game, movement.combat.protection_wars))
         if movement.combat.golden_age_started == game.human_player:
             notices.append(report_line("Your civilization has entered a Golden Age."))
-    loss = movement.city_destroyed
-    if loss is not None and loss.city_owner == game.human_player:
-        notices.append(("map", f"{loss.city_name} was destroyed.", 0, 0, loss.position))
+    capture = movement.city_captured
+    if capture is not None and game.human_player in (capture.captor, capture.former_owner):
+        captor = game.scenario.civilizations[capture.captor].name
+        notices.append(("map", f"{captor} captured {capture.city_name}.", 0, 0, capture.position))
     raid = movement.raid
     if raid is not None and raid.city_owner == game.human_player:
         notices.append(military_notice(

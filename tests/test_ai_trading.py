@@ -71,16 +71,19 @@ class AITradingTests(unittest.TestCase):
         self.assertFalse(player.has_played_current_turn)
         self.assertEqual((human.gold, player.gold), (10000, 10000))
         counteroffer = replace(counteroffer, receives=TradeOffer(gold=2))
+        with self.assertRaisesRegex(ValueError, 'too one-sided'):
+            ai.agree_to_trade(game, counteroffer=counteroffer)
+        counteroffer = replace(counteroffer, receives=TradeOffer(gold=4))
         game = ai.agree_to_trade(game, counteroffer=counteroffer)
         self.assertIs(ai.pending_trade, paused)
         self.assertFalse(player.has_played_current_turn)
         with self.assertRaisesRegex(ValueError, 'already been accepted'):
             ai.agree_to_trade(game, counteroffer=counteroffer)
-        self.assertEqual((human.gold, player.gold), (9997, 10003))
+        self.assertEqual((human.gold, player.gold), (9999, 10001))
         self.assertIsInstance(ai.respond_to_trade(game, accept=False), tuple)
         self.assertTrue(player.has_played_current_turn)
         self.assertIsNone(ai.pending_trade)
-        self.assertEqual((human.gold, player.gold), (9997, 10003))
+        self.assertEqual((human.gold, player.gold), (9999, 10001))
         self.assertEqual((human.known_technologies, player.known_technologies), ({0}, {3}))
         self.assertEqual(rng.calls, 1)
 

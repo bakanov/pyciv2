@@ -196,17 +196,9 @@ func run() -> void:
     await process_frame
 
     await open_tile_menu(map, center)
-    if not check(await use_entry(menu, "Abandon City"), "The map menu lacked Abandon City"):
+    if not check(not await use_entry(menu, "Abandon City"), "The map menu still offers abandonment"):
         return
-    var abandon := shell.get_node_or_null("CityAbandonConfirmation") as ConfirmationDialog
-    if not check(abandon != null and abandon.visible and "Rome" in abandon.dialog_text,
-            "Abandon did not quote the selected city"):
-        return
-    abandon.canceled.emit()
-    await process_frame
-    if not check(not game.city_interface(0).is_empty() and not shell.native_interface.visible,
-            "Canceling abandonment changed the city or opened the city screen"):
-        return
+    menu.hide()
 
     await right_click(center, false, true)
     if not check(info.visible and not menu.visible, "Alt-right-click did not go directly to terrain inspection"):

@@ -4465,17 +4465,8 @@ pub fn py__civ3_console__native_api__execute(
             return Ok((session.clone(), message));
         }
     }
-    if let [verb, city] = parts.as_slice() {
-        if verb == "abandonquote" {
-            let quote = abandonment_quote(session, rt::int_from_decimal(city)?)?;
-            return Ok((session.clone(), quote));
-        }
-    }
-    if let [verb, city, turn] = parts.as_slice() {
-        if verb == "abandoncity" {
-            let message = abandon_city_snapshot(session, rt::int_from_decimal(city)?, rt::int_from_decimal(turn)?)?;
-            return Ok((session.clone(), message));
-        }
+    if matches!(parts.first().map(String::as_str), Some("abandonquote" | "abandoncity")) {
+        return Err("Cities cannot be abandoned.".into());
     }
     if let [verb, x, y, argument, turn] = parts.as_slice() {
         if verb == "mapcontact" {
@@ -52962,16 +52953,6 @@ fn py__openciv3__human_cities__HumanCities__choose(
     }
     self_.controller.game = game;
     Ok((self_).controller.clone())
-}
-
-// Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/openciv3/human_cities.py:116
-fn py__openciv3__human_cities__HumanCities__abandon(
-    self_: &py__openciv3__human_cities__HumanCities,
-    request: &py__openciv3__human_cities__CityRequest,
-) -> rt::Result<py__openciv3__city_lifecycle__CityDestruction> {
-    let mut city: py__openciv3__cities__City =
-        py__openciv3__human_cities__HumanCities__city(self_, request)?;
-    py__openciv3__city_lifecycle__destroy_city(&(&(self_).controller).game, &city, false)
 }
 
 // Python: /home/dima/experimental/OpenCiv3-Development/OpenCiv3-Development/C7/openciv3/human_cities.py:120

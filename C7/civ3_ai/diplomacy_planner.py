@@ -22,6 +22,7 @@ from strategy.grid_geometry import distance
 from .civilization_ai import CivilizationAI
 from .decision_noise import DEFAULT_DECISION_NOISE, decision_jitter
 from .strategic_ai import StrategyUpdate, reevaluate_priorities_state
+from .robust_policy import RecoveryPosition, recovery_position
 
 WAR = 'declare-war'
 PEACE = 'offer-peace'
@@ -132,6 +133,10 @@ class Briefing:
     @property
     def net_gold(self) -> int:
         return self.commerce.net_gold - loan_payment_due(self.game, self.owner)
+
+    @cached_property
+    def recovery(self) -> RecoveryPosition:
+        return recovery_position(self)
 
     def nearby(self, tile: Tile, centers: list[Tile]) -> bool:
         return any(tile.continent == city.continent

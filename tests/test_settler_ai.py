@@ -3,7 +3,7 @@ from random import Random
 import unittest
 from unittest.mock import patch
 
-from civ3_ai.settler_ai import advance_settler, recruit_escort, play_escort, next_city_name, SettlerStatus as S
+from civ3_ai.settler_ai import advance_settler, recruit_escort, play_escort, play_escort_state, next_city_name, SettlerStatus as S
 from openciv3.city_production import create_city_unit
 from openciv3.unit_missions import SettlerMission
 from openciv3.unit_rules import UnitAbility, UnitOrder
@@ -81,6 +81,24 @@ class SettlerAITests(unittest.TestCase):
             self.assertEqual((unit.previous_x, unit.previous_y), (14, 10))
             self.assertAlmostEqual(unit.movement_remaining, 0)
         game.validate()
+
+    def test_robust_settler_keeps_pace_with_a_slow_escort(self):
+        game, settler = self.fixture()
+        game.world = replace(game.world, tiles=tuple(
+            replace(tile, overlays=Overlay.ROAD, river_connections=0) for tile in game.world.tiles))
+        game.scenario.world = game.world
+        game.visibility[settler.owner].reveal(game.world, {(tile.x, tile.y) for tile in game.world.tiles})
+        settler.settler_mission = SettlerMission('build_city', (16, 10))
+        escort = self.escort(game, settler)
+        settler.movement_remaining = 1.0
+        escort.movement_remaining = 0.2
+
+        game, escort, settler, moves = play_escort_state(game, escort, rng=Random(0), recovery=True)
+
+        self.assertEqual([move.move_replay.unit.id for move in moves], [escort.id, settler.id])
+        self.assertEqual((settler.x, settler.y), (escort.x, escort.y))
+        self.assertEqual(advance_settler(game, settler, rng=Random(0), recovery=True).status, S.WAITING)
+        self.assertEqual((settler.x, settler.y), (escort.x, escort.y))
 
     def test_immobile_escort_is_rejected_and_old_assignment_is_cleared(self):
         game, settler = self.fixture()

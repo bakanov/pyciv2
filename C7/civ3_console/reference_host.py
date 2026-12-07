@@ -301,12 +301,13 @@ class ReferenceHost:
                     session, *args, self.media.pedia, False)
             return message, route, notices, self.take_unit_audio(self.session)
         if operation in ("command", "command_audio", "unit_order", "turn_playback"):
-            from .autopilot import autopilot_notices, start_autopilot, stop_autopilot
+            from .autopilot import autopilot_notices, policy_audit_notices, start_autopilot, stop_autopilot
 
             battles: list[api.TurnBattle] = []
             routes: list[api.TurnRoute] = []
             turn_notices: list[TurnNotice] = []
             watching = session.game.autopilot_mode
+            previous_turn = session.game.turn
             previous_owners = {}
             if watching and operation == "turn_playback":
                 previous_owners = {city.id: city.owner for city in session.game.cities}
@@ -336,6 +337,7 @@ class ReferenceHost:
             _, cities = api.execute(session, "cities")
             status = f"{message}\n{api.status(session)}\n{cities}"
             if operation == "turn_playback":
+                turn_notices = [*policy_audit_notices(session, previous_turn), *turn_notices]
                 if watching:
                     turn_notices.extend(autopilot_notices(session, previous_owners))
                 elif self.experimental_ai and session.controller.human_turn is not None:

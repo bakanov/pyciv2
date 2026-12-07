@@ -3,6 +3,7 @@ extends Node
 const TRANSPORT_PANEL = preload("res://native/transport_panel.gd")
 const UNIT_STATUS_SCENE = preload("res://UIElements/GameStatus/game_status.tscn")
 const TURN_REMINDER_INTERVAL_MS := 4500
+const CITY_DOUBLE_CLICK_GRACE := 0.4
 
 const CAMPAIGN_CIVILIZATIONS = ["Rome", "China", "Carthage", "Korea"]
 const CAMPAIGN_DIFFICULTIES = ["Chieftain", "Warlord", "Regent", "Monarch", "Emperor", "Deity"]
@@ -55,6 +56,7 @@ var portrait: Dictionary = {}
 var unit_buttons: Dictionary = {}
 var unit_data: Dictionary = {}
 var go_to_selection := Vector2i(-1, -1)
+var map_click_revision := 0
 var worker_buttons: Array[TextureButton] = []
 var worker_jobs: Array = []
 var worker_order_revision := -1
@@ -1011,6 +1013,7 @@ func show_dawn_of_civilization() -> void:
 
 
 func enter_campaign(result: String) -> void:
+    map_click_revision += 1
     if is_instance_valid(map_context):
         map_context.terrain_info.hide()
     close_native_menu()
@@ -1205,6 +1208,7 @@ func move_with_keyboard(key: Key) -> bool:
     var map: Node = game.get_node("Map")
     var current: Variant = JSON.parse_string(game.unit_interface())
     if current is Dictionary and current.get("active", false) and int(current.get("selected", -1)) >= 0:
+        map_click_revision += 1
         map.set_route_mode(false)
         map.set_bombard_mode(false)
         map.cancel_rebase()
@@ -1513,6 +1517,7 @@ func present_victory() -> void:
 
 
 func show_production() -> void:
+    map_click_revision += 1
     refreshing_production = true
     var cities = $CanvasLayer/AdvisorPanel/CitySelector
     cities.clear()
@@ -1615,29 +1620,38 @@ func apply_resident_order(command: String) -> void:
 
 
 func click_map_tile(x: int, y: int, force_destination: bool) -> void:
+    map_click_revision += 1
     if native_interface.visible or not $CanvasLayer/GameHUD.visible or presenting_turn or campaign_dialog_visible() \
             or map_context.menu.visible or map_context.terrain_info.visible:
         return
     var map: Node = game.get_node("Map")
     if map.movement_playing():
         return
-    refresh_go_to(JSON.parse_string(game.unit_interface()), false)
-    if map.route_active():
+    var selected: Dictionary = JSON.parse_string(game.unit_interface())
+    refresh_go_to(selected, false)
+    if map.route_active() and Vector2i(x, y) != Vector2i(int(selected.x), int(selected.y)):
         var tile: Dictionary = JSON.parse_string(game.map_context_data(x, y))
-        var has_unit: bool = tile.get("units", []).any(func(unit): return not unit.get("treasure", false))
-        if force_destination or (not has_unit and tile.get("city") == null):
-            game.commit_route(x, y)
-            if not map.route_active():
-                # Resume targeting after the order if the selected unit can still move.
-                go_to_selection = Vector2i(-1, -1)
-            return
-        if not has_unit:
-            return # Keep the first click of a city double-click from issuing a move.
+        if not force_destination and tile.get("city") != null:
+            # Give a double-click on our city time to open its screen instead.
+            var revision := map_click_revision
+            await get_tree().create_timer(CITY_DOUBLE_CLICK_GRACE).timeout
+            if revision != map_click_revision or native_interface.visible or presenting_turn \
+                    or campaign_dialog_visible() or map.movement_playing() or not map.route_active():
+                return
+            var current: Dictionary = JSON.parse_string(game.unit_interface())
+            if current.get("selected") != selected.selected or current.get("turn") != selected.turn \
+                    or not current.get("can_go_to", false):
+                return
+        game.commit_route(x, y)
+        if not map.route_active():
+            go_to_selection = Vector2i(-1, -1)
+        return
     game.map_clicked(x, y, 1)
     refresh_selected_unit()
 
 
 func open_map_context(x: int, y: int, position: Vector2, shift: bool, alt: bool) -> void:
+    map_click_revision += 1
     if native_interface.visible or not $CanvasLayer/GameHUD.visible or presenting_turn or campaign_dialog_visible():
         return
     map_context.open(x, y, position, shift, alt)
@@ -1670,19 +1684,6 @@ func hurry_production() -> void:
     status.text = game.command("hurry " + str(selected_city))
     city_feedback = status.text.get_slice("\n", 0).trim_prefix("Native command error: ")
     show_production()
-
-
-func abandon_city(city_id: int, turn: int, location: Vector2i, from_map := false) -> void:
-    status.text = game.command("abandoncity %d %d" % [city_id, turn])
-    var result := status.text.get_slice("\n", 0)
-    if result.begins_with("Native command error: "):
-        report_city_action(result.trim_prefix("Native command error: "), from_map)
-        return
-    if not from_map:
-        native_interface.close_city()
-    selected_city = -1
-    selected_resident = 0
-    game.center_on_tile(location.x, location.y)
 
 
 func select_production_city(index: int) -> void:

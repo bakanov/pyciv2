@@ -200,7 +200,6 @@ class HumanUnits:
 
     def _activate_map_unit_state(self, unit: Unit) -> tuple["HumanUnits", Unit]:
         if not self._can_activate_map_unit(unit):
-            self._clear_missions(unit)
             raise UnitAlreadyMoved('This unit has already moved.')
         if unit.worker_job is None:
             controller, unit = self._cancel_movement_orders(self.controller.game, unit)
@@ -490,10 +489,7 @@ class HumanUnits:
             raise ValueError('Destination is outside the map')
         path = find_goto_path(game, unit, tile)
         if not path.reachable:
-            intent = resolve_entry(game, unit, tile)
-            if intent == EntryIntent.NOTICE_PASSAGE:
-                raise ValueError(movement_denial_message(intent))
-            raise ValueError('No available route to this tile')
+            raise ValueError(movement_denial_message(resolve_entry(game, unit, tile)) or 'No available route to this tile')
         controller, unit = self._cancel_movement_orders(game, unit)
         unit.goto_destination = (tile.x, tile.y)
         game, unit, result = follow_path_state(controller.game, unit, path, rng=controller.rng)

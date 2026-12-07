@@ -9,6 +9,7 @@ from civ3_ai.experimental_ai import enable_experimental_ai, finalists
 from civ3_ai.leader_personality import LeaderPersonality, leader_emotions, leader_mood, rematch_pressure, treaty_emotion
 from civ3_ai.league_ai import LeagueCivilizationAI
 from civ3_ai.league_policy import LeaguePolicy, ROLES
+from civ3_ai.policy_audit import LEARNED_POLICY_START_TURN
 from civ3_ai.war_diplomacy import Aggressiveness, campaign, known_frontiers
 from civ3_ai.war_front import siege_targets
 from civ3_console.experimental_treaties import quote_treaty, sign_treaty, treaty_options
@@ -135,6 +136,8 @@ class ExperimentalAITests(TestCase):
         enable_experimental_ai(session.controller)
         ai = session.controller.ai
         ai.campaign_planner = None
+        game.turn = LEARNED_POLICY_START_TURN
+        ai.cadence = 1
         sponsor = next(owner for owner, profile in ai.personalities.items() if profile.manipulative)
         aggressor = next(owner for owner, profile in ai.personalities.items() if profile.aggressive)
         with (patch('civ3_ai.league_ai.war_opportunity', return_value=0.5),
@@ -327,6 +330,8 @@ class ExperimentalAITests(TestCase):
         weights[4 * ROLES.index('loan_response')] = 7.0
         ai.policies[other] = LeaguePolicy(1, tuple(weights))
         game = session.game
+        game.turn = LEARNED_POLICY_START_TURN
+        session.controller._human_turn = HumanTurn(owner, game.turn, False)
         game.players[owner].gold, game.players[other].gold = 10, 500
         options = treaty_options(session, game.scenario.civilizations[other].name)
         self.assertIn(['loan', 'Loan'], options['kinds'])

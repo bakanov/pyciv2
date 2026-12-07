@@ -113,6 +113,7 @@ func add_side(prefix: String, caption: String, options: Dictionary) -> Dictionar
     entries.select_mode = ItemList.SELECT_TOGGLE
     entries.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
     entries.custom_minimum_size.y = 105
+    entries.tooltip_text = "Choose one technology per side. You can also add gold and resources."
     for row in options.technologies:
         var index := entries.add_item(str(row[1]))
         entries.set_item_metadata(index, int(row[0]))
@@ -124,7 +125,13 @@ func add_side(prefix: String, caption: String, options: Dictionary) -> Dictionar
     if entries.item_count == 0:
         entries.hide()
         column.add_child(menu.label("None available"))
-    entries.multi_selected.connect(queue_preview.unbind(2))
+    entries.multi_selected.connect(func(index: int, selected: bool):
+        if selected and int(entries.get_item_metadata(index)) >= 0:
+            for other in entries.get_selected_items():
+                if other != index and int(entries.get_item_metadata(other)) >= 0:
+                    entries.deselect(other)
+        queue_preview()
+    )
     var selected: Label = menu.label("")
     column.add_child(selected)
     return {"gold": gold, "gold_per_turn": recurring, "goods": entries, "selected": selected}
@@ -150,8 +157,11 @@ func fill(draft: Dictionary) -> void:
     for key in sides:
         var side: Dictionary = sides[key]
         var terms: Dictionary = draft[key]
-        side.gold.value = terms.gold
-        side.gold_per_turn.value = terms.gold_per_turn
+        for field in ["gold", "gold_per_turn"]:
+            var payment: SpinBox = side[field]
+            var amount := int(terms[field])
+            payment.value = amount
+            payment.get_line_edit().text = str(amount)
         var technologies := PackedInt64Array(terms.technologies)
         var resources := PackedInt64Array(terms.resources)
         var entries: ItemList = side.goods
@@ -231,7 +241,7 @@ func preview() -> void:
     if quote.has("error"):
         value.text = str(quote.error)
         return
-    value.text = "Value to the other civilization\nYou offer %d gold · You request %d gold" % [
+    value.text = "Trade value\nYou offer %d gold · You request %d gold" % [
         int(quote.offered), int(quote.requested),
     ]
 

@@ -219,8 +219,6 @@ def resolve_entry(game: GameState, unit: Unit, tile: Tile | None, *, respect_fog
     point = (tile.x, tile.y)
     if respect_fog and human and point not in knowledge.known:
         return EntryIntent.MOVE_FREELY
-    if border_closed(game, unit.owner, point, index):
-        return EntryIntent.NOTICE_PASSAGE
     fogged = respect_fog and human and point not in knowledge.visible
     terrain_index = knowledge.known_terrain.get(point, tile.overlay_terrain) if fogged else tile.overlay_terrain
     terrain = rules.terrains[terrain_index]
@@ -238,6 +236,16 @@ def resolve_entry(game: GameState, unit: Unit, tile: Tile | None, *, respect_fog
         return EntryIntent.DISABLED
     city = (next((city for city in game.cities if (city.x, city.y) == point), None) if index is None
             else index.city_at(point))
+    foreign_city = city is not None and city.owner != unit.owner
+    origin = game.world.tile_at(unit.x, unit.y)
+    if origin is None:
+        raise ValueError("Unit is outside the map")
+    # An attack order against an adjacent city can ask the player to declare
+    # war. Closed borders still block peaceful movement into the territory.
+    if border_closed(game, unit.owner, point, index) and not (
+            foreign_city and not fogged and kind.domain == UnitDomain.LAND and kind.attack > 0
+            and distance(game.world, origin, tile) == 1):
+        return EntryIntent.NOTICE_PASSAGE
     land = tile.base_terrain not in (11, 12, 13)
     if kind.domain == UnitDomain.SEA and land:
         return EntryIntent.MOVE_FREELY if city is not None and city.owner == unit.owner else EntryIntent.DISABLED
@@ -246,21 +254,17 @@ def resolve_entry(game: GameState, unit: Unit, tile: Tile | None, *, respect_fog
     if kind.domain == UnitDomain.LAND and not land:
         return EntryIntent.DISABLED
     peaceful_entry = EntryIntent.UNLOAD if land and unit.transported_by is not None else EntryIntent.MOVE_FREELY
-    foreign_city = city is not None and city.owner != unit.owner
     active = point in knowledge.visible
     if fogged:
         return EntryIntent.DISABLED if foreign_city else peaceful_entry
     occupants = _units_at(game, point, index)
     foreigners = [other for other in occupants if other.owner != unit.owner]
-    origin = game.world.tile_at(unit.x, unit.y)
-    if origin is None:
-        raise ValueError("Unit is outside the map")
     steps = distance(game.world, origin, tile)
     adjacent = steps == 1
-    if human and (foreign_city or foreigners) and steps > 1:
+    at_war_with_city = city is not None and foreign_city and game.diplomacy.at_war(unit.owner, city.owner)
+    if human and (foreign_city or foreigners) and steps > 1 and not at_war_with_city:
         return EntryIntent.DISABLED
-    combat = kind.attack > 0 or kind.defense > 0
-    if not combat:
+    if kind.attack <= 0:
         if foreigners:
             return EntryIntent.NOTICE_UNIT
         if foreign_city or camp:
@@ -268,8 +272,7 @@ def resolve_entry(game: GameState, unit: Unit, tile: Tile | None, *, respect_fog
     else:
         can_attack_from_here = (unit.transported_by is None or not is_water(origin)
                                 or bool(kind.abilities & UnitAbility.AMPHIBIOUS))
-        if any(other.transported_by is None and can_attack_unit(game, unit, other) for other in foreigners) or (
-                city is not None and game.diplomacy.at_war(unit.owner, city.owner)):
+        if any(other.transported_by is None and can_attack_unit(game, unit, other) for other in foreigners) or at_war_with_city:
             return EntryIntent.FIGHT if can_attack_from_here else EntryIntent.NOTICE_AMPHIBIOUS
         if foreign_city or foreigners:
             if adjacent:

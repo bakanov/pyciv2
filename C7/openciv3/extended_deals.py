@@ -4,10 +4,8 @@ from random import Random
 
 from strategy.grid_geometry import distance
 
-from .citizen_allocation import allocate_citizens_result
-from .citizen_moods import recalculate_all_moods_state
 from .cities import City
-from .city_culture import refresh_ownership_state
+from .city_lifecycle import transfer_city_state
 from .deal_lifecycle import register_deal_state
 from .diplomacy import Loan
 from .diplomacy_actions import WarDeclaration, _validate_pair, accepts_contact, active_peace, declare_war_state
@@ -19,7 +17,6 @@ from .unit_missions import clear_unit_missions_state
 from .unit_movement import store_moved_unit
 from .unit_rules import UnitDomain
 from .units import Unit
-from .visibility import update_visibility
 from .war_history import remember_losses
 from .worker_jobs import cancel_worker_job
 
@@ -219,19 +216,7 @@ def execute_extended_deal(game: GameState, deal: ExtendedDeal, *, rng: Random) -
                 unit.facing_override = None
                 game = store_moved_unit(game, unit)
         game = remember_losses(game, city.owner, buyer, cities=1)
-        city.owner = buyer
-        city.shields_stored = 0
-        city.producing_unit = None
-        city.producing_building = None
-        city.producing_inflow = None
-        for resident in city.residents:
-            resident.tile_worked = None
-        game.cities[index] = city
-        game = refresh_ownership_state(game)
-        game.cities = allocate_citizens_result(game.scenario, game.cities, game.players, game.ownership)
-        game = recalculate_all_moods_state(game)
-        game.visibility = update_visibility(game.world, game.cities, game.units,
-                                            game.scenario.rules, game.ownership, game.visibility)
+        game = transfer_city_state(game, city, buyer)
     return game
 
 

@@ -124,14 +124,17 @@ class TurnController:
         strategies = None
         if game.diplomacy.experimental:
             strategies = {player.civilization: strategy for player in game.players
-                          if (strategy := self.ai.war_strategy_for(player.civilization)) is not None}
+                          if (strategy := self.ai.war_strategy_for(game, player.civilization)) is not None}
         commitments = self.ai.production_commitments() if game.diplomacy.experimental else None
+        recovery = self.ai.robust_owners(game) if game.diplomacy.experimental else frozenset()
         game, reports = advance_economic_round_state(game, rng=self.rng, war_strategies=strategies,
-                                                     production_commitments=commitments)
+                                                     production_commitments=commitments, recovery_owners=recovery)
         if game.diplomacy.experimental:
             self.ai.production_results(tuple(step for report in reports for step in report.completed_production),
                                        tuple(report.owner for report in reports if report.treasury.emergency_cuts))
         game, victory = check_victory_state(game)
+        if game.diplomacy.experimental:
+            self.ai.observe_round(game)
         self.game = game
         return RoundAdvanced(game.turn, game.year, reports, victory)
 

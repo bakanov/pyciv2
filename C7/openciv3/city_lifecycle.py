@@ -1,17 +1,17 @@
-"""City destruction, capital relocation, and barbarian raid outcomes."""
+"""City ownership changes, destruction, capital relocation, and raids."""
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from .building_rules import BuildingEffect
 from .cities import City, CityBuilding
+from .citizen_moods import recalculate_all_moods_state
 from .city_culture import refresh_ownership_state
 from .game_state import GameState
 from strategy.grid_geometry import distance
 from .scenario_model import CITY_ELIMINATION
 from .unit_lifecycle import (
-    RemovalResult, eliminate_if_needed_state, regicide_survival_after_removal, remove_unit_state, remove_units_state,
+    RemovalResult, eliminate_if_needed_state, remove_unit_state, remove_units_state,
 )
-from .unit_rules import UnitOrder
 from .units import Unit
 from .victory import VictoryKind
 from .world import Overlay
@@ -70,21 +70,63 @@ class CityDestruction:
     position: tuple[int, int]
 
 
-def abandonment_warning(game: GameState, city: City) -> str:
-    garrison = {unit.id for unit in game.units if unit.owner == city.owner and (unit.x, unit.y) == (city.x, city.y)}
-    message = f'Abandon {city.name} permanently?'
-    if garrison:
-        message += f'\nUnits in the city will be lost ({len(garrison)}).'
-    survives = regicide_survival_after_removal(game, city.owner, garrison)
-    if survives is None:
-        survives = (any(other.owner == city.owner and other.id != city.id and other.size > 0
-                        for other in game.cities)
-                    or any(unit.owner == city.owner and unit.id not in garrison
-                           and game.scenario.rules.units[unit.prototype].orders & UnitOrder.BUILD_CITY
-                           for unit in game.units))
-    if not survives:
-        message += '\nThis will eliminate your civilization.'
-    return message
+@dataclass(frozen=True)
+class CityCapture:
+    city_id: int
+    former_owner: int
+    captor: int
+    city_name: str
+    position: tuple[int, int]
+
+
+def transfer_city_state(game: GameState, city: City, new_owner: int, *, conquered: bool = False) -> GameState:
+    """Keep the city's identity, population and culture while resetting its orders."""
+    rules = game.scenario.rules.buildings
+    buildings = [item for item in city.buildings if not (rules[item.building].effects & BuildingEffect.CENTER_OF_EMPIRE)
+                 and (not conquered or rules[item.building].spaceship_part < 0)]
+    index = next(index for index, other in enumerate(game.cities) if other.id == city.id)
+    game.cities[index] = replace(city, owner=new_owner, capital=False, buildings=buildings, shields_stored=0,
+                                 producing_unit=None, producing_building=None, producing_inflow=None,
+                                 residents=[replace(person, tile_worked=None) for person in city.residents])
+    if conquered and city.capital and not _spaceship_launched(game, city.owner):
+        game = _remove_space_progress(game, city.owner)
+    game, _ = relocate_capital_state(game, city.owner)
+    game, _ = relocate_capital_state(game, new_owner)
+    game = refresh_ownership_state(game, allocate_unassigned=True)
+    return recalculate_all_moods_state(game)
+
+
+def capture_city_state(game: GameState, city: City, captor: int) -> tuple[GameState, CityCapture]:
+    former_owner = city.owner
+    point = city.x, city.y
+    owner = game.players[former_owner]
+    forced_elimination = False
+    if not owner.barbarian and game.scenario.options.victory_flags & CITY_ELIMINATION:
+        owner.cities_lost += 1
+        game.players[former_owner] = owner
+        forced_elimination = owner.cities_lost >= game.scenario.city_elimination_limit
+    game = transfer_city_state(game, city, captor, conquered=True)
+    if forced_elimination:
+        game = raze_cities_state(game, [other for other in game.cities if other.owner == former_owner])
+    else:
+        game, _ = remove_units_state(game, [unit for unit in game.units if unit.owner == former_owner
+                                            and (unit.x, unit.y) == point])
+    game, _ = eliminate_if_needed_state(game, former_owner, force=forced_elimination)
+    return game, CityCapture(city.id, former_owner, captor, city.name, point)
+
+
+def _spaceship_launched(game: GameState, owner: int) -> bool:
+    return game.winner is not None and game.winner.owner == owner and game.winner.kind is VictoryKind.SPACE_RACE
+
+
+def _remove_space_progress(game: GameState, owner: int) -> GameState:
+    buildings = game.scenario.rules.buildings
+    for index in range(len(game.cities)):
+        city = game.cities[index]
+        if city.owner == owner:
+            city.buildings = [item for item in city.buildings if buildings[item.building].spaceship_part < 0]
+            game.cities[index] = city
+    return game
 
 
 def raze_cities(game: GameState, cities: Sequence[City]) -> None:
@@ -131,14 +173,8 @@ def destroy_city_state(game: GameState, city: City, *, conquered: bool = False) 
     game, capital = relocate_capital_state(game, city.owner)
     remaining = [other for other in game.cities if other.owner == city.owner]
     buildings = game.scenario.rules.buildings
-    launched = (game.winner is not None and game.winner.owner == city.owner
-                and game.winner.kind is VictoryKind.SPACE_RACE)
-    if conquered and city.capital and not launched:
-        for index in range(len(game.cities)):
-            other = game.cities[index]
-            if other.owner == city.owner:
-                other.buildings = [item for item in other.buildings if buildings[item.building].spaceship_part < 0]
-                game.cities[index] = other
+    if conquered and city.capital and not _spaceship_launched(game, city.owner):
+        game = _remove_space_progress(game, city.owner)
     else:
         launch_site = capital if capital is not None else next((other for other in remaining if other.capital), None)
         if launch_site is not None:

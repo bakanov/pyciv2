@@ -118,6 +118,26 @@ worker, set `OPENCIV3_CAMPAIGN_PLAN` to the `campaign_plan` executable. Set it
 to `0` to run a comparison with the previous Experimental AI. The previous
 policy is also available when the worker cannot be found.
 
+Every AI civilization starts with the **robust handwritten policy** and
+switches to its assigned learned policy after 50 completed turns. On turn 100,
+up to three of the weakest AI civilizations return to the handwritten policy.
+The audit ranks them on settlements, population, territory, production,
+research, treasury, debt, local defenses, and unrest. It reviews the standings
+every 20 turns. An improved civilization that has held its cities can let a
+weaker rival receive the policy. At capacity, the improved civilization
+returns to its learned policy. From turn 100 onward, assignments are capped
+at 40% of surviving civilizations, rounded down, and carry over in the save.
+Autopilot's followed civilization takes part at every stage. Audit news
+respects the viewpoint's contacts.
+
+The robust handwritten policy focuses on garrisons, affordable expansion,
+steady research, and a treasury that can cover upkeep and loan payments. It
+prepares an escort before committing to a colony and keeps the escort with
+the settler through founding. It avoids starting wars and prioritizes
+affordable peace while defending its cities. The treasury redirects science
+spending before disbanding troops, and emergency cuts start with expendable
+units. The campaign planner weighs potential city losses and disbandments.
+
 In **Diplomacy**, open **Treaties & Loans**
 to quote a loan, make a pact, recruit a partner for war, request passage, or
 negotiate a peace settlement. The quote shows principal, interest, total
@@ -128,9 +148,9 @@ Open saves made in this mode by choosing **Yes** at launch.
 Choose **Autopilot Mode** on the main menu or run
 `scripts/run-native.sh -- --autopilot` to watch one civilization on a random
 map with its normal fog of war. Experimental AI plays every civilization.
-The civilization you follow uses the highest-ranked policy from the
-held-out engine league. Set `OPENCIV3_AUTOPILOT_MAP_SIZE=140x140` to choose
-an available map size and run with the usual Autopilot population.
+At turn 50, the civilization you follow gets the highest-ranked policy from
+the held-out engine league. Set `OPENCIV3_AUTOPILOT_MAP_SIZE=140x140` to
+choose an available map size and run with the usual Autopilot population.
 Offers involving the civilization you follow stay on screen for three seconds
 before the agreement result appears, and play resumes automatically.
 
@@ -167,9 +187,14 @@ When science income is low it assigns an unlocked scientist if the town
 can spare a worker and the empire can cover its budget and loan payments.
 
 **Go To** activates as soon as a movable unit is selected. Point at a tile to
-preview the route and left-click to move. Shift+left-click targets a tile with
-one of your units or cities. Right-click or press **Esc** to cancel the preview.
-Use **Alt+right-click** to inspect terrain.
+preview the route and left-click to move, including onto a friendly city or
+unit stack. Click the selected unit's tile to cycle the stack. Double-click an
+owned city to open it. Shift+left-click issues a city move immediately.
+Right-click or press **Esc** to cancel the preview. Use **Alt+right-click** to
+inspect terrain.
+
+A military unit that takes an enemy city captures it and its residents.
+City abandonment is disabled.
 
 City governors automatically reassign citizens to prevent riots while protecting
 each city's food supply. The Domestic Advisor asks for help when the available
@@ -201,7 +226,9 @@ zoom, unit animations, and undiscovered resource indicators. Ctrl+G toggles
 the grid, Z switches between 50% and 100% zoom, and H centers on your capital.
 
 Open **Diplomacy** and choose **Negotiate Trade** to exchange gold, technologies,
-and resources or propose a treaty. **Suggest Terms** prices the exchange.
+and resources or propose a treaty. Each side can include one technology per
+deal. The game rejects severely unbalanced exchanges. **Suggest Terms** prices
+the exchange.
 Incoming offers use the same screen and can be accepted, declined, or edited
 into a counteroffer.
 
