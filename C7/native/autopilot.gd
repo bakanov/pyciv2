@@ -1,6 +1,7 @@
 extends PanelContainer
 
 const OFFER_SECONDS := 3.0
+const FORECAST_SECONDS := 8.0
 const RESULT_SECONDS := 0.65
 const TURN_INTERVAL_MS := 500
 const MAX_PLAYBACK_MS := 2200
@@ -67,12 +68,15 @@ func play_turn() -> void:
         return
     var events: Array = JSON.parse_string(shell.game.take_turn_notices())
     var offers: Array[String] = []
+    var forecasts: Array[String] = []
     var news: Array[String] = []
     var focus: Variant = null
     for event in events:
         match event[0]:
             "negotiation":
                 offers.append(str(event[1]))
+            "war_forecast":
+                forecasts.append(str(event[1]))
             "military", "world":
                 news.append(str(event[1]))
                 if focus == null and event[4] != null:
@@ -91,6 +95,9 @@ func play_turn() -> void:
             summary += "\n%d more events" % (news.size() - 3)
         show_event("World events", summary)
         await get_tree().create_timer(1.7).timeout
+    for forecast in forecasts:
+        show_event("War forecast", forecast)
+        await get_tree().create_timer(FORECAST_SECONDS).timeout
     for offer in offers:
         show_event("Negotiating", offer)
         print("Autopilot offer at %d ms\n%s" % [Time.get_ticks_msec(), offer])

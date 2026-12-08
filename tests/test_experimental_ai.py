@@ -1,17 +1,26 @@
+from collections import Counter
+from contextlib import chdir
 from dataclasses import replace
 import json
+from pathlib import Path
 from random import Random
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
+from civ3_ai.campaign_planner import CampaignPlanner
 from civ3_ai.diplomacy_planner import PASSAGE, PEACE, Briefing, Goal, solve_goal
-from civ3_ai.experimental_ai import enable_experimental_ai, finalists
+from civ3_ai.experimental_ai import assign_experimental_policies, enable_experimental_ai, finalists, ranked_roster
 from civ3_ai.leader_personality import LeaderPersonality, leader_emotions, leader_mood, rematch_pressure, treaty_emotion
 from civ3_ai.league_ai import LeagueCivilizationAI
 from civ3_ai.league_policy import LeaguePolicy, ROLES
 from civ3_ai.policy_audit import LEARNED_POLICY_START_TURN
+from civ3_ai.robust_policy import REJECT
+from civ3_ai.war_calculator import WarCalculator
 from civ3_ai.war_diplomacy import Aggressiveness, campaign, known_frontiers
+from civ3_ai.war_forecasting import WarForecaster, WarReview, war_forecaster_seats
 from civ3_ai.war_front import siege_targets
+from civ3_console.native_api import create_session, submit_trade
 from civ3_console.experimental_treaties import quote_treaty, sign_treaty, treaty_options
 from civ3_console.reference_host import ReferenceHost
 from civ3_console.session import ConsoleSession
@@ -85,6 +94,67 @@ class ExperimentalAITests(TestCase):
         self.assertIsInstance(restored.ai, LeagueCivilizationAI)
         self.assertEqual(restored.ai.aggressiveness, Aggressiveness.MORE)
 
+    def test_ranked_roster_repeats_the_leader_and_plays_handwritten_policies(self):
+        with chdir(Path(__file__).resolve().parents[1] / 'C7'):
+            session = create_session('Rome', 'Chieftain')
+        game = session.game
+        viewer = game.human_player
+        for player in game.players:
+            player.included = not player.barbarian
+
+        assignments = assign_experimental_policies(game)
+        self.assertEqual(assignments, assign_experimental_policies(game))
+        enable_experimental_ai(session.controller)
+        ai = session.controller.ai
+        self.assertNotIn(viewer, assignments)
+        self.assertEqual(ai.policies.keys() | ai.handwritten.keys(), assignments.keys())
+        self.assertFalse(ai.policies.keys() & ai.handwritten.keys())
+        seats = Counter(policy.id for policy in ai.policies.values())
+        seats.update(name for name, _ in ai.handwritten.values())
+        self.assertEqual(seats.most_common(1)[0][0], 5648)
+        self.assertGreater(seats[5648], max(1, max(seats[key] for key in seats if key != 5648)))
+        self.assertTrue(ai.handwritten)
+        game = session.game
+        game.turn = LEARNED_POLICY_START_TURN
+        guardian = next(owner for owner, code in ai.handwritten.items() if code[0] == 'border_guardian')
+        self.assertFalse(ai.uses_robust_policy(game, guardian))
+        self.assertEqual(ai._score(game, guardian, 'war', 100, (3, 3, 0), jitter=0.25), REJECT)
+        self.assertEqual(ai._score(game, guardian, 'joint_war_response', 100, (3, 3, 3)), REJECT)
+        brief = SimpleNamespace(game=game, owner=guardian, contacts=(viewer,), wars=())
+        with (patch('civ3_ai.league_ai.campaign', return_value=SimpleNamespace(attack=20, pressure=100)),
+              patch('civ3_ai.league_ai.opening_grace', return_value=False),
+              patch('civ3_ai.league_ai.war_draw', return_value=0),
+              patch.object(ai, '_campaign_score', return_value=REJECT)):
+            self.assertEqual(ai._live_campaigns(brief, ai.personalities[guardian], {}, 1.0), {})
+
+    def test_autopilot_pins_a_selected_learned_policy_for_the_followed_civilization(self):
+        session, viewer, rival = self.fixture()
+        host = ReferenceHost()
+        host.session = session
+        enable_experimental_ai(session.controller)
+
+        with patch.dict('os.environ', {'OPENCIV3_AUTOPILOT_POLICY': 'border_guardian'}):
+            with self.assertRaisesRegex(ValueError, 'Unknown learned Autopilot policy'):
+                host.request('command', ['autopilot on'])
+        self.assertFalse(session.game.autopilot_mode)
+
+        selected = next(entry.policy for entry in ranked_roster()[1:] if isinstance(entry.policy, LeaguePolicy))
+        with patch.dict('os.environ', {'OPENCIV3_AUTOPILOT_POLICY': str(selected.id)}):
+            response = host.request('command', ['autopilot on'])
+        self.assertIn(f'learned policy {selected.id}', response)
+        game, ai = session.game, session.controller.ai
+        self.assertEqual(ai.policies[viewer].id, selected.id)
+        assignments = assign_experimental_policies(game)
+        self.assertEqual(ai.policies.get(rival) or ai.handwritten[rival][0], assignments[rival])
+        game.turn = LEARNED_POLICY_START_TURN - 1
+        self.assertTrue(ai.uses_robust_policy(game, viewer))
+        game.turn = LEARNED_POLICY_START_TURN
+        self.assertFalse(ai.uses_robust_policy(game, viewer))
+        living, eligible = ai.policy_audit.roster(game)
+        self.assertIn(viewer, living)
+        self.assertNotIn(viewer, eligible)
+        self.assertIn(rival, eligible)
+
     def test_autopilot_uses_viewer_fog_and_reports_only_their_loan(self):
         session, viewer, rival = self.fixture()
         game = session.game
@@ -104,8 +174,7 @@ class ExperimentalAITests(TestCase):
         self.assertTrue(host.request("command", ["autopilot on"]).startswith("Autopilot Mode"))
         ai = session.controller.ai
         self.assertIn(viewer, ai.policies)
-        self.assertEqual(ai.policies[viewer].id, finalists()[0].id)
-        self.assertNotIn(finalists()[0].id, {policy.id for owner, policy in ai.policies.items() if owner != viewer})
+        self.assertEqual(ai.policies[viewer].id, ranked_roster()[0].policy.id)
         self.assertEqual(ai.aggressiveness, Aggressiveness.MORE)
         self.assertFalse(session.units.active)
         self.assertEqual(host.request("map_context", [unseen.x, unseen.y]), "{}")
@@ -117,6 +186,14 @@ class ExperimentalAITests(TestCase):
                 self.assertIsNotNone(agreed)
                 session.controller.game = agreed
 
+        forecast = ai.war_forecaster = WarForecaster(WarCalculator('test-worker'), frozenset({viewer, distant}))
+        hold = {'cities': 1, 'rival_cities': 2, 'combat_losses': 0, 'rival_combat_losses': 0,
+                'treasury': 50, 'at_war': False}
+        act = {**hold, 'cities': 2, 'rival_cities': 1, 'combat_losses': 2, 'at_war': True}
+        result = {'recommend': True, 'turns': 24, 'front': 'cities',
+                  'samples': [{'assumed_reserves': 2, 'hold': hold, 'act': act}]}
+        forecast.reviews = {viewer: [WarReview(0, rival, None, result)],
+                            distant: [WarReview(0, rival, None, result)]}
         _, _, _, notices, _ = host.request("turn_playback", ["end interactive"])
         loan, = [message for kind, message, *_ in notices if kind == "negotiation" and "borrows" in message]
         self.assertIn("borrows 50 gold", loan)
@@ -124,10 +201,87 @@ class ExperimentalAITests(TestCase):
         self.assertEqual(session.game.turn, 1)
         self.assertIsNone(ai.pending_trade)
         self.assertEqual(ai.observed_agreements, [])
+        comparison, = [message for kind, message, *_ in notices if kind == 'war_forecast']
+        self.assertIn('Cities 1/2 → 2/1', comparison)
+        self.assertIn('No war → At war', comparison)
+        self.assertNotIn(viewer, forecast.reviews)
+        self.assertIn(distant, forecast.reviews)
 
         host.request("command", ["observer off"])
         self.assertNotIn(viewer, ai.policies)
         self.assertTrue(session.units.active)
+
+    def test_default_experimental_ai_uses_direct_policy_decisions(self):
+        session, _, _ = self.fixture()
+        game = session.game
+        game.players[3].included = True
+        with (patch.dict('os.environ', clear=True),
+              patch('civ3_ai.forecast_workers.shutil.which', return_value='installed') as find_worker):
+            enable_experimental_ai(session.controller)
+        ai = session.controller.ai
+        self.assertIsNone(ai.campaign_planner)
+        find_worker.assert_not_called()
+
+        game.turn = LEARNED_POLICY_START_TURN
+        ai.cadence = 1
+        broker = next(owner for owner, profile in ai.personalities.items() if profile.manipulative)
+        with (patch('civ3_ai.league_ai.preferred_plan') as search,
+              patch.object(ai, '_sponsorship') as sponsor):
+            ai.evaluate_strategy(game, game.players[broker], rng=Random(0), automated_human=False)
+        search.assert_not_called()
+        sponsor.assert_not_called()
+        self.assertEqual(ai.strategic_plans, {})
+
+    def test_war_forecaster_equips_one_fifth_of_the_seeded_ai_roster(self):
+        with chdir(Path(__file__).resolve().parents[1] / 'C7'):
+            session = create_session('Rome', 'Chieftain')
+        game = session.game
+        owner = game.human_player
+        for player in game.players[1:12]:
+            player.included = True
+        game.autopilot_mode = False
+        game.players[owner].included = True
+        expected = war_forecaster_seats(game)
+        eligible = {p.civilization for p in game.players if p.included and not p.barbarian and not p.human}
+        self.assertEqual(len(expected), len(eligible) // 5)
+        self.assertGreater(len(expected), 0)
+        self.assertTrue(expected <= eligible)
+        self.assertNotIn(owner, expected)
+        calculator = WarCalculator('test-worker')
+        with patch.object(WarCalculator, 'discover', return_value=calculator):
+            enable_experimental_ai(session.controller)
+        self.assertEqual(session.controller.ai.war_forecaster.seats, expected)
+        self.assertIs(session.controller.ai.war_forecaster.calculator, calculator)
+        self.assertIsNone(session.controller.ai.campaign_planner)
+        session.controller._human_turn = HumanTurn(owner, game.turn, False)
+        restored = loads(dumps(session.controller), allow_experimental=True)
+        self.assertEqual(war_forecaster_seats(restored.game), expected)
+        with patch.dict('os.environ', {'OPENCIV3_WAR_FORECASTS': '0'}):
+            self.assertIsNone(WarForecaster.discover(game))
+
+    def test_equipped_ai_can_decline_peace_from_both_negotiation_panels(self):
+        session, owner, rival = self.fixture()
+        game = session.game
+        enable_experimental_ai(session.controller)
+        ai = session.controller.ai
+        forecast = ai.war_forecaster = WarForecaster(WarCalculator('test-worker'), frozenset({rival}))
+        declare_war(game, owner, rival, rng=Random(81))
+        game.turn += MIN_WAR_TURNS + 10
+        session.controller._human_turn = HumanTurn(owner, game.turn, False)
+        peace = ExtendedDeal('peace', owner, rival)
+        draft = f'trade-propose {game.turn} {rival} 1 0 -1 0 0 - - 0 0 - -'
+        with (patch.object(ai, '_rate_response', return_value=1.0),
+              patch('civ3_ai.war_forecasting.war_forecast_input', return_value={}),
+              patch.object(WarCalculator, 'run', return_value={'recommend': False, 'samples': []})):
+            self.assertIsNone(ai.negotiate_treaty(game, peace, rng=Random(0)))
+            with self.assertRaisesRegex(ValueError, 'continue the war'):
+                submit_trade(session, draft)
+        self.assertEqual(len(forecast.reviews[rival]), 2)
+        self.assertTrue(session.game.diplomacy.at_war(owner, rival))
+        with (patch('civ3_ai.war_forecasting.war_forecast_input', return_value={}),
+              patch.object(WarCalculator, 'run', side_effect=TimeoutError)):
+            self.assertEqual(submit_trade(session, draft), 'Agreement accepted.')
+        self.assertFalse(session.game.diplomacy.at_war(owner, rival))
 
     def test_ai_aggressiveness_scales_direct_and_sponsored_war_attempts(self):
         session, _, _ = self.fixture()
@@ -135,14 +289,16 @@ class ExperimentalAITests(TestCase):
         game.players[3].included = True
         enable_experimental_ai(session.controller)
         ai = session.controller.ai
-        ai.campaign_planner = None
+        planner = CampaignPlanner('unused')
+        ai.campaign_planner = planner
         game.turn = LEARNED_POLICY_START_TURN
         ai.cadence = 1
         sponsor = next(owner for owner, profile in ai.personalities.items() if profile.manipulative)
         aggressor = next(owner for owner, profile in ai.personalities.items() if profile.aggressive)
         with (patch('civ3_ai.league_ai.war_opportunity', return_value=0.5),
               patch.object(ai, '_live_campaigns', return_value={}) as direct,
-              patch.object(ai, '_sponsored_campaign', return_value=(game, None)) as sponsored):
+              patch.object(ai, '_sponsorship', return_value=None) as sponsored,
+              patch.object(planner, 'select', return_value=None)):
             for preset, expected in ((Aggressiveness.LESS, 0.44), (Aggressiveness.BALANCED, 0.5),
                                      (Aggressiveness.MORE, 0.56)):
                 with self.subTest(preset=preset):

@@ -21,12 +21,15 @@ class TradeOffer:
     resources: tuple[int, ...] = ()
     gold_per_turn: int = 0
 
+    def gold_value(self, duration: int) -> int:
+        return self.gold + self.gold_per_turn * duration
+
     def value_for(self, game: GameState, owner: int) -> int:
         self.validate_shape(game)
         technologies = sum(remaining_research_cost(game, game.players[owner], tech) for tech in self.technologies)
         resources = sum(40 if game.scenario.rules.resources[index].kind == ResourceKind.LUXURY else 20
                         for index in self.resources)
-        return self.gold + self.gold_per_turn * game.scenario.rules.deal_duration + technologies + resources
+        return self.gold_value(game.scenario.rules.deal_duration) + technologies + resources
 
     def validate_shape(self, game: GameState) -> None:
         if self.gold < 0 or self.gold_per_turn < 0:
@@ -52,6 +55,10 @@ class TradeDeal:
     right_of_passage: bool = False
     embargo_target: int | None = None
 
+    @property
+    def includes_treaty(self) -> bool:
+        return self.gives.peace or self.right_of_passage or self.embargo_target is not None
+
     def reversed(self) -> "TradeDeal":
         return replace(self, proposer=self.recipient, recipient=self.proposer,
                        gives=self.receives, receives=self.gives)
@@ -68,6 +75,19 @@ def affordable_gold_per_turn(game: GameState, owner: int) -> int:
         return 0
     commerce = player_commerce(game, game.players[owner])
     return max(0, commerce.net_gold - commerce.from_other_civilizations)
+
+
+def _purchase_payment(price: int, treasury: int, duration: int, available_per_turn: int) -> TradeOffer | None:
+    """Cover an agreed price using the smallest affordable recurring payment."""
+    if price <= treasury:
+        return TradeOffer(gold=price)
+    if duration <= 0 or available_per_turn <= 0:
+        return None
+    rate = (price - treasury + duration - 1) // duration
+    gold = price - rate * duration
+    if gold < 0 or rate > available_per_turn:
+        return None
+    return TradeOffer(gold=gold, gold_per_turn=rate)
 
 
 def can_offer_right_of_passage(game: GameState, left: int, right: int) -> bool:
@@ -147,20 +167,32 @@ def proposal_values(game: GameState, deal: TradeDeal) -> tuple[int, int]:
         raise ValueError('Trade requires diplomatic contact')
     if not accepts_contact(game, deal.recipient, deal.proposer):
         raise ValueError('Their leader refuses to negotiate.')
-    if (deal.gives == deal.receives == TradeOffer() and not deal.right_of_passage
-            and deal.embargo_target is None):
+    if deal.gives == deal.receives == TradeOffer() and not deal.includes_treaty:
         raise ValueError('Add a trade term or treaty to the proposal.')
     return exchange_values(game, deal)
 
 
 def exchange_values(game: GameState, deal: TradeDeal) -> tuple[int, int]:
-    """Value research and goods to the civilization receiving each side."""
-    return deal.gives.value_for(game, deal.recipient), deal.receives.value_for(game, deal.proposer)
+    """Quote ordinary goods at their net price, using each recipient's research value."""
+    give, receive = deal.gives, deal.receives
+    offered = give.value_for(game, deal.recipient)
+    requested = receive.value_for(game, deal.proposer)
+    returned = 0
+    if not deal.includes_treaty:
+        duration = game.scenario.rules.deal_duration
+        if give.technologies or receive.technologies or give.resources or receive.resources:
+            # Recurring gold is already priced at face value over the agreement.
+            returned = min(give.gold_value(duration), receive.gold_value(duration))
+        elif (give.gold > 0 or receive.gold > 0) and (give.gold_per_turn > 0 or receive.gold_per_turn > 0):
+            # In a cash-for-installments deal, the two payment dates are the terms
+            # being traded. Only matching payments on the same schedule cancel.
+            returned = min(give.gold, receive.gold) + duration * min(give.gold_per_turn, receive.gold_per_turn)
+    return offered - returned, requested - returned
 
 
 def validate_trade_balance(game: GameState, deal: TradeDeal) -> None:
     # Gifts and diplomatic concessions have no reciprocal commercial price.
-    if deal.gives.peace or deal.right_of_passage or deal.embargo_target is not None:
+    if deal.includes_treaty:
         return
     if deal.gives == TradeOffer() or deal.receives == TradeOffer():
         return
@@ -174,7 +206,8 @@ def suggest_terms(game: GameState, deal: TradeDeal) -> TradeDeal:
     offered, requested = proposal_values(game, deal)
     buyer = game.players[deal.proposer]
     seller = game.players[deal.recipient]
-    if requested == 0 and (deal.gives.technologies or deal.gives.resources) and not deal.gives.gold:
+    if (requested == 0 and deal.receives.gold == 0 and deal.receives.gold_per_turn == 0
+            and (deal.gives.technologies or deal.gives.resources) and not deal.gives.gold):
         payment = min(seller.gold, offered)
         if payment <= 0:
             raise ValueError('They have no gold to offer.')
@@ -249,7 +282,7 @@ def execute_deal(game: GameState, deal: TradeDeal) -> None:
 
 
 def propose_technology_trade(game: GameState, owner: int, other: int) -> TradeDeal | None:
-    """Find a technology exchange both treasuries can fund at the recipients' prices."""
+    """Find a technology exchange both civilizations can fund at the recipients' prices."""
     if owner == other or owner <= 0 or other <= 0 or max(owner, other) >= len(game.players):
         return None
     us, them = game.players[owner], game.players[other]
@@ -269,27 +302,37 @@ def propose_technology_trade(game: GameState, owner: int, other: int) -> TradeDe
     our_treasury, their_treasury = max(0, us.gold), max(0, them.gold)
     choices_to_give = [(-1, 0), *(item for item in ours if item[1] > 0)]
     choices_to_get = [(-1, 0), *(item for item in theirs if item[1] > 0)]
-    best_rank = (-1, 0, 0)
-    offered_tech = wanted_tech = -1
-    gold = 0
-    for ours_tech, ours_price in choices_to_give:
-        for theirs_tech, theirs_price in choices_to_get:
-            if ours_price == 0 and theirs_price == 0:
-                continue
-            payment = theirs_price - ours_price
-            if not -their_treasury <= payment <= our_treasury:
-                continue
-            rank = (int(ours_tech >= 0 and theirs_tech >= 0), ours_price + theirs_price, -abs(payment))
-            if rank > best_rank:
-                best_rank = rank
-                offered_tech, wanted_tech, gold = ours_tech, theirs_tech, payment
-    if offered_tech < 0 and wanted_tech < 0:
-        return None
-    gives = TradeOffer(max(0, gold), (offered_tech,) if offered_tech >= 0 else ())
-    receives = TradeOffer(max(0, -gold), (wanted_tech,) if wanted_tech >= 0 else ())
-    result = TradeDeal(owner, other, gives, receives)
-    validate_deal(game, result)
-    return result
+    duration = game.scenario.rules.deal_duration
+
+    def best_trade(our_income: int, their_income: int) -> TradeDeal | None:
+        best_rank = (-1, 0, 0)
+        best = None
+        for ours_tech, ours_price in choices_to_give:
+            for theirs_tech, theirs_price in choices_to_get:
+                if ours_price == 0 and theirs_price == 0:
+                    continue
+                difference = theirs_price - ours_price
+                rank = (int(ours_tech >= 0 and theirs_tech >= 0), ours_price + theirs_price, -abs(difference))
+                if rank <= best_rank:
+                    continue
+                treasury, income = (our_treasury, our_income) if difference >= 0 else (their_treasury, their_income)
+                payment = _purchase_payment(abs(difference), treasury, duration, income)
+                if payment is not None:
+                    best_rank = rank
+                    best = (ours_tech, theirs_tech, difference, payment)
+        if best is None:
+            return None
+        offered, wanted, difference, payment = best
+        gives, receives = (payment, TradeOffer()) if difference >= 0 else (TradeOffer(), payment)
+        return TradeDeal(owner, other, replace(gives, technologies=(offered,) if offered >= 0 else ()),
+                         replace(receives, technologies=(wanted,) if wanted >= 0 else ()))
+
+    deal = best_trade(0, 0)
+    if deal is None and game.diplomacy.experimental and duration > 0:
+        deal = best_trade(affordable_gold_per_turn(game, owner), affordable_gold_per_turn(game, other))
+    if deal is not None:
+        validate_deal(game, deal)
+    return deal
 
 
 def propose_resource_trade(game: GameState, owner: int, other: int) -> TradeDeal | None:
@@ -303,16 +346,21 @@ def propose_resource_trade(game: GameState, owner: int, other: int) -> TradeDeal
     if any(not game.players[party].included or game.players[party].defeated for party in (owner, other)):
         return None
     network = TradeNetwork(game, owner=owner, trade_with=other)
-    for buyer, seller in ((owner, other), (other, owner)):
-        affordable = [
-            (price, index)
-            for index in network.exportable_resources(seller, buyer)
-            if (price := TradeOffer(resources=(index,)).value_for(game, buyer)) <= game.players[buyer].gold
-        ]
-        if affordable:
-            price, index = max(affordable, key=lambda item: (item[0], -item[1]))
-            payment = TradeOffer(gold=price)
-            goods = TradeOffer(resources=(index,))
-            gives, receives = (payment, goods) if buyer == owner else (goods, payment)
-            return TradeDeal(owner, other, gives, receives)
+    candidates = [(buyer, sorted(((TradeOffer(resources=(index,)).value_for(game, buyer), index)
+                  for index in network.exportable_resources(seller, buyer)),
+                  key=lambda item: (-item[0], item[1]))) for buyer, seller in ((owner, other), (other, owner))]
+    for installments in (False, True):
+        if installments and not game.diplomacy.experimental:
+            break
+        for buyer, resources in candidates:
+            if not resources:
+                continue
+            available = affordable_gold_per_turn(game, buyer) if installments else 0
+            for price, index in resources:
+                payment = _purchase_payment(price, max(0, game.players[buyer].gold),
+                                            game.scenario.rules.deal_duration, available)
+                if payment is not None:
+                    goods = TradeOffer(resources=(index,))
+                    gives, receives = (payment, goods) if buyer == owner else (goods, payment)
+                    return TradeDeal(owner, other, gives, receives)
     return None

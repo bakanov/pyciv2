@@ -3,8 +3,6 @@ from dataclasses import dataclass, field
 import json
 from math import isfinite
 import os
-from pathlib import Path
-import shutil
 import subprocess
 from collections.abc import Iterable
 from time import perf_counter
@@ -23,7 +21,6 @@ from openciv3.production_cost import city_building_cost, city_unit_cost
 from openciv3.production_eligibility import can_build, can_train
 from openciv3.research import available_technologies, remaining_research_cost, select_research
 from openciv3.trade_network import TradeNetwork
-from openciv3.trading import TradeDeal
 from openciv3.unit_entry import can_defend_on_land, can_escort_settler
 from openciv3.unit_missions import reserved_settlements
 from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder
@@ -31,44 +28,11 @@ from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder
 from .campaign_projection import CampaignProjection, Point, Survey, point, project_campaign
 from .decision_noise import decision_jitter
 from .diplomacy_planner import Operator, symbolic_paths
+from .forecast_workers import forecast_workers
 from .production_ai import PRODUCTION_REVIEW_INTERVAL, ProductionChoice, recovery_can_queue, recovery_preserve_guard_order
+from .strategic_offer import StrategicOffer
 
 MAX_CANDIDATES = 12
-
-
-@dataclass(frozen=True)
-class StrategicOffer:
-    score: float
-    war: int | None = None
-    treaty: ExtendedDeal | None = None
-    embargo: TradeDeal | None = None
-
-    @property
-    def partner(self) -> int:
-        if self.treaty is not None:
-            return self.treaty.recipient
-        if self.embargo is not None:
-            return self.embargo.recipient
-        assert self.war is not None
-        return self.war
-
-    @property
-    def target(self) -> int | None:
-        if self.treaty is not None:
-            return self.treaty.opponent
-        return None if self.embargo is None else self.embargo.embargo_target
-
-    @property
-    def kind(self) -> str:
-        if self.treaty is not None:
-            return self.treaty.kind
-        return 'embargo' if self.embargo is not None else 'war'
-
-    @property
-    def key(self) -> tuple:
-        if self.treaty is not None:
-            return self.kind, self.partner, self.target, self.treaty.gold, self.treaty.city, self.treaty.repayment
-        return self.kind, self.partner, self.target
 
 
 @dataclass(frozen=True)
@@ -150,14 +114,10 @@ class CampaignPlanner:
     @staticmethod
     def discover() -> 'CampaignPlanner | None':
         configured = os.environ.get('OPENCIV3_CAMPAIGN_PLAN')
-        if configured == '0':
+        if not configured or configured == '0':
             return None
-        root = Path(__file__).resolve().parents[2]
-        name = 'campaign_plan.exe' if os.name == 'nt' else 'campaign_plan'
-        candidates = [configured] if configured else [str(root / 'build' / name),
-                     str(root.parent / 'OpenCiv3-Diplomacy-Sim' / 'target' / 'release' / name), name]
-        return next((CampaignPlanner(path) for candidate in candidates
-                     if (path := shutil.which(candidate)) is not None), None)
+        executable = next(forecast_workers(configured, 'campaign_plan'), None)
+        return CampaignPlanner(executable) if executable is not None else None
 
     def run(self, request: dict) -> list[dict] | None:
         try:

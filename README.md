@@ -97,35 +97,67 @@ experimental mode uses Python 3.13 or newer. For a scripted launch, pass
 
 Open **Preferences** and use **AI aggressiveness** to choose **Less aggressive**,
 **Balanced**, or **More aggressive**. Balanced keeps the calibrated war pace.
-The other presets adjust the roll that rivals use to start or sponsor an eligible
-war by 12% in either direction, and slightly shift how much ongoing wars deter new
-ones. The main-menu choice is the default for new campaigns. Change the current
+The other presets adjust the roll that rivals use to start an eligible war by 12%
+in either direction, and slightly shift how much ongoing wars deter new ones.
+The main-menu choice is the default for new campaigns. Change the current
 campaign from **Game Menu → Preferences** during your turn. Its choice is stored
 with its save.
 
-The experiment combines the 52-weight policies from the 5,000-match league
-with the STRIPS campaign planner. Each AI civilization compares continuing
-its current plan with alternatives for expansion, spending, research, war,
-and diplomacy. The Rust worker runs the candidates from that civilization's
-view of the map and scores settlement, growth, research, finances, and risk.
-The game applies the next step with its usual rules, and the AI revisits the
-plan every four turns or after a change such as a refused treaty or emergency
-treasury cuts. A loaded game builds fresh plans from its current orders.
+Experimental AI uses a ranked mix of learned policies and four handwritten
+strategies. The highest-ranked policy gets a guaranteed seat and the largest
+share of the other seats. The game seed determines the assignments. The learned
+roster includes finalists from gradient and mutation training, with their
+military spending targets and offensive biases. By default the AI
+follows the full-rule Rust simulator's direct decision process. It
+scores eligible wars and treaty offers, checks the receiving AI's willingness
+to accept, and takes the best approved action. Treaties win ties with war. The
+policy waits when there is no eligible action with a positive score.
 
-When `OpenCiv3-Diplomacy-Sim` is a sibling checkout, `scripts/build-native.py`
-builds the worker along with the desktop game. To use a separately built
-worker, set `OPENCIV3_CAMPAIGN_PLAN` to the `campaign_plan` executable. Set it
-to `0` to run a comparison with the previous Experimental AI. The previous
-policy is also available when the worker cannot be found.
+With the Rust `war_calculator` executable installed, one fifth of AI
+civilizations at setup can forecast war and peace. The roster follows the
+campaign seed and rounds down to a whole civilization. Before an equipped AI declares war,
+offers peace, or accepts a peace settlement, the worker compares the proposed
+action with the current stance. It plays up to 24 turns on the known land front
+under three assumptions about enemy reserves. A missing front makes a declaration
+forecast inconclusive. The AI uses its usual policy in that case. Both peace
+negotiation panels can request a forecast. Autopilot shows the followed
+civilization's projected city counts, losses, treasury, and final war status.
+Set `OPENCIV3_WAR_FORECASTS=0` to disable these reviews, or give it the path to
+a compatible executable. The desktop build supplies `war_calculator` when
+`OpenCiv3-Diplomacy-Sim` is a sibling checkout. Installations with an older
+compatible `campaign_plan` executable can also use that worker.
+
+The `civ3_ai.war_calculator` module can build a request from a game position and
+run it directly through `WarCalculator.run`. From the sibling simulator, build
+`war_calculator` with `cargo build --release --locked --bin war_calculator` to
+include a real Rust battle in the Python suite. Run the suite from this checkout.
+
+```sh
+PYTHONPATH=C7 .venv/bin/python -m unittest discover -s tests -p test_war_calculator.py
+```
+
+To opt into STRIPS planning, launch with `OPENCIV3_CAMPAIGN_PLAN=1` to look for
+the Rust forecast worker in the game build, the sibling simulator's release
+build, or on `PATH`. Set the variable to an executable path to use that worker
+directly. With `OPENCIV3_CAMPAIGN_PLAN=1`, `scripts/build-native.py` also builds
+the worker if `OpenCiv3-Diplomacy-Sim` is a sibling checkout. Set the variable to
+`0` to select direct policy decisions explicitly.
+
+The planner compares current orders with alternatives for expansion, spending,
+research, war, and diplomacy, including AI-sponsored wars. The worker forecasts
+those candidates from the civilization's view of the map. The game applies the
+next step and reviews the plan every four turns or after a change such as a refused
+treaty or emergency treasury cuts. A loaded game builds fresh plans from its
+current orders.
 
 Every AI civilization starts with the **robust handwritten policy** and
-switches to its assigned learned policy after 50 completed turns. On turn 100,
+switches to its assigned learned or handwritten policy after 50 completed turns. On turn 100,
 up to three of the weakest AI civilizations return to the handwritten policy.
 The audit ranks them on settlements, population, territory, production,
 research, treasury, debt, local defenses, and unrest. It reviews the standings
 every 20 turns. An improved civilization that has held its cities can let a
 weaker rival receive the policy. At capacity, the improved civilization
-returns to its learned policy. From turn 100 onward, assignments are capped
+returns to its assigned policy. From turn 100 onward, assignments are capped
 at 40% of surviving civilizations, rounded down, and carry over in the save.
 Autopilot's followed civilization takes part at every stage. Audit news
 respects the viewpoint's contacts.
@@ -148,8 +180,10 @@ Open saves made in this mode by choosing **Yes** at launch.
 Choose **Autopilot Mode** on the main menu or run
 `scripts/run-native.sh -- --autopilot` to watch one civilization on a random
 map with its normal fog of war. Experimental AI plays every civilization.
-At turn 50, the civilization you follow gets the highest-ranked policy from
-the held-out engine league. Set `OPENCIV3_AUTOPILOT_MAP_SIZE=140x140` to
+At turn 50, the civilization you follow uses the highest-ranked policy in
+the deployment roster. Set `OPENCIV3_AUTOPILOT_POLICY` to a learned ID from
+that roster to keep it in use for the followed civilization from turn 50.
+Set `OPENCIV3_AUTOPILOT_MAP_SIZE=140x140` to
 choose an available map size and run with the usual Autopilot population.
 Offers involving the civilization you follow stay on screen for three seconds
 before the agreement result appears, and play resumes automatically.
@@ -195,6 +229,13 @@ inspect terrain.
 
 A military unit that takes an enemy city captures it and its residents.
 City abandonment is disabled.
+
+Each side of a trade can offer one technology along with gold or resources.
+For ordinary two-sided exchanges, the higher valuation can be at most 50%
+above the lower one. When pricing goods, the game subtracts gold returned to
+the payer, including recurring payments over the deal's duration. Gifts,
+peace terms, passage agreements and embargoes have separate diplomatic value
+and are exempt from the commercial balance limit.
 
 City governors automatically reassign citizens to prevent riots while protecting
 each city's food supply. The Domestic Advisor asks for help when the available

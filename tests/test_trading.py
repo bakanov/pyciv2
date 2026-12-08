@@ -22,6 +22,13 @@ class TradingTests(unittest.TestCase):
         establish_contact(game,left.civilization,right.civilization)
         return game,left,right
 
+    def add_foreign_capital(self, game, right):
+        capital = game.cities[0]
+        city_id = game.allocate_city_id()
+        resident = replace(capital.residents[0], nationality=right.civilization, city=city_id, tile_worked=None)
+        game.cities.append(replace(capital, id=city_id, owner=right.civilization, x=capital.x + 4,
+                                   residents=[resident], buildings=[], culture={right.civilization: 0}))
+
     def test_quote_for_technology_combines_gold_and_barter_without_spending(self):
         game, buyer, seller = self.fixture()
         rules = game.scenario.rules
@@ -74,7 +81,8 @@ class TradingTests(unittest.TestCase):
         multiple = TradeDeal(left.civilization, right.civilization, TradeOffer(technologies=(0, 1)),
                              TradeOffer(technologies=(3,)))
         overpriced = replace(multiple, gives=TradeOffer(gold=500), receives=TradeOffer(technologies=(3,)))
-        for deal, message in ((multiple, 'at most one technology'), (overpriced, 'too one-sided')):
+        for deal, message in ((multiple, 'at most one technology'), (multiple.reversed(), 'at most one technology'),
+                              (overpriced, 'too one-sided')):
             with self.subTest(deal=deal), self.assertRaisesRegex(ValueError, message):
                 execute_deal(game, deal)
         self.assertEqual((left.gold, right.gold), (10000, 10000))
@@ -91,6 +99,57 @@ class TradingTests(unittest.TestCase):
         self.assertEqual(deal.gives.value_for(game, buyer.civilization), deal.receives.value_for(game, seller.civilization))
         self.assertFalse(deal.gives.gold and deal.receives.gold)
 
+    def test_returned_gold_cannot_hide_a_lopsided_commercial_price(self):
+        game, buyer, seller = self.fixture()
+        self.add_foreign_capital(game, seller)
+        price = remaining_research_cost(game, buyer, 3)
+        self.assertEqual(price, 35)
+        relationship = game.diplomacy.relationships[buyer.civilization, seller.civilization]
+        prior_deals = tuple(relationship.deals)
+        cases = (
+            (TradeOffer(1500), TradeOffer(1000, (3,)), 500),
+            (TradeOffer(55, gold_per_turn=2), TradeOffer(technologies=(3,), gold_per_turn=2), 55),
+            (TradeOffer(95), TradeOffer(technologies=(3,), gold_per_turn=2), 55),
+        )
+        for gives, receives, net_gold in cases:
+            deal = TradeDeal(buyer.civilization, seller.civilization, gives, receives)
+            for draft, quote in ((deal, (net_gold, price)), (deal.reversed(), (price, net_gold))):
+                with self.subTest(draft=draft):
+                    self.assertEqual(proposal_values(game, draft), quote)
+                    with self.assertRaisesRegex(ValueError, 'too one-sided'):
+                        execute_deal(game, draft)
+        self.assertEqual((buyer.gold, seller.gold), (10000, 10000))
+        self.assertEqual((buyer.known_technologies, seller.known_technologies), ({0}, {3}))
+        self.assertEqual(tuple(relationship.deals), prior_deals)
+
+    def test_net_price_keeps_the_three_to_two_limit_and_gifts(self):
+        game, buyer, seller = self.fixture()
+        buyer.researching, buyer.beakers = 3, 1
+        self.assertEqual(remaining_research_cost(game, buyer, 3), 34)
+        deal = TradeDeal(buyer.civilization, seller.civilization, TradeOffer(1051), TradeOffer(1000, (3,)))
+        with self.assertRaisesRegex(ValueError, 'too one-sided'):
+            execute_deal(game, replace(deal, gives=TradeOffer(1052)))
+        self.assertEqual(proposal_values(game, deal), (51, 34))
+        execute_deal(game, deal)
+        self.assertIn(3, buyer.known_technologies)
+        self.assertEqual((buyer.gold, seller.gold), (9949, 10051))
+        gift = replace(deal, gives=TradeOffer(500), receives=TradeOffer())
+        execute_deal(game, gift)
+        self.assertEqual((buyer.gold, seller.gold), (9449, 10551))
+
+    def test_cash_for_installments_offsets_only_matching_payments(self):
+        game, buyer, seller = self.fixture()
+        self.add_foreign_capital(game, seller)
+        deal = TradeDeal(buyer.civilization, seller.civilization,
+                         TradeOffer(80, gold_per_turn=2), TradeOffer(20, gold_per_turn=3))
+        self.assertEqual(proposal_values(game, deal), (60, 20))
+        with self.assertRaisesRegex(ValueError, 'too one-sided'):
+            execute_deal(game, deal)
+        fair = replace(deal, gives=TradeOffer(40, gold_per_turn=2))
+        self.assertEqual(proposal_values(game, fair), (20, 20))
+        execute_deal(game, fair)
+        self.assertEqual((buyer.gold, seller.gold), (9980, 10020))
+
     def test_invalid_and_stale_offers_do_not_mutate(self):
         for offer in (TradeOffer(-1),TradeOffer(10001),TradeOffer(1,(0,0)),TradeOffer(1,(999,)),TradeOffer(1,(2,))):
             game,left,right=self.fixture()
@@ -105,11 +164,7 @@ class TradingTests(unittest.TestCase):
 
     def test_recurring_gold_reserves_income_and_leaves_current_treasury_intact(self):
         game, left, right = self.fixture()
-        capital = game.cities[0]
-        city_id = game.allocate_city_id()
-        resident = replace(capital.residents[0], nationality=right.civilization, city=city_id, tile_worked=None)
-        game.cities.append(replace(capital, id=city_id, owner=right.civilization, x=capital.x + 4,
-                                   residents=[resident], buildings=[], culture={right.civilization: 0}))
+        self.add_foreign_capital(game, right)
         right.tax_rate, right.science_rate, right.luxury_rate = 0, 10, 0
         offer = TradeOffer(gold_per_turn=3)
         self.assertEqual(offer.value_for(game, right.civilization), 60)

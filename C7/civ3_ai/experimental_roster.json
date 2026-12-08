@@ -1,0 +1,14 @@
+[
+  {"policy": 5648, "weight": 8},
+  {"policy": 5831, "weight": 3},
+  {"policy": 5793, "weight": 3},
+  {"policy": 7261415871271497, "weight": 5},
+  {"policy": 5749406758749089, "weight": 2},
+  {"policy": 8513912599973596, "weight": 1},
+  {"policy": 4604021524689939, "weight": 3},
+  {"policy": 7236909273387702, "weight": 2},
+  {"policy": "border_guardian", "weight": 4},
+  {"policy": "treasury_keeper", "weight": 3},
+  {"policy": "siege_commander", "weight": 2},
+  {"policy": "merchant", "weight": 2}
+]

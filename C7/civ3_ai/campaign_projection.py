@@ -7,6 +7,7 @@ from itertools import combinations
 
 from openciv3.building_rules import BuildingEffect
 from openciv3.cities import City
+from openciv3.diplomacy import grants_passage
 from openciv3.game_state import GameState
 from openciv3.hydrology import Hydrology, is_water, river_edges
 from openciv3.inflows import Inflow
@@ -44,9 +45,10 @@ def role(unit) -> str:
 class Survey:
     """Use current sight and remembered terrain, including for path searches."""
 
-    def __init__(self, game: GameState, owner: int):
+    def __init__(self, game: GameState, owner: int, *, route_limit: int = ROUTE_LIMIT):
         self.game = game
         self.owner = owner
+        self.route_limit = route_limit
         self.knowledge = game.visibility[owner]
         self.cities = [city for city in game.cities if city.size and
                        (city.owner == owner or point(city) in self.knowledge.visible)]
@@ -104,7 +106,7 @@ class Survey:
                 continue
             for other, step in self.edges(position):
                 total = cost + step
-                if total <= ROUTE_LIMIT and total < costs.get(other, ROUTE_LIMIT + 1):
+                if total <= self.route_limit and total < costs.get(other, self.route_limit + 1):
                     costs[other] = total
                     heappush(frontier, (total, other))
         self._paths[key] = costs
@@ -150,7 +152,7 @@ class CampaignProjection:
 
 
 def project_campaign(survey: Survey, destinations: Iterable[Point], partners: Iterable[int],
-                     priority_cities: Iterable[int]) -> CampaignProjection:
+                     priority_cities: Iterable[int], *, include_fortification: bool = False) -> CampaignProjection:
     game, owner = survey.game, survey.owner
     rules = game.scenario.rules
     limit = rules.global_rules[0]
@@ -314,6 +316,8 @@ def project_campaign(survey: Survey, destinations: Iterable[Point], partners: It
                                          if barbarian is not None and game.barbarian_activity > 0 else []}},
                'research': science, 'hit_points': [unit.hit_points for unit in start_units], 'expeditions': expeditions,
                'support_adjustment': difficulty.additional_free_support - omitted, **diplomacy}
+    if include_fortification:
+        request['fortified'] = [unit.fortified for unit in start_units]
     return CampaignProjection(request, sites, {city.id: sites[pos] for pos, city in towns.items()},
                               players, unit_ids, building_ids, tech_ids)
 
@@ -391,7 +395,7 @@ def project_routes(survey, sites, towns, players) -> tuple[list, list]:
                 if host == target:
                     continue
                 shortcut = survey.routes(start, blocked - {host, target}).get(end)
-                if shortcut is not None and shortcut < (direct.get(end) or ROUTE_LIMIT + 1):
+                if shortcut is not None and shortcut < (direct.get(end) or survey.route_limit + 1):
                     corridors.append({'from': i, 'to': j, 'through': sites[through], 'cost': shortcut})
     return base, corridors
 
@@ -405,24 +409,34 @@ def project_diplomacy(game, owner, players) -> dict:
         return max((deal.turns_remaining(game.turn) for deal in relation.deals
                     if deal.kind in kinds and deal.duration > 0 and deal.is_active(game.turn)), default=0) if relation else 0
 
+    def access(traveler, host) -> int:
+        if not diplomacy.has_passage(traveler, host, game.turn):
+            return 0
+        relation = diplomacy.relationships[traveler, host]
+        return max((deal.turns_remaining(game.turn) for deal in relation.deals
+                    if grants_passage(deal) and deal.duration > 0 and deal.is_active(game.turn)), default=72)
+
     for a, b in combinations(players, 2):
         # Only the actor's treaties and mutual defense guarantees are observed.
         war = a == owner and diplomacy.at_war(a, b)
         contact = a == owner or diplomacy.relationships.get((a, b)) is not None and diplomacy.relationships[a, b].mutual_protection
         defense = max(remaining(a, b, (DealKind.MUTUAL_PROTECTION, DealKind.DEFENSIVE_PACT)),
                       remaining(b, a, (DealKind.MUTUAL_PROTECTION, DealKind.DEFENSIVE_PACT))) if contact and not war else 0
-        if contact and not war and diplomacy.relationships.get((a, b)) is not None and diplomacy.relationships[a, b].mutual_protection:
-            defense = max(defense, 72)
+        signed_defense = max(remaining(a, b, (DealKind.DEFENSIVE_PACT,)),
+                             remaining(b, a, (DealKind.DEFENSIVE_PACT,))) > 0
+        if contact and not war and defense == 0 and diplomacy.relationships.get((a, b)) is not None:
+            relation = diplomacy.relationships[a, b]
+            if relation.mutual_protection and not any(deal.kind == DealKind.DEFENSIVE_PACT for deal in relation.deals):
+                defense = 72
         ab, ba = players[a], players[b]
         memory = diplomacy.war_memories.get((min(a, b), max(a, b))) if war else None
         relations.append({'a': ab, 'b': ba, 'contact': contact, 'trust': -25 if war else 8,
                           'war_turns': max(1, game.turn - memory.started) if memory is not None else int(war),
                           'defense_turns': defense,
                           'non_aggression_turns': remaining(a, b, (DealKind.NON_AGGRESSION,)) if a == owner and not war else 0,
-                          'a_passage_turns': max(1, remaining(a, b, (DealKind.RIGHT_OF_PASSAGE, DealKind.ACCESS_GRANT)))
-                          if a == owner and diplomacy.has_passage(a, b, game.turn) else 0,
-                          'b_passage_turns': max(1, remaining(b, a, (DealKind.RIGHT_OF_PASSAGE,)))
-                          if a == owner and diplomacy.has_passage(b, a, game.turn) else 0})
+                          'a_passage_turns': access(a, b) if a == owner else 0,
+                          'b_passage_turns': access(b, a) if a == owner else 0,
+                          'context': {'exact_timers': True, 'defense_honor_bonus': signed_defense}})
         if a == owner:
             peace = remaining(a, b, (DealKind.PEACE,))
             if peace:

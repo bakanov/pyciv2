@@ -129,17 +129,26 @@ def main() -> None:
     target = Path(os.environ.get("CARGO_TARGET_DIR", str(output / "native-cargo"))).resolve()
 
     simulator = root.parent / "OpenCiv3-Diplomacy-Sim" / "Cargo.toml"
-    if simulator.is_file() and not os.environ.get("OPENCIV3_CAMPAIGN_PLAN"):
-        build_forecast = ["cargo", "build", "--release", "--locked", "--bin", "campaign_plan",
-                          "--manifest-path", str(simulator), "--target-dir", str(output / "campaign-cargo")]
+    workers = []
+    if (os.environ.get("OPENCIV3_WAR_FORECASTS") or "1") == "1":
+        workers.append("war_calculator")
+    if os.environ.get("OPENCIV3_CAMPAIGN_PLAN") == "1":
+        workers.append("campaign_plan")
+    if simulator.is_file() and workers:
+        worker_target = output / "campaign-cargo"
+        build_forecast = ["cargo", "build", "--release", "--locked",
+                          "--manifest-path", str(simulator), "--target-dir", str(worker_target)]
+        for worker in workers:
+            build_forecast.extend(("--bin", worker))
         if options.offline:
             build_forecast.append("--offline")
         subprocess.run(build_forecast, check=True)
-        executable = "campaign_plan.exe" if os.name == "nt" else "campaign_plan"
-        with tempfile.TemporaryDirectory(prefix="campaign-worker-", dir=output) as directory:
-            temporary = Path(directory) / executable
-            shutil.copy2(output / "campaign-cargo" / "release" / executable, temporary)
-            temporary.replace(output / executable)
+        with tempfile.TemporaryDirectory(prefix="forecast-worker-", dir=output) as directory:
+            for worker in workers:
+                executable = worker + ".exe" if os.name == "nt" else worker
+                temporary = Path(directory) / executable
+                shutil.copy2(worker_target / "release" / executable, temporary)
+                temporary.replace(output / executable)
 
     stage = Path(tempfile.mkdtemp(prefix="stage-", dir=stages))
     print(f"Building the Rust game in {stage}", flush=True)

@@ -146,7 +146,7 @@ class PolicyAuditTests(TestCase):
         enable_experimental_ai(session.controller)
         game.turn = LEARNED_POLICY_START_TURN
         transition, = policy_audit_notices(session, game.turn - 1)
-        self.assertIn('learned policies', transition[1])
+        self.assertIn('assigned policies', transition[1])
         self.assertEqual(policy_audit_notices(session, game.turn), [])
         game.turn = FIRST_POLICY_AUDIT
         session.controller.ai.policy_audit.reports.append(AuditReport(game.turn, 3, (), {}, (rival, hidden), (), (rival, hidden)))

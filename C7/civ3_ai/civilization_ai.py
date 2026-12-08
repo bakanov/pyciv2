@@ -257,6 +257,9 @@ class CivilizationAI:
             raise ValueError('Trade response belongs to a different game or turn (completed civilization phase)')
         return session
 
+    def accepts_trade_peace(self, game: GameState, deal: TradeDeal) -> bool:
+        return True
+
     def agree_to_trade(self, game: GameState, *, counteroffer: TradeDeal | None = None) -> GameState:
         session = self._active_trade_session(game)
         if session.agreed:
@@ -269,6 +272,8 @@ class CivilizationAI:
             offered, requested = proposal_values(game, counteroffer)
             if offered < requested:
                 raise ValueError(f'They value your offer at {offered} gold and want {requested} gold in return.')
+            if counteroffer.gives.peace and not self.accepts_trade_peace(game, counteroffer):
+                raise ValueError('Their leader would rather continue the war.')
         game = execute_deal_state(game, counteroffer if counteroffer is not None else original)
         session.game = game
         session.agreed = True

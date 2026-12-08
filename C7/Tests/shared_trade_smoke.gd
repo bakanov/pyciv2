@@ -119,6 +119,20 @@ func run() -> void:
     if not check(goods.get_selected_items() == PackedInt32Array([bronze]),
             "Selecting another technology did not replace the first"):
         return
+    # Bronze Working is worth 20 here. With 20 gold sent and 30 returned,
+    # the price paid for the technology is only 10 gold.
+    give.get_line_edit().text = "20"
+    receive.get_line_edit().text = "30"
+    submit.pressed.emit()
+    unchanged = JSON.parse_string(game.trade_options("China"))
+    if not check("too one-sided" in feedback.text and int(unchanged.give.gold) == treasury
+            and unchanged.give.technologies == before.give.technologies,
+            "Gold paid in both directions hid a half-price technology: " + feedback.text):
+        return
+    for payment_field in [give, receive]:
+        payment_field.get_line_edit().text = "0"
+        payment_field.apply()
+    await process_frame
     if not check(click_caption(panel, "Suggest Terms") and receive.value > 0
             and "would accept" in feedback.text, feedback.text):
         return

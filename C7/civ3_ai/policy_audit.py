@@ -115,6 +115,7 @@ def performance(game: GameState, owners: set[int], living: set[int]) -> list[Sta
 class PolicyAudit:
     state: PolicyAuditState = field(default_factory=PolicyAuditState)
     reports: list[AuditReport] = field(default_factory=list)
+    autopilot_policy_pinned: bool = False
 
     def uses_robust_policy(self, game: GameState, owner: int) -> bool:
         player = game.players[owner]
@@ -129,6 +130,8 @@ class PolicyAudit:
         living = {player.civilization for player in game.players
                   if player.included and not player.barbarian and not player.defeated}
         eligible = {owner for owner in living if not game.is_human_controlled(game.players[owner])}
+        if self.autopilot_policy_pinned and game.autopilot_mode:
+            eligible.discard(game.human_player)
         return living, eligible
 
     @staticmethod

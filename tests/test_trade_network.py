@@ -287,6 +287,15 @@ class TradeNetworkTests(unittest.TestCase):
             execute_deal(game, offer)
         self.tile(game, (5, 3), resource=0)
         game.ownership[5, 3] = seller.id
+        # A surplus at only one capital cannot be traded back to its owner.
+        with self.assertRaisesRegex(ValueError, 'surplus'):
+            execute_deal(game, replace(offer, receives=TradeOffer(resources=(0,))))
+        game.players[buyer.owner].gold = 1400
+        game.players[seller.owner].gold = 1000
+        marked_up = TradeDeal(buyer.owner, seller.owner, TradeOffer(1400), TradeOffer(1000, resources=(0,)))
+        with self.assertRaisesRegex(ValueError, 'too one-sided'):
+            execute_deal(game, marked_up)
+        self.assertEqual((game.players[buyer.owner].gold, game.players[seller.owner].gold), (1400, 1000))
         game.players[buyer.owner].gold = 40
         proposal = propose_resource_trade(game, buyer.owner, seller.owner)
         self.assertEqual(proposal, TradeDeal(buyer.owner, seller.owner, TradeOffer(gold=40), offer.gives))

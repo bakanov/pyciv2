@@ -24,6 +24,14 @@ class CampaignPlannerTests(unittest.TestCase):
         game.turn = 8 - city.owner % 4
         return game, city
 
+    def test_discovery_accepts_an_explicit_worker(self):
+        with (patch.dict('os.environ', {'OPENCIV3_CAMPAIGN_PLAN': 'custom-campaign-plan'}),
+              patch('civ3_ai.forecast_workers.shutil.which', return_value='resolved-campaign-plan') as find_worker):
+            planner = CampaignPlanner.discover()
+        find_worker.assert_called_once_with('custom-campaign-plan')
+        self.assertIsNotNone(planner)
+        self.assertEqual(planner.executable, 'resolved-campaign-plan')
+
     def test_forecast_selection_reaches_city_production_and_completes_the_step(self):
         from openciv3.turn_controller import TurnController
 
@@ -38,10 +46,12 @@ class CampaignPlannerTests(unittest.TestCase):
                         upgrade_branches=(), unproducible=False)
         game.scenario.rules = replace(rules, units=(guard,), buildings=())
         controller = TurnController(game, Random(0))
-        enable_experimental_ai(controller)
+        with (patch.dict('os.environ', {'OPENCIV3_CAMPAIGN_PLAN': '1'}),
+              patch('civ3_ai.forecast_workers.shutil.which', return_value='unused')):
+            enable_experimental_ai(controller)
         ai = controller.ai
-        forecast = CampaignPlanner('unused')
-        ai.campaign_planner = forecast
+        forecast = ai.campaign_planner
+        self.assertIsNotNone(forecast)
         candidate = Plan('reinforce before a crisis', (unit_step(city, 0),))
         output = [{'score': 0.0, 'outcomes': []}, {'score': 50.0, 'outcomes': []}]
         with (patch('civ3_ai.campaign_planner.domestic_plans', return_value=[candidate]),

@@ -3,7 +3,7 @@ from io import StringIO
 from random import Random
 import unittest
 
-from civ3_console.native_api import debug_units
+from civ3_console.native_api import debug_units, submit_trade
 from civ3_console.session import ConsoleSession
 from civ3_console.terminal import run_session
 from openciv3.scenario_model import CITY_ELIMINATION
@@ -14,11 +14,23 @@ import test_combat
 import test_human_cities
 import test_human_founding
 import test_human_worker_orders
+import test_trading
 import test_turn_phases
 import test_victory
 
 
 class ConsoleCampaignTests(unittest.TestCase):
+    def test_trade_submission_rejects_overpayment_with_gold_returned(self) -> None:
+        game, human, rival = test_trading.TradingTests().fixture()
+        human.skip_first_turn = human.has_played_current_turn = False
+        session = ConsoleSession(TurnController(game, Random(0)))
+        session.advance_to_human()
+        command = f'trade-propose {game.turn} {rival.civilization} 0 0 -1 1500 0 - - 1000 0 3 -'
+        with self.assertRaisesRegex(ValueError, 'too one-sided'):
+            submit_trade(session, command)
+        self.assertEqual((human.gold, rival.gold), (10000, 10000))
+        self.assertNotIn(3, human.known_technologies)
+
     def test_console_attack_resolves_real_combat(self) -> None:
         game, attacker, defender = test_combat.CombatTests().fixture()
         game.players[attacker.owner].skip_first_turn = False

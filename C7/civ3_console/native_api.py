@@ -847,10 +847,15 @@ def submit_trade(session: ConsoleSession, command: str) -> str:
         counteroffer = None if deal_fields(deal) == deal_fields(pending.offer.reversed()) else deal
         session.controller = session.controller.agree_to_trade(counteroffer=counteroffer)
     else:
-        offered, requested = proposal_values(session.game, deal)
+        controller = session.controller
+        game = controller.game
+        offered, requested = proposal_values(game, deal)
         if offered < requested:
             raise ValueError(f"They value your offer at {offered} gold and want {requested} gold in return.")
-        session.controller.game = execute_deal_state(session.game, deal)
+        if deal.gives.peace and not controller.ai.accepts_trade_peace(game, deal):
+            raise ValueError("Their leader would rather continue the war.")
+        controller.game = execute_deal_state(game, deal)
+        session.controller = controller
     return "Agreement accepted."
 
 
