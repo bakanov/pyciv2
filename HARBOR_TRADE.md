@@ -62,6 +62,11 @@ Deposits at each of the four civilizations give the starter a broad trade
 catalog without revealing later technologies. On other maps, available goods
 follow the ruleset, research, cities, routes and actual supplies.
 
+The Trade advisor compares reachable delivered quotes when an import can unlock
+production or bring a city to its growth threshold sooner. A recommendation
+shows the supplier, venue, price and receiving city. Open the recommended offer
+to review the current quote and confirm the purchase using that market's gold.
+
 The default launcher uses a mix of learned and handwritten opponents. Use
 `scripts/run-merchant.sh --standard-ai` for standard opponents. Rival buyers
 fund purchases from their local venue accounts. The bundled Python-fitted
@@ -81,6 +86,7 @@ From the experiment directory, run the focused Python and Godot checks.
 PYTHONPATH=C7:tests python3 -m unittest discover -s tests -p 'test_harbor*.py'
 PYTHONPATH=C7:tests python3 -m unittest test_merchant_coast test_trade_infrastructure
 scripts/run-merchant.sh --headless --script res://Tests/shared_harbor_standing_smoke.gd
+scripts/run-merchant.sh --standard-ai --headless --script res://Tests/shared_harbor_recommendations_smoke.gd
 scripts/run-merchant.sh --headless --script res://Tests/shared_harbor_warehouse_smoke.gd
 scripts/run-merchant.sh --headless --script res://Tests/shared_harbor_coast_smoke.gd
 scripts/run-merchant.sh --headless --script res://Tests/shared_harbor_controls_smoke.gd

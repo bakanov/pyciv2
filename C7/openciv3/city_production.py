@@ -253,6 +253,16 @@ def advance_unit_production(game: GameState, city: City, corruption: float,
     return unit
 
 
+def queued_resource_requirements(game: GameState, city: City) -> tuple[int, ...]:
+    rules = game.scenario.rules
+    if city.producing_unit is not None:
+        return rules.units[city.producing_unit].required_resources
+    if city.producing_building is not None:
+        building = rules.buildings[city.producing_building]
+        return tuple(good for good in (building.required_resource1, building.required_resource2) if good >= 0)
+    return ()
+
+
 def _has_production_resources(game: GameState, city: City, resources: tuple[int, ...]) -> bool:
     required = {resource for resource in resources if resource >= 0}
     if not required:

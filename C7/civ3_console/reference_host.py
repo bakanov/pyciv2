@@ -32,9 +32,28 @@ class ReferenceHost:
         self.settings = Settings(Path("C7.ini"))
         self.experimental_ai = os.environ.get('OPENCIV3_EXPERIMENTAL_AI') == '1'
         self.harbor_trade = os.environ.get('OPENCIV3_HARBOR_TRADE', '1') == '1'
+        self._advice_version: tuple[object, ...] | None = None
         if media_root := os.environ.get("OPENCIV3_SELECTED_MEDIA_ROOT"):
             self.settings.set("locations", "civ3InstallDir", media_root)
         self.textures: dict[str, str] = {}
+
+    def refresh_trade_advice(self, session: ConsoleSession) -> list[TurnNotice]:
+        from .harbor_quotes import _editable
+        from .harbor_recommendations import refresh_purchase_advice
+        from .turn_notices import report_line
+
+        game = session.game
+        book = game.harbor_trade
+        if book is None or not _editable(session):
+            return []
+        player = game.players[game.human_player]
+        version = (id(book), game.turn, id(game.world), frozenset(player.known_technologies), frozenset(player.contacts),
+                   tuple((city.id, city.owner) for city in game.cities))
+        if version == self._advice_version:
+            return []
+        arrivals = refresh_purchase_advice(game)
+        self._advice_version = version
+        return [report_line(f'Trade advisor · {row.message}') for row in arrivals]
 
     def configure_session(self, session: ConsoleSession, *, new_game: bool = False) -> ConsoleSession:
         if self.experimental_ai:
@@ -194,6 +213,7 @@ class ReferenceHost:
                 session, _ = api.cycle_unit(session)
             self.media = self.prepare_media(session.game.scenario)
             self.textures.clear()
+            self._advice_version = None
             self.session = session
             return f"Loaded Python save\n{api.status(self.session)}"
 
@@ -213,6 +233,7 @@ class ReferenceHost:
             save(session.controller, Path(args[0]))
             return f"Saved Python game\n{api.status(session)}"
         if operation == "snapshot":
+            self.refresh_trade_advice(session)
             return (
                 api.map_data(session),
                 api.minimap_data(session),
@@ -254,6 +275,8 @@ class ReferenceHost:
                     options = json.loads(args[1])
                     response = exchange(session, str(options.get('page', 'shop')), int(options.get('city', -1)),
                                         str(options.get('accept', '')), int(options.get('venue', -1)), fields=options)
+                    if response.get('notice'):
+                        self._advice_version = None
                 except (ValueError, TypeError, AttributeError, OverflowError) as error:
                     response = {'error': str(error)}
                 return json.dumps(response)
@@ -347,11 +370,13 @@ class ReferenceHost:
                 session, message, battles, routes, turn_notices = api.turn_playback_with_art(
                     session, *args, self.media.pedia, False)
             self.session = session
+            self._advice_version = None
             audio = self.take_unit_audio(session) if operation != "command" else []
             _, cities = api.execute(session, "cities")
             status = f"{message}\n{api.status(session)}\n{cities}"
             if operation == "turn_playback":
                 turn_notices = [*policy_audit_notices(session, previous_turn), *turn_notices]
+                turn_notices.extend(self.refresh_trade_advice(session))
                 if watching:
                     turn_notices.extend(autopilot_notices(session, previous_owners))
                 elif self.experimental_ai and session.controller.human_turn is not None:

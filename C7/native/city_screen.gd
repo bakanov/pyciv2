@@ -393,7 +393,10 @@ func add_production(rows: VBoxContainer, data: Dictionary) -> void:
     current.add_child(description)
     description.add_child(menu.label(str(production.name), 15))
     var complete := "Converts to gold" if production.kind == "wealth" else "Production stalled"
-    if production.population_needed != null:
+    var missing: Array = production.get("missing_resources", [])
+    if not missing.is_empty():
+        complete = "Needs " + ", ".join(missing)
+    elif production.population_needed != null:
         complete = "Needs population %d" % int(production.population_needed)
     elif production.turns != null:
         complete = "Complete in %s" % turns(int(production.turns))

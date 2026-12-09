@@ -247,10 +247,9 @@ index 50b231e..57e1638 100644
      if offer.kind == 'sponsor_war':
 diff --git b/C7/civ3_console/harbor_advice.py a/C7/civ3_console/harbor_advice.py
 deleted file mode 100644
-index 7f1d14e..0000000
 --- b/C7/civ3_console/harbor_advice.py
 +++ /dev/null
-@@ -1,53 +0,0 @@
+@@ -1,67 +0,0 @@
 -"""Present the player's own trade advisor dispatches without consuming them during HUD refreshes."""
 -from openciv3.game_state import GameState
 -from openciv3.harbor_trade_state import MarketNotice
@@ -266,18 +265,25 @@ index 7f1d14e..0000000
 -    return True
 -
 -
+-def _purchase_kind(page: str) -> str:
+-    return 'food_advice' if page == 'food' else 'production_advice'
+-
+-
 -def advice_summary(game: GameState) -> dict[str, object]:
 -    book = game.harbor_trade
 -    if book is None:
 -        return {'unread': 0, 'latest_id': 0, 'summary': ''}
--    unread = [event for event in book.market_events if event.id > book.notice_read_id
--              and _push(event, game.human_player)]
+-    unread = [(row.id, row.message, _purchase_kind(row.page), row.market) for row in book.purchase_advice
+-              if row.id > book.notice_read_id]
+-    unread.extend((event.id, event.message, event.kind, event.market) for event in book.market_events
+-                  if event.id > book.notice_read_id and _push(event, game.human_player))
 -    if not unread:
 -        return {'unread': 0, 'latest_id': 0, 'summary': ''}
--    return {'unread': len(unread), 'latest_id': unread[-1].id, 'summary': unread[-1].message,
--            'venue': unread[-1].market, 'recent': [
--                {'id': event.id, 'summary': event.message, 'kind': event.kind, 'venue': event.market}
--                for event in unread[-3:]]}
+-    unread.sort()
+-    latest, summary, _, venue = unread[-1]
+-    return {'unread': len(unread), 'latest_id': latest, 'summary': summary, 'venue': venue, 'recent': [
+-        {'id': row_id, 'summary': message, 'kind': kind, 'venue': market}
+-        for row_id, message, kind, market in unread[-5:]]}
 -
 -
 -def advice_history(game: GameState, *, mark_read: bool = False) -> dict[str, object]:
@@ -291,7 +297,13 @@ index 7f1d14e..0000000
 -        from openciv3.harbor_trade import HarborMarket
 -        from .harbor_shop import _venues
 -        reachable = {v.id for v in _venues(HarborMarket(game), human)}
--    rows: list[dict[str, object]] = []
+-    rows: list[dict[str, object]] = [
+-        dict(id=row.id, kind=_purchase_kind(row.page), label=row.message, message=row.message,
+-             detail=row.detail, turn=row.turn, venue=row.market, market_id=row.market,
+-             city=row.destination, page=row.page, quote=row.quote, amount=row.cost,
+-             unread=row.id > book.notice_read_id)
+-        for row in sorted(book.purchase_advice, key=lambda row: -row.id)
+-    ]
 -    for event in sorted(events, key=lambda e: (-e.turn, e.kind == 'hosting_fee', -e.id)):
 -        city = cities.get(event.market)
 -        location = city.name if city is not None else 'Former market'
@@ -300,9 +312,10 @@ index 7f1d14e..0000000
 -                         venue=event.market if event.market in reachable else -1, market_id=event.market,
 -                         city=-1, page='orders', amount=event.amount, unread=event.id > book.notice_read_id
 -                         and _push(event, human)))
--    if mark_read and events:
--        book.notice_read_id = max(book.notice_read_id, events[-1].id)
--    return dict(enabled=True, rows=rows, notice='', status='Arrivals, matches and fee receipts at your markets.',
+-    if mark_read:
+-        book.notice_read_id = max(book.notice_read_id, max((row.id for row in book.purchase_advice), default=0),
+-                                  events[-1].id if events else 0)
+-    return dict(enabled=True, rows=rows, notice='', status='Purchase recommendations, market matches and fee receipts.',
 -                **advice_summary(game))
 diff --git b/C7/civ3_console/harbor_board.py a/C7/civ3_console/harbor_board.py
 deleted file mode 100644
@@ -495,10 +508,9 @@ index 8184dd6..0000000
 -                notice=notice, status=status)
 diff --git b/C7/civ3_console/harbor_exchange.py a/C7/civ3_console/harbor_exchange.py
 deleted file mode 100644
-index 63c8ff9..0000000
 --- b/C7/civ3_console/harbor_exchange.py
 +++ /dev/null
-@@ -1,318 +0,0 @@
+@@ -1,321 +0,0 @@
 -"""Player-facing market quotes for the console host and Godot."""
 -
 -
@@ -673,8 +685,11 @@ index 63c8ff9..0000000
 -        raise ValueError('Open Market orders to place or cancel a listing.')
 -    if page == 'advice':
 -        from .harbor_advice import advice_history
+-        from .harbor_recommendations import refresh_purchase_advice
 -        if accept:
 -            raise ValueError('Trade advice has no quote to accept.')
+-        if _editable(session):
+-            refresh_purchase_advice(game)
 -        return advice_history(game, mark_read=request.get('mark_read') is True)
 -    market = HarborMarket(game)
 -    book = market.book
@@ -899,10 +914,9 @@ index e04326e..0000000
 -            f'{max(0, min(after, food.food_box))} / {food.food_box} food with this order. {result}')
 diff --git b/C7/civ3_console/harbor_shop.py a/C7/civ3_console/harbor_shop.py
 deleted file mode 100644
-index beb17ff..0000000
 --- b/C7/civ3_console/harbor_shop.py
 +++ /dev/null
-@@ -1,330 +0,0 @@
+@@ -1,343 +0,0 @@
 -"""One physical marketplace, with distinct bids and a catalog for the receiving city."""
 -from collections.abc import Iterator
 -from dataclasses import asdict, dataclass
@@ -955,6 +969,19 @@ index beb17ff..0000000
 -                  key=lambda v: (v.owner != trader, v.name.casefold(), v.id))
 -
 -
+-def purchase_quotes(m: HarborMarket, dest: City, resource: int | None,
+-                    venue: int | None = None) -> list[Shipment]:
+-    if resource is None:
+-        offers = m.food_options(dest, sponsor=dest.owner, manual=True, venue=venue, include_unfunded=True)
+-    else:
+-        if resource not in m.resource_wanted(dest, manual=True):
+-            return []
+-        offers = m.options(dest, resource, 3 * m.benchmarks[resource], sponsor=dest.owner,
+-                           manual=True, venue=venue, include_unfunded=True)
+-    queued = {order.cargo for order in m.book.orders}
+-    return [quote for quote in offers if quote.cargo not in queued]
+-
+-
 -def _quotes(m: HarborMarket, owner: int, venue: City, dest: City | None) -> Iterator[Listing]:
 -    # Identical fungible deposits may represent alternative ways to sell the
 -    # last exportable copy. Show the best bid, then requote the remaining stock.
@@ -986,10 +1013,10 @@ index beb17ff..0000000
 -                shipments[key] = q
 -
 -    if dest is not None and m.routes.delivery(owner, point(venue), point(dest)) is not None:
--        for resource, value in m.resource_wanted(dest, manual=True).items():
--            add('purchase', m.options(dest, resource, value, sponsor=owner, manual=True, venue=venue.id, include_unfunded=True))
+-        for resource in m.resource_wanted(dest, manual=True):
+-            add('purchase', purchase_quotes(m, dest, resource, venue.id))
 -        if dest in m.ports.get(owner, ()):
--            add('food', m.food_options(dest, sponsor=owner, manual=True, venue=venue.id, include_unfunded=True))
+-            add('food', purchase_quotes(m, dest, None, venue.id))
 -
 -    for foreign, cities in m.city_lists.items():
 -        if foreign == owner or m.book.available(foreign, venue.id) <= 0 or not m.routes.can_deal(foreign, venue.owner):
@@ -1372,10 +1399,9 @@ index 94521f8..0000000
 -    parser.add_argument('destination', type=Path)
 -    save(opening(), parser.parse_args().destination)
 diff --git b/C7/civ3_console/native_api.py a/C7/civ3_console/native_api.py
-index 3d84a09..1a59984 100644
 --- b/C7/civ3_console/native_api.py
 +++ a/C7/civ3_console/native_api.py
-@@ -44,7 +44,7 @@ from openciv3.human_research import ResearchRequest
+@@ -44,7 +44,7 @@
  from openciv3.human_units import ContinuedOrder, WarBombardRequest, WarMoveRequest
  from openciv3.human_economy import SpendingRequest
  from openciv3.hydrology import Hydrology, is_water, river_edges
@@ -1384,7 +1410,7 @@ index 3d84a09..1a59984 100644
  from openciv3.json_io import Json, read_object
  from openciv3.json_rules import decode_standalone_scenario
  from openciv3.map_view import MapCamera, terrain_draws, tile_info_coverage
-@@ -109,7 +109,6 @@ from openciv3.yields import tile_yield
+@@ -110,7 +110,6 @@
  from strategy.grid_geometry import distance
  
  from .session import ConsoleSession
@@ -1392,7 +1418,7 @@ index 3d84a09..1a59984 100644
  from .turn_notices import TurnNotice, movement_notices, report_line, worker_notices
  
  
-@@ -758,7 +757,7 @@ def trade_side(game: GameState, giver: int, receiver: int, at_war: bool) -> dict
+@@ -759,7 +758,7 @@
      technology_rows = [(index, game.scenario.rules.technologies[index].name)
                         for index in sorted(tradable_technologies(game, giver, receiver))]
      resources: list[tuple[int, str]] = []
@@ -1401,7 +1427,7 @@ index 3d84a09..1a59984 100644
          network = TradeNetwork(game, owner=giver, trade_with=receiver)
          resources = [(index, game.scenario.rules.resources[index].name)
                       for index in sorted(network.exportable_resources(giver, receiver))]
-@@ -1120,7 +1119,6 @@ def unit_order_quote(session: ConsoleSession, action: str, job: int) -> tuple[st
+@@ -1121,7 +1120,6 @@
          improvements = [(Overlay.MINE, "mine"), (Overlay.IRRIGATION, "irrigation"),
                          (Overlay.AIRFIELD, "airfield"), (Overlay.RADAR_TOWER, "radar tower"),
                          (Overlay.OUTPOST, "outpost"), (Overlay.ROAD, "road"),
@@ -1409,7 +1435,7 @@ index 3d84a09..1a59984 100644
                          (Overlay.RAILROAD, "railroad"), (Overlay.FORTRESS, "fortress"), (Overlay.BARRICADE, "barricade")]
          replaced = [name for improvement, name in improvements if work.replaced & improvement]
          return f"{position}:{job}:{int(work.replaced)}", {
-@@ -2566,7 +2564,6 @@ def unit_interface_data(session: ConsoleSession) -> str:
+@@ -2567,7 +2565,6 @@
          "active": controls.active,
          "observer": game.automating_player,
          "autopilot": game.autopilot_mode,
@@ -1417,7 +1443,7 @@ index 3d84a09..1a59984 100644
          "observer_ready": observer_ready,
          "turn": game.turn,
          "research_needed": research_needed,
-@@ -2575,13 +2572,18 @@ def unit_interface_data(session: ConsoleSession) -> str:
+@@ -2576,13 +2573,18 @@
          "selected": -1,
          "available": len(controls.available_units()),
      }
@@ -1439,7 +1465,29 @@ index 3d84a09..1a59984 100644
          "selected": unit.id,
          "available": len(controls.available_units()),
          "name": unit.name,
-@@ -2865,11 +2867,9 @@ def render_data_with_art(session: ConsoleSession, camera_x: float, camera_y: flo
+@@ -2661,11 +2663,6 @@
+         production_icon = building.icon_row if building.icon_row >= 0 else pedia.building_row(
+             building.civilopedia_entry, city.producing_building)
+         production_index = city.producing_building
+-    missing: list[str] = []
+-    if game.harbor_trade is not None:
+-        from openciv3.city_production import queued_resource_requirements
+-        missing = [rules.resources[index].name for index in queued_resource_requirements(game, city)
+-                   if not resources.get(index)]
+     request = CityRequest(city.id, game.turn)
+     options = session.cities.options(request)
+     labels = session.cities.production_labels(request, options)
+@@ -2721,8 +2718,7 @@
+             "name": production_name, "kind": production_kind, "icon": production_icon,
+             "index": production_index, "art": production_art,
+             "gross": production.gross, "useful": production.useful, "lost": production.lost,
+-            "stored": city.shields_stored, "cost": production.cost, "turns": None if missing else production.turns,
+-            "missing_resources": missing,
++            "stored": city.shields_stored, "cost": production.cost, "turns": production.turns,
+             "population_needed": production.population_needed,
+         },
+         "production_choices": choices,
+@@ -2872,11 +2868,9 @@
                                           ruins=frozenset(knowledge.known_ruins), show_installations=True,
                                           draw_order=game.scenario.rules.global_rules[0].improvement_draw_order):
          source = improvement.source
@@ -1455,24 +1503,42 @@ index 3d84a09..1a59984 100644
      for resource in resource_draws(world, camera, game.scenario.rules.resources,
                                     game.players[game.human_player].known_technologies, knowledge.known,
 diff --git b/C7/civ3_console/reference_host.py a/C7/civ3_console/reference_host.py
-index f941f8b..5f0ce7f 100644
 --- b/C7/civ3_console/reference_host.py
 +++ a/C7/civ3_console/reference_host.py
-@@ -31,12 +31,11 @@ class ReferenceHost:
+@@ -31,31 +31,11 @@
          self.media: UnitMedia | None = None
          self.settings = Settings(Path("C7.ini"))
          self.experimental_ai = os.environ.get('OPENCIV3_EXPERIMENTAL_AI') == '1'
 -        self.harbor_trade = os.environ.get('OPENCIV3_HARBOR_TRADE', '1') == '1'
+-        self._advice_version: tuple[object, ...] | None = None
          if media_root := os.environ.get("OPENCIV3_SELECTED_MEDIA_ROOT"):
              self.settings.set("locations", "civ3InstallDir", media_root)
          self.textures: dict[str, str] = {}
  
+-    def refresh_trade_advice(self, session: ConsoleSession) -> list[TurnNotice]:
+-        from .harbor_quotes import _editable
+-        from .harbor_recommendations import refresh_purchase_advice
+-        from .turn_notices import report_line
+-
+-        game = session.game
+-        book = game.harbor_trade
+-        if book is None or not _editable(session):
+-            return []
+-        player = game.players[game.human_player]
+-        version = (id(book), game.turn, id(game.world), frozenset(player.known_technologies), frozenset(player.contacts),
+-                   tuple((city.id, city.owner) for city in game.cities))
+-        if version == self._advice_version:
+-            return []
+-        arrivals = refresh_purchase_advice(game)
+-        self._advice_version = version
+-        return [report_line(f'Trade advisor · {row.message}') for row in arrivals]
+-
 -    def configure_session(self, session: ConsoleSession, *, new_game: bool = False) -> ConsoleSession:
 +    def configure_session(self, session: ConsoleSession) -> ConsoleSession:
          if self.experimental_ai:
              from civ3_ai.experimental_ai import enable_experimental_ai
              from civ3_ai.league_ai import LeagueCivilizationAI
-@@ -48,9 +47,6 @@ class ReferenceHost:
+@@ -67,9 +47,6 @@
                  except ValueError:
                      level = Aggressiveness.BALANCED
                  enable_experimental_ai(session.controller, aggressiveness=level)
@@ -1482,7 +1548,7 @@ index f941f8b..5f0ce7f 100644
          return session
  
      def ai_aggressiveness(self, session: ConsoleSession, requested: str) -> str:
-@@ -130,8 +126,7 @@ class ReferenceHost:
+@@ -149,8 +126,7 @@
          definition = self.scenario
          if definition is None:
              raise ValueError("Choose a scenario first")
@@ -1492,7 +1558,7 @@ index f941f8b..5f0ce7f 100644
          self.media = self.prepare_media(definition)
          self.textures.clear()
          self.session = session
-@@ -172,14 +167,14 @@ class ReferenceHost:
+@@ -191,14 +167,14 @@
                  plan["barbarians"], plan["opponents"], plan["domination"], plan["conquest"],
                  plan.get("classic_pacing", False),
              )
@@ -1509,7 +1575,23 @@ index f941f8b..5f0ce7f 100644
              session, _ = api.execute(session, "select 0")
              session, founded = api.execute(session, f"found {civilization}")
              session, research = api.execute(session, "research Pottery")
-@@ -248,15 +243,6 @@ class ReferenceHost:
+@@ -213,7 +189,6 @@
+                 session, _ = api.cycle_unit(session)
+             self.media = self.prepare_media(session.game.scenario)
+             self.textures.clear()
+-            self._advice_version = None
+             self.session = session
+             return f"Loaded Python save\n{api.status(self.session)}"
+ 
+@@ -233,7 +208,6 @@
+             save(session.controller, Path(args[0]))
+             return f"Saved Python game\n{api.status(session)}"
+         if operation == "snapshot":
+-            self.refresh_trade_advice(session)
+             return (
+                 api.map_data(session),
+                 api.minimap_data(session),
+@@ -269,17 +243,6 @@
          if operation == "victory_interface":
              return api.victory_interface(session)
          if operation == "advisor_interface":
@@ -1519,12 +1601,28 @@ index f941f8b..5f0ce7f 100644
 -                    options = json.loads(args[1])
 -                    response = exchange(session, str(options.get('page', 'shop')), int(options.get('city', -1)),
 -                                        str(options.get('accept', '')), int(options.get('venue', -1)), fields=options)
+-                    if response.get('notice'):
+-                        self._advice_version = None
 -                except (ValueError, TypeError, AttributeError, OverflowError) as error:
 -                    response = {'error': str(error)}
 -                return json.dumps(response)
              if self.experimental_ai and args[0] == 'experimental-aggressiveness':
                  return self.ai_aggressiveness(session, args[1])
              if self.experimental_ai and args[0] in ('experimental-treaties', 'experimental-quote'):
+@@ -370,13 +333,11 @@
+                 session, message, battles, routes, turn_notices = api.turn_playback_with_art(
+                     session, *args, self.media.pedia, False)
+             self.session = session
+-            self._advice_version = None
+             audio = self.take_unit_audio(session) if operation != "command" else []
+             _, cities = api.execute(session, "cities")
+             status = f"{message}\n{api.status(session)}\n{cities}"
+             if operation == "turn_playback":
+                 turn_notices = [*policy_audit_notices(session, previous_turn), *turn_notices]
+-                turn_notices.extend(self.refresh_trade_advice(session))
+                 if watching:
+                     turn_notices.extend(autopilot_notices(session, previous_owners))
+                 elif self.experimental_ai and session.controller.human_turn is not None:
 diff --git b/C7/civ3_console/turn_notices.py a/C7/civ3_console/turn_notices.py
 index f977be3..14e8e27 100644
 --- b/C7/civ3_console/turn_notices.py
@@ -1705,10 +1803,9 @@ index da952d0..cee14b6 100644
      game.cities[index] = replace(city, owner=new_owner, capital=False, buildings=buildings, shields_stored=0,
                                   producing_unit=None, producing_building=None, producing_inflow=None,
 diff --git b/C7/openciv3/city_production.py a/C7/openciv3/city_production.py
-index 2919f75..4decb88 100644
 --- b/C7/openciv3/city_production.py
 +++ a/C7/openciv3/city_production.py
-@@ -3,7 +3,6 @@ from dataclasses import dataclass
+@@ -3,7 +3,6 @@
  
  from .building_effects import effective_buildings
  from .building_rules import BuildingEffect as E
@@ -1716,7 +1813,7 @@ index 2919f75..4decb88 100644
  from .cities import City, CityBuilding
  from .city_economy import city_production
  from .game_state import GameState
-@@ -85,16 +84,11 @@ def advance_building_production_state(
+@@ -85,16 +84,11 @@
      if index is None:
          raise ValueError('Building production requires a building target')
      building = rules.buildings[index]
@@ -1734,7 +1831,7 @@ index 2919f75..4decb88 100644
          unavailable = not can_build(game, city, index, hydro=hydro)
      else:
          unavailable = any(item.building == index for item in city.buildings) or (
-@@ -118,8 +112,6 @@ def advance_building_production_state(
+@@ -118,8 +112,6 @@
          capital.buildings.append(completed)
          game.cities[destination] = capital
      else:
@@ -1743,7 +1840,7 @@ index 2919f75..4decb88 100644
          city.buildings.append(completed)
      if moves_capital:
          city.capital = True
-@@ -228,8 +220,6 @@ def advance_unit_production_state(game: GameState, city: City, corruption: float
+@@ -228,8 +220,6 @@
      if city.producing_unit is None:
          raise ValueError('Unit production requires a unit target')
      prototype = game.scenario.rules.units[city.producing_unit]
@@ -1752,10 +1849,20 @@ index 2919f75..4decb88 100644
      if prototype.population_cost < 0:
          raise ValueError('Unit population cost cannot be negative')
      production = city_production(game, city, corruption, hydro)
-@@ -251,11 +241,3 @@ def advance_unit_production(game: GameState, city: City, corruption: float,
+@@ -251,21 +241,3 @@
                              hydro: Hydrology | None = None) -> Unit | None:
      _, unit = advance_unit_production_state(game, city, corruption, hydro)
      return unit
+-
+-
+-def queued_resource_requirements(game: GameState, city: City) -> tuple[int, ...]:
+-    rules = game.scenario.rules
+-    if city.producing_unit is not None:
+-        return rules.units[city.producing_unit].required_resources
+-    if city.producing_building is not None:
+-        building = rules.buildings[city.producing_building]
+-        return tuple(good for good in (building.required_resource1, building.required_resource2) if good >= 0)
+-    return ()
 -
 -
 -def _has_production_resources(game: GameState, city: City, resources: tuple[int, ...]) -> bool:
@@ -4168,10 +4275,9 @@ index 26c57c4..0000000
 -                fund_credit(markets, quotes[0])
 diff --git b/C7/openciv3/harbor_trade_state.py a/C7/openciv3/harbor_trade_state.py
 deleted file mode 100644
-index c905224..0000000
 --- b/C7/openciv3/harbor_trade_state.py
 +++ /dev/null
-@@ -1,434 +0,0 @@
+@@ -1,455 +0,0 @@
 -"""Saved holdings and orders for city markets."""
 -
 -from dataclasses import dataclass, field
@@ -4252,6 +4358,20 @@ index c905224..0000000
 -    message: str
 -    amount: int = 0
 -    payer: int | None = None
+-
+-
+-@dataclass(frozen=True)
+-class PurchaseAdvice:
+-    id: int
+-    turn: int
+-    key: str
+-    market: int
+-    destination: int
+-    page: str
+-    quote: str
+-    cost: int
+-    message: str
+-    detail: str
 -
 -
 -@dataclass(frozen=True)
@@ -4404,6 +4524,7 @@ index c905224..0000000
 -    warehouse: list[WarehouseLot] = field(default_factory=list)
 -    next_warehouse_id: int = 1
 -    food_agreements: list[FoodAgreement] = field(default_factory=list)
+-    purchase_advice: list[PurchaseAdvice] = field(default_factory=list)
 -    # Older saves recorded only national totals. Never assign those to a present-day venue.
 -    accounts_since: int | None = None
 -    # Rebuild resource entitlements on load and before the next economic round.
@@ -4504,6 +4625,12 @@ index c905224..0000000
 -            raise ValueError('Hosting income does not reconcile with the market accounts')
 -        if (min(self.next_listing_id, self.next_event_id) <= 0 or self.last_listing_round < -1
 -                or not 0 <= self.notice_read_id < self.next_event_id
+-                or len({row.key for row in self.purchase_advice}) != len(self.purchase_advice)
+-                or len({row.id for row in self.market_events} | {row.id for row in self.purchase_advice})
+-                != len(self.market_events) + len(self.purchase_advice)
+-                or any(not 0 < row.id < self.next_event_id or min(row.turn, row.market, row.destination, row.cost) < 0
+-                       or row.page not in ('shop', 'food') or not row.key or len(row.quote) != 32
+-                       for row in self.purchase_advice)
 -                or len({o.id for o in self.listings}) != len(self.listings)
 -                or len({(o.owner, o.market, o.side, o.city, o.resource) for o in self.listings}) != len(self.listings)
 -                or any(not 0 < o.id < self.next_listing_id or not valid_owner(o.owner) or not valid_owner(o.market_owner)
@@ -5076,10 +5203,9 @@ index a9564bb..0d9bd45 100644
          game.players[player.civilization] = player
          cities = [city for city in game.cities if city.owner == player.civilization]
 diff --git b/C7/openciv3/savegame.py a/C7/openciv3/savegame.py
-index bc7128c..72d1f9f 100644
 --- b/C7/openciv3/savegame.py
 +++ a/C7/openciv3/savegame.py
-@@ -77,36 +77,11 @@ def dumps(controller: TurnController) -> bytes:
+@@ -77,36 +77,11 @@
      snapshot = Snapshot(game, cast(RandomState, controller.rng.getstate()),
                          controller.ai.plans, controller.ai.strategy_updates, turn, ai_aggressiveness)
      payload = encode(snapshot)
@@ -5120,7 +5246,7 @@ index bc7128c..72d1f9f 100644
          for field in ('experimental', 'reputation', 'loans', 'war_memories'):
              diplomacy.pop(field)
      envelope: dict[str, object] = {'format': FORMAT, 'version': version, 'snapshot': payload}
-@@ -196,85 +171,17 @@ def loads(raw: bytes, *, allow_experimental: bool = False) -> TurnController:
+@@ -196,85 +171,17 @@
          saved_snapshot = _saved_members(envelope['snapshot'], 'Snapshot')
          saved_snapshot.setdefault('ai_aggressiveness', None)
          saved_game = _saved_members(saved_snapshot['game'], 'GameState')
@@ -5208,7 +5334,7 @@ index bc7128c..72d1f9f 100644
              raise ValueError('Save has inconsistent experimental rules')
          for (owner, rival), memory in game.diplomacy.war_memories.items():
              reverse = game.diplomacy.war_memories.get((rival, owner))
-@@ -319,11 +226,6 @@ def loads(raw: bytes, *, allow_experimental: bool = False) -> TurnController:
+@@ -319,11 +226,6 @@
          game.validate()
          game.diplomacy, game.players = establish_alliance_contacts(game.diplomacy, game.players)
          restore_biq_wealth(game.cities, game.scenario.rules)
@@ -5220,7 +5346,7 @@ index bc7128c..72d1f9f 100644
          rng = Random()
          rng.setstate(snapshot.random_state)
          controller = TurnController(game, rng, CivilizationAI(snapshot.plans, snapshot.strategy_updates))
-@@ -345,7 +247,6 @@ def loads(raw: bytes, *, allow_experimental: bool = False) -> TurnController:
+@@ -345,7 +247,6 @@
                      raise ValueError('Invalid policy audit in save')
                  ai.policy_audit.state = audit
                  ai.policy_audit.enforce_capacity(game)
@@ -5228,13 +5354,15 @@ index bc7128c..72d1f9f 100644
          return controller
      except (TypeError, KeyError, IndexError, AttributeError, RecursionError, UnicodeError, OverflowError) as error:
          raise ValueError('Malformed Python save') from error
-@@ -497,44 +398,6 @@ def _saved_members(value: object, tag: str) -> dict[str, object]:
+@@ -495,44 +396,6 @@
+     if not isinstance(result, dict):
+         raise ValueError(f'Invalid saved {tag} fields')
      return cast(dict[str, object], result)
- 
- 
+-
+-
 -_NEW_MARKET_FIELDS: tuple[tuple[str, object], ...] = (
 -    ('commission_turns', []), ('treasury_commissions', []), ('warehouse', []),
--    ('next_warehouse_id', 1), ('food_agreements', []),
+-    ('next_warehouse_id', 1), ('food_agreements', []), ('purchase_advice', []),
 -)
 -
 -
@@ -5268,11 +5396,9 @@ index bc7128c..72d1f9f 100644
 -            cargo = _saved_members(fields['cargo'], 'Cargo')
 -            cargo.setdefault('introduced', False)
 -            cargo.setdefault('warehouse', None)
--
--
+ 
+ 
  def _upgrade_building_unit_progress(snapshot: object) -> None:
-     game = _saved_members(_saved_members(snapshot, 'Snapshot')['game'], 'GameState')
-     cities = game['cities']
 diff --git b/C7/openciv3/tile_info.py a/C7/openciv3/tile_info.py
 index 42edd03..b93fd8b 100644
 --- b/C7/openciv3/tile_info.py
@@ -5930,3 +6056,249 @@ index 885c317..acb21c6 100644
      railroad = bool(overlays & Overlay.RAILROAD.value)
      if not overlays & Overlay.POLLUTION.value:
          if center is not None:
+diff --git b/C7/civ3_console/harbor_recommendations.py a/C7/civ3_console/harbor_recommendations.py
+deleted file mode 100644
+--- b/C7/civ3_console/harbor_recommendations.py
++++ /dev/null
+@@ -1,200 +0,0 @@
+-"""Find useful purchases in the same catalogue the player can order from."""
+-
+-from collections.abc import Iterator
+-from dataclasses import replace
+-
+-from openciv3.cities import City
+-from openciv3.game_state import GameState
+-from openciv3.harbor_trade import HarborMarket, Shipment, point
+-from openciv3.harbor_trade_state import PurchaseAdvice
+-from openciv3.production_eligibility import can_build, can_train
+-from openciv3.trade_calculator import AGREEMENT_TURNS
+-
+-from .harbor_quotes import _good, _name
+-from .harbor_shop import Listing, _identity, _venues, purchase_quotes
+-
+-type ProductionGroup = tuple[tuple[tuple[str, str], ...], tuple[Shipment, ...]]
+-
+-
+-def _production_needs(market: HarborMarket, city: City) -> dict[tuple[int, ...], list[tuple[str, str, bool]]]:
+-    game, owner = market.game, city.owner
+-    rules = game.scenario.rules
+-    network = market.network(owner)
+-    available = network.resources_available(city)
+-    known = game.players[owner].known_technologies
+-    needs: dict[tuple[int, ...], list[tuple[str, str, bool]]] = {}
+-
+-    def missing(resources: tuple[int, ...]) -> frozenset[int]:
+-        return frozenset(resource for resource in resources if resource >= 0 and not available.get(resource))
+-
+-    for i, unit in enumerate(rules.units):
+-        if (unit.unproducible or owner not in unit.available_to or unit.population_cost >= city.size
+-                or (unit.prerequisite >= 0 and unit.prerequisite not in known)):
+-            continue
+-        extra = missing(unit.required_resources)
+-        if extra and can_train(game, city, i, network=network, extra_resources=extra):
+-            needs.setdefault(tuple(sorted(extra)), []).append((f'u{i}', unit.name, city.producing_unit == i))
+-
+-    for i, building in enumerate(rules.buildings):
+-        if (building.population_cost >= city.size or building.required_advance >= 0 and building.required_advance not in known):
+-            continue
+-        extra = missing((building.required_resource1, building.required_resource2))
+-        if extra and can_build(game, city, i, network=network, hydro=market.hydro, extra_resources=extra):
+-            needs.setdefault(tuple(sorted(extra)), []).append((f'b{i}', building.name, city.producing_building == i))
+-    return needs
+-
+-
+-def _offer_line(market: HarborMarket, shipment: Shipment) -> str:
+-    cargo = shipment.cargo
+-    venue = market.markets[cargo.market].name
+-    delivery = market.cities[cargo.destination].name
+-    return (f'{_good(market, shipment)} from {_name(market, cargo.seller)} · {shipment.price.buyer_cost} gold'
+-            f' at {venue} · deliver to {delivery}.')
+-
+-
+-def _recommendation(market: HarborMarket, key: str, message: str, benefit: str,
+-                    shipments: list[Shipment]) -> PurchaseAdvice:
+-    first = shipments[0]
+-    cargo = first.cargo
+-    venue = market.markets[cargo.market]
+-    page = 'food' if cargo.resource is None else 'shop'
+-    token = _identity(market, cargo.buyer, venue, Listing('food' if page == 'food' else 'purchase', first))
+-    totals: dict[int, int] = {}
+-    for shipment in shipments:
+-        at = shipment.cargo.market
+-        totals[at] = totals.get(at, 0) + shipment.price.buyer_cost
+-    detail = [benefit, *(_offer_line(market, q) for q in shipments)]
+-    for at, total in totals.items():
+-        name = market.markets[at].name
+-        available = market.book.available(cargo.buyer, at)
+-        if total and not market.book.opened(cargo.buyer, at):
+-            detail.append(f'Make a sale or obtain local credit at {name} to fund this purchase.')
+-        elif total > available:
+-            detail.append(f'{name} needs {total - available} more available gold.')
+-    return PurchaseAdvice(0, market.game.turn, key, venue.id, cargo.destination, page, token,
+-                          sum(totals.values()), message, '\n'.join(detail))
+-
+-
+-def _growth_turns(balance: int, target: int, surplus: int) -> int | None:
+-    if balance >= target:
+-        return 1
+-    return 1 + (target - balance + surplus - 1) // surplus if surplus > 0 else None
+-
+-
+-def _food_advice(market: HarborMarket, city: City, quotes: list[Shipment]) -> PurchaseAdvice | None:
+-    wanted, balance, target = market.food_wanted(city)
+-    if not quotes or not wanted or city.disorder:
+-        return None
+-    # A recurring delivery clears before discretionary orders. Allow for the
+-    # quantities it can already supply with today's routes, stock and funds.
+-    scheduled = 0
+-    cash: dict[int, int] = {}
+-    stock: dict[int, int] = {}
+-    for agreement in market.book.food_agreements:
+-        cargo = agreement.cargo
+-        if (cargo.destination, cargo.buyer) != (city.id, city.owner) or agreement.expires <= market.game.turn:
+-            continue
+-        source = market.cities.get(cargo.source_city if cargo.source_city is not None else -1)
+-        freight = market._freight(cargo)
+-        if source is None or freight is None:
+-            continue
+-        supply = stock.get(source.id, market.exportable_food(source))
+-        funds = cash.get(cargo.market, market.book.available(city.owner, cargo.market))
+-        if (cargo.quantity <= min(wanted - scheduled, supply) and agreement.price.buyer_cost <= funds
+-                and market.funded(Shipment(cargo, agreement.price, freight, market.game.turn))):
+-            scheduled += cargo.quantity
+-            stock[source.id] = supply - cargo.quantity
+-            cash[cargo.market] = funds - agreement.price.buyer_cost
+-    balance += scheduled
+-    surplus = market.food(city).surplus
+-    before = _growth_turns(balance, target, surplus)
+-    candidates = [(after, quote) for quote in quotes if quote.cargo.quantity <= wanted - scheduled
+-                  and (after := _growth_turns(balance + quote.cargo.quantity, target, surplus)) is not None
+-                  and (before is None or after < before)]
+-    if not candidates:
+-        return None
+-    after, quote = min(candidates, key=lambda row: (row[0], row[1].rank(), row[1].cargo.quantity))
+-    place = market.markets[quote.cargo.market].name
+-    growth = 'next harvest' if after == 1 else f'in {after} harvests'
+-    if before is None:
+-        impact = f'{city.name} can grow {growth}. Growth is currently stalled at this food surplus.'
+-    else:
+-        impact = f'{city.name} can grow {growth} instead of in {before} harvests at current yields.'
+-    message = f'Buy {_good(market, quote)} for {city.name} at {place} for {quote.price.buyer_cost} gold to grow {growth}.'
+-    return _recommendation(market, f'food:{city.id}:{city.size}', message, impact, [quote])
+-
+-
+-def _recommendations(market: HarborMarket, owner: int) -> Iterator[PurchaseAdvice]:
+-    venues = {venue.id for venue in _venues(market, owner)}
+-    if not venues:
+-        return
+-    cities = market.city_lists.get(owner, [])
+-    quotes: dict[tuple[int, int | None], list[Shipment]] = {}
+-
+-    def offers(city: City, resource: int | None) -> list[Shipment]:
+-        key = city.id, resource
+-        if key not in quotes:
+-            quotes[key] = [q for q in purchase_quotes(market, city, resource)
+-                           if q.cargo.market in venues and (not q.cargo.brokered or
+-                               market.book.available(q.cargo.market_owner, q.cargo.market) >= q.price.seller_price)]
+-        return quotes[key]
+-
+-    market.refresh_leases()
+-    groups: dict[ProductionGroup, list[City]] = {}
+-    waiting: set[ProductionGroup] = set()
+-    food_advice: list[PurchaseAdvice] = []
+-    for city in cities:
+-        needs = _production_needs(market, city)
+-        if needs:
+-            linked = [site for site in cities
+-                      if market.routes.delivery(owner, point(site), point(city), domestic=True) is not None]
+-            for resources, projects in needs.items():
+-                choices = [[q for site in linked for q in offers(site, good)] for good in resources]
+-                if not all(choices):
+-                    continue
+-                group = (tuple(sorted((i, name) for i, name, _ in projects)),
+-                         tuple(min(quotes, key=Shipment.rank) for quotes in choices))
+-                groups.setdefault(group, []).append(city)
+-                if any(queued for _, _, queued in projects):
+-                    waiting.add(group)
+-        if not city.disorder and city in market.ports.get(owner, ()):
+-            food = _food_advice(market, city, offers(city, None))
+-            if food is not None:
+-                food_advice.append(food)
+-
+-    yield from sorted(food_advice, key=lambda row: -row.destination)
+-    for group in sorted(groups, key=lambda group: group in waiting):
+-        unlocked, shipments = group
+-        beneficiaries = groups[group]
+-        towns = ' and '.join(city.name for city in beneficiaries[:2])
+-        if len(beneficiaries) > 2:
+-            towns += f' and {len(beneficiaries) - 2} more'
+-        names = ', '.join(name for _, name in unlocked)
+-        places = list(dict.fromkeys(market.markets[q.cargo.market].name for q in shipments))
+-        goods = ' + '.join(_good(market, q) for q in shipments)
+-        total = sum(q.price.buyer_cost for q in shipments)
+-        message = f'Lease {goods} to unlock {names} in {towns}. {" / ".join(places)} · {total} gold.'
+-        benefit = f'Unlocks {names} in {towns} for the {AGREEMENT_TURNS}-turn lease.'
+-        key = f'production:{sorted(city.id for city in beneficiaries)}:{[i for i, _ in unlocked]}:'
+-        key += str([q.cargo.resource for q in shipments])
+-        yield _recommendation(market, key, message, benefit, list(shipments))
+-
+-
+-def refresh_purchase_advice(game: GameState) -> list[PurchaseAdvice]:
+-    book = game.harbor_trade
+-    if book is None:
+-        return []
+-    previous = {row.key: row for row in book.purchase_advice}
+-    current: list[PurchaseAdvice] = []
+-    arrivals: list[PurchaseAdvice] = []
+-    for row in _recommendations(HarborMarket(game), game.human_player):
+-        if row.key in previous:
+-            old = previous[row.key]
+-            row = replace(row, id=old.id, turn=old.turn)
+-        else:
+-            row = replace(row, id=book.next_event_id)
+-            book.next_event_id += 1
+-            arrivals.append(row)
+-        current.append(row)
+-    book.purchase_advice = current
+-    return arrivals
+diff --git b/C7/openciv3/city_labels.py a/C7/openciv3/city_labels.py
+--- b/C7/openciv3/city_labels.py
++++ a/C7/openciv3/city_labels.py
+@@ -4,12 +4,10 @@
+ from .cities import City
+ from .city_economy import city_food, city_production
+ from .city_growth import forecast_growth
+-from .city_production import queued_resource_requirements
+ from .corruption import corruption_levels
+ from .game_state import GameState
+ from .hydrology import Hydrology
+ from .rules import RuleCatalog
+-from .trade_network import TradeNetwork
+ 
+ 
+ @dataclass(frozen=True)
+@@ -51,22 +49,12 @@
+     hydro = Hydrology.from_world(game.world)
+     corruption = corruption_levels(game)
+     result = {}
+-    network: TradeNetwork | None = None
+     for city in game.cities:
+         if city_ids is not None and city.id not in city_ids:
+             continue
+         food = city_food(game, city, hydro)
+         growth = forecast_growth(game, city, food, hydro)
+         production = city_production(game, city, corruption[city.id], hydro, disorder=city.disorder or city.id in disordered)
+-        turns = production.turns
+-        population_needed = production.population_needed
+-        if game.harbor_trade is not None and city.owner == game.human_player:
+-            required = queued_resource_requirements(game, city)
+-            if required:
+-                if network is None:
+-                    network = TradeNetwork(game, owner=city.owner)
+-                if not set(required).issubset(network.resources_available(city)):
+-                    turns = population_needed = None
+-        result[city.id] = city_label(city, game.scenario.rules, growth.turns, turns,
+-                                     population_needed=population_needed)
++        result[city.id] = city_label(city, game.scenario.rules, growth.turns, production.turns,
++                                     population_needed=production.population_needed)
+     return result

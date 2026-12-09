@@ -13,18 +13,25 @@ def _push(event: MarketNotice, human: int) -> bool:
     return True
 
 
+def _purchase_kind(page: str) -> str:
+    return 'food_advice' if page == 'food' else 'production_advice'
+
+
 def advice_summary(game: GameState) -> dict[str, object]:
     book = game.harbor_trade
     if book is None:
         return {'unread': 0, 'latest_id': 0, 'summary': ''}
-    unread = [event for event in book.market_events if event.id > book.notice_read_id
-              and _push(event, game.human_player)]
+    unread = [(row.id, row.message, _purchase_kind(row.page), row.market) for row in book.purchase_advice
+              if row.id > book.notice_read_id]
+    unread.extend((event.id, event.message, event.kind, event.market) for event in book.market_events
+                  if event.id > book.notice_read_id and _push(event, game.human_player))
     if not unread:
         return {'unread': 0, 'latest_id': 0, 'summary': ''}
-    return {'unread': len(unread), 'latest_id': unread[-1].id, 'summary': unread[-1].message,
-            'venue': unread[-1].market, 'recent': [
-                {'id': event.id, 'summary': event.message, 'kind': event.kind, 'venue': event.market}
-                for event in unread[-3:]]}
+    unread.sort()
+    latest, summary, _, venue = unread[-1]
+    return {'unread': len(unread), 'latest_id': latest, 'summary': summary, 'venue': venue, 'recent': [
+        {'id': row_id, 'summary': message, 'kind': kind, 'venue': market}
+        for row_id, message, kind, market in unread[-5:]]}
 
 
 def advice_history(game: GameState, *, mark_read: bool = False) -> dict[str, object]:
@@ -38,7 +45,13 @@ def advice_history(game: GameState, *, mark_read: bool = False) -> dict[str, obj
         from openciv3.harbor_trade import HarborMarket
         from .harbor_shop import _venues
         reachable = {v.id for v in _venues(HarborMarket(game), human)}
-    rows: list[dict[str, object]] = []
+    rows: list[dict[str, object]] = [
+        dict(id=row.id, kind=_purchase_kind(row.page), label=row.message, message=row.message,
+             detail=row.detail, turn=row.turn, venue=row.market, market_id=row.market,
+             city=row.destination, page=row.page, quote=row.quote, amount=row.cost,
+             unread=row.id > book.notice_read_id)
+        for row in sorted(book.purchase_advice, key=lambda row: -row.id)
+    ]
     for event in sorted(events, key=lambda e: (-e.turn, e.kind == 'hosting_fee', -e.id)):
         city = cities.get(event.market)
         location = city.name if city is not None else 'Former market'
@@ -47,7 +60,8 @@ def advice_history(game: GameState, *, mark_read: bool = False) -> dict[str, obj
                          venue=event.market if event.market in reachable else -1, market_id=event.market,
                          city=-1, page='orders', amount=event.amount, unread=event.id > book.notice_read_id
                          and _push(event, human)))
-    if mark_read and events:
-        book.notice_read_id = max(book.notice_read_id, events[-1].id)
-    return dict(enabled=True, rows=rows, notice='', status='Arrivals, matches and fee receipts at your markets.',
+    if mark_read:
+        book.notice_read_id = max(book.notice_read_id, max((row.id for row in book.purchase_advice), default=0),
+                                  events[-1].id if events else 0)
+    return dict(enabled=True, rows=rows, notice='', status='Purchase recommendations, market matches and fee receipts.',
                 **advice_summary(game))

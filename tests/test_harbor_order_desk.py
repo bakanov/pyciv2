@@ -40,6 +40,7 @@ class StandingOrderDeskTests(unittest.TestCase):
         self.game = self.session.game
         self.city = next(c for c in self.game.cities if c.name == 'Ostia')
         self.venue, self.owner = self.city.id, self.city.owner
+        request(self.host, 'advice', mark_read=True)
 
     def sell_wines(self):
         v = advisor(self.session, city=self.venue, venue=self.venue)
@@ -265,7 +266,7 @@ class StandingOrderDeskTests(unittest.TestCase):
         self.assertFalse(public['mine'])
         self.assertFalse(public['cancellable'])
         self.assertEqual(badge(self.host)['unread'], 0)
-        self.assertEqual(request(self.host, 'advice')['rows'], [])
+        self.assertFalse(any(row['kind'] == 'posted' for row in request(self.host, 'advice')['rows']))
         self.assertIn('error', request(self.host, venue=china.id, order_action='cancel', order_id=order.id))
 
     def test_operator_authorizes_a_wholesale_fill_in_the_order_book_and_resumes_it_after_save(self):

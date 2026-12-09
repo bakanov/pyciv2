@@ -50,6 +50,19 @@ def _venues(m: HarborMarket, trader: int) -> list[City]:
                   key=lambda v: (v.owner != trader, v.name.casefold(), v.id))
 
 
+def purchase_quotes(m: HarborMarket, dest: City, resource: int | None,
+                    venue: int | None = None) -> list[Shipment]:
+    if resource is None:
+        offers = m.food_options(dest, sponsor=dest.owner, manual=True, venue=venue, include_unfunded=True)
+    else:
+        if resource not in m.resource_wanted(dest, manual=True):
+            return []
+        offers = m.options(dest, resource, 3 * m.benchmarks[resource], sponsor=dest.owner,
+                           manual=True, venue=venue, include_unfunded=True)
+    queued = {order.cargo for order in m.book.orders}
+    return [quote for quote in offers if quote.cargo not in queued]
+
+
 def _quotes(m: HarborMarket, owner: int, venue: City, dest: City | None) -> Iterator[Listing]:
     # Identical fungible deposits may represent alternative ways to sell the
     # last exportable copy. Show the best bid, then requote the remaining stock.
@@ -81,10 +94,10 @@ def _quotes(m: HarborMarket, owner: int, venue: City, dest: City | None) -> Iter
                 shipments[key] = q
 
     if dest is not None and m.routes.delivery(owner, point(venue), point(dest)) is not None:
-        for resource, value in m.resource_wanted(dest, manual=True).items():
-            add('purchase', m.options(dest, resource, value, sponsor=owner, manual=True, venue=venue.id, include_unfunded=True))
+        for resource in m.resource_wanted(dest, manual=True):
+            add('purchase', purchase_quotes(m, dest, resource, venue.id))
         if dest in m.ports.get(owner, ()):
-            add('food', m.food_options(dest, sponsor=owner, manual=True, venue=venue.id, include_unfunded=True))
+            add('food', purchase_quotes(m, dest, None, venue.id))
 
     for foreign, cities in m.city_lists.items():
         if foreign == owner or m.book.available(foreign, venue.id) <= 0 or not m.routes.can_deal(foreign, venue.owner):

@@ -4,10 +4,12 @@ from dataclasses import dataclass
 from .cities import City
 from .city_economy import city_food, city_production
 from .city_growth import forecast_growth
+from .city_production import queued_resource_requirements
 from .corruption import corruption_levels
 from .game_state import GameState
 from .hydrology import Hydrology
 from .rules import RuleCatalog
+from .trade_network import TradeNetwork
 
 
 @dataclass(frozen=True)
@@ -49,12 +51,22 @@ def city_labels(game: GameState, *, disordered: frozenset[int] = frozenset(),
     hydro = Hydrology.from_world(game.world)
     corruption = corruption_levels(game)
     result = {}
+    network: TradeNetwork | None = None
     for city in game.cities:
         if city_ids is not None and city.id not in city_ids:
             continue
         food = city_food(game, city, hydro)
         growth = forecast_growth(game, city, food, hydro)
         production = city_production(game, city, corruption[city.id], hydro, disorder=city.disorder or city.id in disordered)
-        result[city.id] = city_label(city, game.scenario.rules, growth.turns, production.turns,
-                                     population_needed=production.population_needed)
+        turns = production.turns
+        population_needed = production.population_needed
+        if game.harbor_trade is not None and city.owner == game.human_player:
+            required = queued_resource_requirements(game, city)
+            if required:
+                if network is None:
+                    network = TradeNetwork(game, owner=city.owner)
+                if not set(required).issubset(network.resources_available(city)):
+                    turns = population_needed = None
+        result[city.id] = city_label(city, game.scenario.rules, growth.turns, turns,
+                                     population_needed=population_needed)
     return result

@@ -499,7 +499,7 @@ def _saved_members(value: object, tag: str) -> dict[str, object]:
 
 _NEW_MARKET_FIELDS: tuple[tuple[str, object], ...] = (
     ('commission_turns', []), ('treasury_commissions', []), ('warehouse', []),
-    ('next_warehouse_id', 1), ('food_agreements', []),
+    ('next_warehouse_id', 1), ('food_agreements', []), ('purchase_advice', []),
 )
 
 

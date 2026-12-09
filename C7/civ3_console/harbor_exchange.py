@@ -172,8 +172,11 @@ def exchange(session: ConsoleSession, page: str, selected: int = -1, accept: str
         raise ValueError('Open Market orders to place or cancel a listing.')
     if page == 'advice':
         from .harbor_advice import advice_history
+        from .harbor_recommendations import refresh_purchase_advice
         if accept:
             raise ValueError('Trade advice has no quote to accept.')
+        if _editable(session):
+            refresh_purchase_advice(game)
         return advice_history(game, mark_read=request.get('mark_read') is True)
     market = HarborMarket(game)
     book = market.book

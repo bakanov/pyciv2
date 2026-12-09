@@ -81,6 +81,20 @@ class MarketNotice:
 
 
 @dataclass(frozen=True)
+class PurchaseAdvice:
+    id: int
+    turn: int
+    key: str
+    market: int
+    destination: int
+    page: str
+    quote: str
+    cost: int
+    message: str
+    detail: str
+
+
+@dataclass(frozen=True)
 class ResourceCommission:
     market: int
     operator: int
@@ -230,6 +244,7 @@ class HarborTrade:
     warehouse: list[WarehouseLot] = field(default_factory=list)
     next_warehouse_id: int = 1
     food_agreements: list[FoodAgreement] = field(default_factory=list)
+    purchase_advice: list[PurchaseAdvice] = field(default_factory=list)
     # Older saves recorded only national totals. Never assign those to a present-day venue.
     accounts_since: int | None = None
     # Rebuild resource entitlements on load and before the next economic round.
@@ -330,6 +345,12 @@ class HarborTrade:
             raise ValueError('Hosting income does not reconcile with the market accounts')
         if (min(self.next_listing_id, self.next_event_id) <= 0 or self.last_listing_round < -1
                 or not 0 <= self.notice_read_id < self.next_event_id
+                or len({row.key for row in self.purchase_advice}) != len(self.purchase_advice)
+                or len({row.id for row in self.market_events} | {row.id for row in self.purchase_advice})
+                != len(self.market_events) + len(self.purchase_advice)
+                or any(not 0 < row.id < self.next_event_id or min(row.turn, row.market, row.destination, row.cost) < 0
+                       or row.page not in ('shop', 'food') or not row.key or len(row.quote) != 32
+                       for row in self.purchase_advice)
                 or len({o.id for o in self.listings}) != len(self.listings)
                 or len({(o.owner, o.market, o.side, o.city, o.resource) for o in self.listings}) != len(self.listings)
                 or any(not 0 < o.id < self.next_listing_id or not valid_owner(o.owner) or not valid_owner(o.market_owner)

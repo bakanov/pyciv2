@@ -189,7 +189,7 @@ func fetch(extra := {}) -> void:
         populate_cities()
     else:
         _account.text = "Trade dispatches"
-        _guide.text = "Select a dispatch to see its terms and visit the market."
+        _guide.text = "Select a recommendation or dispatch to see its terms and visit the market."
     _list.clear()
     for row: Dictionary in response.get("rows", []):
         var caption := str(row.get("label", ""))
@@ -297,7 +297,8 @@ func select_row(index: int) -> void:
         _row_action.text = "Authorize resale" if fillable else "Cancel listing"
         _row_action.disabled = not (fillable or bool(_selection.get("cancellable", false)))
     else:
-        _row_action.text = "View order book" if str(_selection.get("page", "shop")) == "orders" else "Open market"
+        _row_action.text = "Open recommended offer" if _selection.has("quote") else (
+            "View order book" if str(_selection.get("page", "shop")) == "orders" else "Open market")
         _row_action.disabled = int(_selection.get("venue", -1)) < 0
 
 
@@ -307,4 +308,5 @@ func row_action() -> void:
         var action := "fill" if bool(_selection.get("fillable", false)) else "cancel"
         fetch({"order_action":action, "order_id":_selection.id})
     else:
-        _navigate.call(str(_selection.get("page", "shop")), int(_selection.get("city", -1)), int(_selection.get("venue", -1)))
+        _navigate.call(str(_selection.get("page", "shop")), int(_selection.get("city", -1)),
+            int(_selection.get("venue", -1)), str(_selection.get("quote", "")))

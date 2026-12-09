@@ -2661,6 +2661,11 @@ def city_interface_with_art(session: ConsoleSession, city_id: int, pedia: PediaI
         production_icon = building.icon_row if building.icon_row >= 0 else pedia.building_row(
             building.civilopedia_entry, city.producing_building)
         production_index = city.producing_building
+    missing: list[str] = []
+    if game.harbor_trade is not None:
+        from openciv3.city_production import queued_resource_requirements
+        missing = [rules.resources[index].name for index in queued_resource_requirements(game, city)
+                   if not resources.get(index)]
     request = CityRequest(city.id, game.turn)
     options = session.cities.options(request)
     labels = session.cities.production_labels(request, options)
@@ -2716,7 +2721,8 @@ def city_interface_with_art(session: ConsoleSession, city_id: int, pedia: PediaI
             "name": production_name, "kind": production_kind, "icon": production_icon,
             "index": production_index, "art": production_art,
             "gross": production.gross, "useful": production.useful, "lost": production.lost,
-            "stored": city.shields_stored, "cost": production.cost, "turns": production.turns,
+            "stored": city.shields_stored, "cost": production.cost, "turns": None if missing else production.turns,
+            "missing_resources": missing,
             "population_needed": production.population_needed,
         },
         "production_choices": choices,

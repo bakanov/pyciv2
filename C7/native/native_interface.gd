@@ -415,10 +415,10 @@ func show_advisors() -> void:
     menu.action(menu.footer, "Back", show_game_menu)
 
 
-func show_harbor_exchange(city_id := -1, page := "shop", return_to := "menu", venue_id := -1, origin_city := -1) -> void:
+func show_harbor_exchange(city_id := -1, page := "shop", return_to := "menu", venue_id := -1, origin_city := -1, quote := "") -> void:
     var origin := city_id if origin_city < 0 else origin_city
-    var switch_desk := func(desk: String, destination: int, venue: int):
-        show_harbor_exchange(destination, desk, return_to, venue, origin)
+    var switch_desk := func(desk: String, destination: int, venue: int, offer := ""):
+        show_harbor_exchange(destination, desk, return_to, venue, origin, offer)
     var query := func(request: String): return shell.game.advisor_interface("harbor-exchange", request)
     var changed := func(): shell.refresh_unit_hud()
     var heading := "Market orders" if page == "orders" else ("Trade advisor" if page == "advice" else "Harbor Exchange")
@@ -435,7 +435,7 @@ func show_harbor_exchange(city_id := -1, page := "shop", return_to := "menu", ve
     else:
         var panel := HARBOR_MARKETPLACE.new()
         menu.body.add_child(panel)
-        panel.build(menu, self, query, changed, switch_desk, city_id, venue_id, page == "food")
+        panel.build(menu, self, query, changed, switch_desk, city_id, venue_id, page == "food", quote)
     var close: Button
     if return_to == "city":
         close = menu.action(menu.footer, "Back to city", shell.open_domestic_city.bind(origin))

@@ -78,7 +78,7 @@ func picker(parent: Control, tag: String, tip: String) -> OptionButton:
 
 
 func build(menu: CenterContainer, interface: Control, query: Callable, changed: Callable,
-        switch_desk: Callable, city_id := -1, venue_id := -1, food_first := false) -> void:
+        switch_desk: Callable, city_id := -1, venue_id := -1, food_first := false, quote := "") -> void:
     name = "HarborMarketplace"
     _menu = menu
     _art = ART.new(interface)
@@ -216,7 +216,20 @@ func build(menu: CenterContainer, interface: Control, query: Callable, changed: 
     _menu.resized.connect(resize_board)
     resize_board()
     refresh_market()
-    _venue_picker.grab_focus.call_deferred()
+    if quote.is_empty():
+        _venue_picker.grab_focus.call_deferred()
+    else:
+        open_recommended_offer.call_deferred(quote)
+
+
+func open_recommended_offer(quote: String) -> void:
+    for i in _buy.item_count:
+        if str(_buy.get_item_metadata(i).get("id", "")) == quote:
+            select_offer(false, i)
+            _buy.ensure_current_is_visible()
+            _buy.grab_focus()
+            return
+    show_notice("The recommended quote changed. Choose a current offer.", true)
 
 
 func add_tray(selling: bool) -> void:
