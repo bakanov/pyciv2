@@ -1455,10 +1455,10 @@ index 3d84a09..1a59984 100644
      for resource in resource_draws(world, camera, game.scenario.rules.resources,
                                     game.players[game.human_player].known_technologies, knowledge.known,
 diff --git b/C7/civ3_console/reference_host.py a/C7/civ3_console/reference_host.py
-index 65ed34f..5f0ce7f 100644
+index f941f8b..5f0ce7f 100644
 --- b/C7/civ3_console/reference_host.py
 +++ a/C7/civ3_console/reference_host.py
-@@ -31,13 +31,11 @@ class ReferenceHost:
+@@ -31,12 +31,11 @@ class ReferenceHost:
          self.media: UnitMedia | None = None
          self.settings = Settings(Path("C7.ini"))
          self.experimental_ai = os.environ.get('OPENCIV3_EXPERIMENTAL_AI') == '1'
@@ -1467,23 +1467,22 @@ index 65ed34f..5f0ce7f 100644
              self.settings.set("locations", "civ3InstallDir", media_root)
          self.textures: dict[str, str] = {}
  
--    def configure_session(self, session: ConsoleSession, *, new_game: bool = False,
--                          merchant_charter: bool = True) -> ConsoleSession:
+-    def configure_session(self, session: ConsoleSession, *, new_game: bool = False) -> ConsoleSession:
 +    def configure_session(self, session: ConsoleSession) -> ConsoleSession:
          if self.experimental_ai:
              from civ3_ai.experimental_ai import enable_experimental_ai
              from civ3_ai.league_ai import LeagueCivilizationAI
-@@ -49,9 +47,6 @@ class ReferenceHost:
+@@ -48,9 +47,6 @@ class ReferenceHost:
                  except ValueError:
                      level = Aggressiveness.BALANCED
                  enable_experimental_ai(session.controller, aggressiveness=level)
 -        if self.harbor_trade and new_game:
 -            from openciv3.harbor_trade import enable_harbor_trade
--            enable_harbor_trade(session.game, human_merchant=merchant_charter)
+-            enable_harbor_trade(session.game)
          return session
  
      def ai_aggressiveness(self, session: ConsoleSession, requested: str) -> str:
-@@ -131,8 +126,7 @@ class ReferenceHost:
+@@ -130,8 +126,7 @@ class ReferenceHost:
          definition = self.scenario
          if definition is None:
              raise ValueError("Choose a scenario first")
@@ -1493,12 +1492,11 @@ index 65ed34f..5f0ce7f 100644
          self.media = self.prepare_media(definition)
          self.textures.clear()
          self.session = session
-@@ -173,15 +167,14 @@ class ReferenceHost:
+@@ -172,14 +167,14 @@ class ReferenceHost:
                  plan["barbarians"], plan["opponents"], plan["domination"], plan["conquest"],
                  plan.get("classic_pacing", False),
              )
--            session, message = api.advance(self.configure_session(
--                api.session_from_world(game), new_game=True, merchant_charter=bool(plan.get('merchant_charter', True))))
+-            session, message = api.advance(self.configure_session(api.session_from_world(game), new_game=True))
 +            session, message = api.advance(self.configure_session(api.session_from_world(game)))
              self.media = self.prepare_media(definition)
              self.textures.clear()
@@ -1511,7 +1509,7 @@ index 65ed34f..5f0ce7f 100644
              session, _ = api.execute(session, "select 0")
              session, founded = api.execute(session, f"found {civilization}")
              session, research = api.execute(session, "research Pottery")
-@@ -250,15 +243,6 @@ class ReferenceHost:
+@@ -248,15 +243,6 @@ class ReferenceHost:
          if operation == "victory_interface":
              return api.victory_interface(session)
          if operation == "advisor_interface":
@@ -3183,10 +3181,10 @@ index 0d8557b..0000000
 -        return result, border_result
 diff --git b/C7/openciv3/harbor_trade.py a/C7/openciv3/harbor_trade.py
 deleted file mode 100644
-index 39a1e19..0000000
+index 26c57c4..0000000
 --- b/C7/openciv3/harbor_trade.py
 +++ /dev/null
-@@ -1,983 +0,0 @@
+@@ -1,981 +0,0 @@
 -"""Clear cargo at city markets and apply resource leases and fresh food."""
 -
 -from dataclasses import dataclass, replace
@@ -3220,21 +3218,19 @@ index 39a1e19..0000000
 -LEASE_TURNS = AGREEMENT_TURNS
 -
 -
--def enable_harbor_trade(game: GameState, *, human_merchant: bool = True) -> None:
+-def enable_harbor_trade(game: GameState) -> None:
 -    from .trade_infrastructure import install_trade_infrastructure
 -
 -    install_trade_infrastructure(game)
 -    if game.harbor_trade is not None:
 -        return
 -    seats = [p.civilization for p in game.players if p.included and not p.defeated and not p.barbarian]
+-    charter_count = max(1, len(seats) // 8)
 -    Random(game.seed ^ 0x484152424F52).shuffle(seats)
--    limit = min(4, max(1, (len(seats) + 5) // 6), max(1, len(seats) - 1))
--    if human_merchant and game.human_player in seats:
+-    if game.human_player in seats:
 -        seats.remove(game.human_player)
 -        seats.insert(0, game.human_player)
--    elif game.human_player in seats:
--        seats.remove(game.human_player)
--    game.harbor_trade = HarborTrade(frozenset(seats[:limit]))
+-    game.harbor_trade = HarborTrade(frozenset(seats[:charter_count]))
 -
 -
 -@dataclass(frozen=True)
@@ -4172,7 +4168,7 @@ index 39a1e19..0000000
 -                fund_credit(markets, quotes[0])
 diff --git b/C7/openciv3/harbor_trade_state.py a/C7/openciv3/harbor_trade_state.py
 deleted file mode 100644
-index 163c826..0000000
+index c905224..0000000
 --- b/C7/openciv3/harbor_trade_state.py
 +++ /dev/null
 @@ -1,434 +0,0 @@
@@ -4535,7 +4531,7 @@ index 163c826..0000000
 -                or any(min(market, turn) < 0 or not valid_owner(owner) or amount <= 0
 -                       for (market, owner, turn), amount in self.hosting_income.items())):
 -            raise ValueError('Invalid standing market orders or hosting ledger')
--        if (len(self.merchants) > 4 or any(not valid_owner(owner) for owner in self.merchants)
+-        if (any(not valid_owner(owner) for owner in self.merchants)
 -                or any(lease.expires <= 0 or lease.cargo.resource is None or lease.cargo.quantity != 1
 -                       or not valid_cargo(lease.cargo) for lease in self.leases)
 -                or any(min(order.price_limit, order.wholesale_limit) < 0 or not valid_owner(order.sponsor)

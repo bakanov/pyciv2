@@ -52,6 +52,10 @@ gold more than the cheapest delivery from another civilization.
 
 ## Starting positions and opponents
 
+New campaigns assign one merchant charter per eight active civilizations,
+with a minimum of one. The human player holds the first charter. The world
+seed determines which AI civilizations receive any additional charters.
+
 **Play Merchant Coast** loads [the playable opening](scenarios/Merchant-Coast.c7py).
 It can be rebuilt with `(cd C7 && python3 -m civ3_console.merchant_coast ../scenarios/Merchant-Coast.c7py)`.
 Deposits at each of the four civilizations give the starter a broad trade

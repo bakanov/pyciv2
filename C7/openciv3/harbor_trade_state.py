@@ -357,7 +357,7 @@ class HarborTrade:
                 or any(min(market, turn) < 0 or not valid_owner(owner) or amount <= 0
                        for (market, owner, turn), amount in self.hosting_income.items())):
             raise ValueError('Invalid standing market orders or hosting ledger')
-        if (len(self.merchants) > 4 or any(not valid_owner(owner) for owner in self.merchants)
+        if (any(not valid_owner(owner) for owner in self.merchants)
                 or any(lease.expires <= 0 or lease.cargo.resource is None or lease.cargo.quantity != 1
                        or not valid_cargo(lease.cargo) for lease in self.leases)
                 or any(min(order.price_limit, order.wholesale_limit) < 0 or not valid_owner(order.sponsor)

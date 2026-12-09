@@ -31,21 +31,19 @@ from .unit_rules import UnitDomain
 LEASE_TURNS = AGREEMENT_TURNS
 
 
-def enable_harbor_trade(game: GameState, *, human_merchant: bool = True) -> None:
+def enable_harbor_trade(game: GameState) -> None:
     from .trade_infrastructure import install_trade_infrastructure
 
     install_trade_infrastructure(game)
     if game.harbor_trade is not None:
         return
     seats = [p.civilization for p in game.players if p.included and not p.defeated and not p.barbarian]
+    charter_count = max(1, len(seats) // 8)
     Random(game.seed ^ 0x484152424F52).shuffle(seats)
-    limit = min(4, max(1, (len(seats) + 5) // 6), max(1, len(seats) - 1))
-    if human_merchant and game.human_player in seats:
+    if game.human_player in seats:
         seats.remove(game.human_player)
         seats.insert(0, game.human_player)
-    elif game.human_player in seats:
-        seats.remove(game.human_player)
-    game.harbor_trade = HarborTrade(frozenset(seats[:limit]))
+    game.harbor_trade = HarborTrade(frozenset(seats[:charter_count]))
 
 
 @dataclass(frozen=True)

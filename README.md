@@ -102,8 +102,9 @@ Open **Exchange** from the map toolbar or press **Ctrl+T**. In Ostia, sell a
 surplus Wines lease to fund the local account. You can compare delivered Iron
 prices, place bids or offers in your own market, arrange food deliveries, and
 follow orders in the trade advisor. Charter holders also have access to credit
-and warehouse resale. In a new world, **Start with a merchant charter** assigns
-one of the available charters to the player.
+and warehouse resale. New campaigns reserve the first merchant charter for you.
+One in eight participating civilizations receives a charter, rounded down with
+a minimum of one.
 
 Construction unlocks Cobblestone Roads. Workers can turn them into railroads
 with Steam Power and the required resources. Land freight needs active Right

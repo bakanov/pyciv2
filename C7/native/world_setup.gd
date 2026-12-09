@@ -258,12 +258,6 @@ func show_players() -> void:
     var levels: Array = options[1]
     var player := choice(frame.body, "Civilization", nations, nations.find(settings.get_value("players", "civilization", "Rome")))
     var difficulty := choice(frame.body, "Difficulty", levels, levels.find(settings.get_value("players", "difficulty", "Regent")))
-    var charter := CheckButton.new()
-    charter.name = "MerchantCharter"
-    charter.text = "Start with a merchant charter"
-    charter.button_pressed = true
-    charter.visible = OS.get_environment("OPENCIV3_HARBOR_TRADE") == "1"
-    frame.body.add_child(charter)
     var rules := HBoxContainer.new()
     frame.body.add_child(rules)
     var domination := CheckButton.new()
@@ -318,8 +312,6 @@ func show_players() -> void:
         plan.merge({"civilization": player.get_item_text(player.selected),
             "difficulty": difficulty.get_item_text(difficulty.selected), "opponents": selected_opponents,
             "domination": domination.button_pressed, "conquest": conquest.button_pressed}, true)
-        if charter.visible:
-            plan["merchant_charter"] = charter.button_pressed
         begin_generation(plan)
     )
     start.name = "StartWorld"

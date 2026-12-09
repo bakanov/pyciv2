@@ -288,15 +288,26 @@ class HarborTradeTests(unittest.TestCase):
         game.diplomacy.relationships[first.owner, 3] = Relationship(at_war=True)
         self.assertIsNone(HarborRoutes(game).delivery(first.owner, point(second), point(first)))
 
-    def test_merchant_charter_uses_a_seeded_minority(self):
-        game = city_chart()
-        game.harbor_trade = None
-        enable_harbor_trade(game, human_merchant=True)
-        selected = game.harbor_trade.merchants
-        self.assertEqual(selected, {game.human_player})
-        game.harbor_trade = None
-        enable_harbor_trade(game, human_merchant=False)
-        self.assertNotIn(game.human_player, game.harbor_trade.merchants)
+    def test_merchant_charters_use_one_eighth_of_active_civilizations_and_include_the_player(self):
+        for participants, expected in ((1, 1), (7, 1), (8, 1), (15, 1), (16, 2), (24, 3), (40, 5)):
+            with self.subTest(participants=participants):
+                game = city_chart()
+                game.players[1].included = False
+                game.players[3].defeated = True
+                human = game.players[game.human_player]
+                opponents = range(len(game.players), len(game.players) + participants - 1)
+                game.players.extend(replace(human, civilization=owner, human=False) for owner in opponents)
+                game.harbor_trade = None
+                enable_harbor_trade(game)
+                merchants = game.harbor_trade.merchants
+                self.assertEqual(len(merchants), expected)
+                self.assertIn(human.civilization, merchants)
+                self.assertLessEqual(merchants, {human.civilization, *opponents})
+                game.harbor_trade.validate(len(game.players), len(game.scenario.rules.resources))
+
+                game.harbor_trade = None
+                enable_harbor_trade(game)
+                self.assertEqual(game.harbor_trade.merchants, merchants)
 
 
 if __name__ == '__main__':

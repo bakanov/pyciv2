@@ -36,8 +36,7 @@ class ReferenceHost:
             self.settings.set("locations", "civ3InstallDir", media_root)
         self.textures: dict[str, str] = {}
 
-    def configure_session(self, session: ConsoleSession, *, new_game: bool = False,
-                          merchant_charter: bool = True) -> ConsoleSession:
+    def configure_session(self, session: ConsoleSession, *, new_game: bool = False) -> ConsoleSession:
         if self.experimental_ai:
             from civ3_ai.experimental_ai import enable_experimental_ai
             from civ3_ai.league_ai import LeagueCivilizationAI
@@ -51,7 +50,7 @@ class ReferenceHost:
                 enable_experimental_ai(session.controller, aggressiveness=level)
         if self.harbor_trade and new_game:
             from openciv3.harbor_trade import enable_harbor_trade
-            enable_harbor_trade(session.game, human_merchant=merchant_charter)
+            enable_harbor_trade(session.game)
         return session
 
     def ai_aggressiveness(self, session: ConsoleSession, requested: str) -> str:
@@ -173,8 +172,7 @@ class ReferenceHost:
                 plan["barbarians"], plan["opponents"], plan["domination"], plan["conquest"],
                 plan.get("classic_pacing", False),
             )
-            session, message = api.advance(self.configure_session(
-                api.session_from_world(game), new_game=True, merchant_charter=bool(plan.get('merchant_charter', True))))
+            session, message = api.advance(self.configure_session(api.session_from_world(game), new_game=True))
             self.media = self.prepare_media(definition)
             self.textures.clear()
             self.session = session
