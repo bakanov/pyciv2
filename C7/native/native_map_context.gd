@@ -201,13 +201,9 @@ func show_map_production(city: int, turn: int) -> void:
     popup.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
     add_child(popup)
     var picker: Panel = shell.native_interface.create_production_picker(popup, data,
-        func(city_id: int, choice: String):
+        func(city_id: int, choice_turn: int, choice: Dictionary):
             popup.hide()
-            if current_city(city_id, turn).is_empty():
-                return
-            var result: String = shell.game.choose_city_production(city_id, choice)
-            if result.begins_with("Native command error: "):
-                show_notice(result.trim_prefix("Native command error: "))
+            shell.choose_city_production(city_id, choice_turn, choice, true)
     )
     picker.get_node("Heading").text = "Change production  ·  " + str(data.name)
     popup.popup_hide.connect(popup.queue_free)

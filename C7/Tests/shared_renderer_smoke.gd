@@ -179,11 +179,11 @@ func run() -> void:
     var city: Variant = JSON.parse_string(game.city_interface(0))
     if not check(city is Dictionary and city.name == "Rome", "City snapshot unavailable"):
         return
-    var settler := ""
+    var settler: Dictionary = {}
     for choice in city.production_choices:
         if choice.name == "Settler":
-            settler = choice.turns
-    if not check(settler == "needs population 3", "Settler forecast should show the required population"):
+            settler = choice
+    if not check(settler.get("turns") == "needs population 3", "Settler forecast should show the required population"):
         return
     var frame: Array = game.city_map_data(0)
     if not check(frame.size() == 4 and frame[0].size() > 0 and frame[0].size() % 16 == 0,
@@ -197,8 +197,8 @@ func run() -> void:
     if not check(not city_atlas.is_empty() and not city_atlas.ends_with("WALL.pcx"),
             "Rome should use the unwalled town atlas before constructing Walls"):
         return
-    var original_production: String = city.production.name
-    shell.choose_city_production(0, "Settler")
+    var original_production: Dictionary = city.production
+    shell.choose_city_production(0, int(city.turn), settler)
     await settle()
     var estimate := shell.native_interface.find_child("CityProductionEstimate", true, false) as Label
     if not check(estimate != null and estimate.text == "Needs population 3",
@@ -210,7 +210,7 @@ func run() -> void:
         if not check(root.get_texture().get_image().save_png(output.get_basename() + "-population.png") == OK,
                 "Could not capture the Settler population requirement"):
             return
-    shell.choose_city_production(0, original_production)
+    shell.choose_city_production(0, int(city.turn), original_production)
     await settle()
     if not output.is_empty() and DisplayServer.get_name() != "headless":
         await process_frame

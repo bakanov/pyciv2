@@ -1,5 +1,5 @@
 """Human city production commands with turn and ownership validation."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from .cities import City, Resident
@@ -13,6 +13,7 @@ from .hurry_production import HurryQuote, hurry_quote, hurry_production_state
 from .production_eligibility import can_build, can_train
 from .trade_network import TradeNetwork
 from .turn_controller import TurnController
+from .unit_rules import UnitStrategy
 
 
 @dataclass(frozen=True)
@@ -82,9 +83,21 @@ class HumanCities:
         game = self.controller.game
         network = TradeNetwork(game, owner=city.owner)
         hydro = Hydrology.from_world(game.world)
-        units = tuple(ProductionOption('unit', index, unit.name)
-                      for index, unit in enumerate(game.scenario.rules.units)
-                      if can_train(game, city, index, network=network))
+        units: list[ProductionOption] = []
+        prototypes = game.scenario.rules.units
+        gameplay_strategies = UnitStrategy.TERRAFORM | UnitStrategy.FLAG
+        by_name: dict[str, list[int]] = {}
+        for index, unit in enumerate(prototypes):
+            if not can_train(game, city, index, network=network):
+                continue
+            previous = by_name.get(unit.name, [])
+            # BIQ data can repeat a unit so the AI can build it for different roles.
+            if any((prototypes[other].strategies & gameplay_strategies) == (unit.strategies & gameplay_strategies)
+                   and replace(prototypes[other], strategies=unit.strategies, other_strategy=unit.other_strategy) == unit
+                   for other in previous):
+                continue
+            by_name[unit.name] = [*previous, index]
+            units.append(ProductionOption('unit', index, unit.name))
         buildings = tuple(ProductionOption('building', index, building.name)
                           for index, building in enumerate(game.scenario.rules.buildings)
                           if can_build(game, city, index, network=network, hydro=hydro))

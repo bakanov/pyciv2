@@ -3,7 +3,7 @@ import unittest
 
 from openciv3.game_state import GameState
 from openciv3.production_eligibility import can_train, select_unit
-from openciv3.unit_rules import UnitAbility, UnitDomain
+from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder
 import test_game_state
 import test_cities
 
@@ -52,6 +52,35 @@ class UnitProductionTests(unittest.TestCase):
             replace(unit, name='Future', prerequisite=99), replace(unit, name='Unique', upgrade_to=2)))
         self.assertFalse(can_train(game, city, 0))
         self.assertTrue(can_train(game, city, 3))
+
+    def test_writing_replaces_nomad_with_settler_when_the_worker_line_later_merges(self):
+        game, city, unit = self.fixture()
+        common = replace(unit, available_to=(city.owner, city.owner + 1), orders=UnitOrder.BUILD_CITY)
+        game.scenario.rules = replace(game.scenario.rules, units=(
+            replace(common, name='Settler', prerequisite=99, upgrade_to=2),
+            replace(common, name='Worker', prerequisite=99, orders=UnitOrder.BUILD_ROAD, upgrade_to=3),
+            replace(common, name='Engineer', prerequisite=100, upgrade_to=3),
+            replace(common, name='Droid', prerequisite=101),
+            replace(common, name='Nomad', upgrade_to=0),
+            replace(common, name='Settler Wagon', prerequisite=102, upgrade_to=2),
+        ))
+        self.assertTrue(can_train(game, city, 4))
+        self.assertFalse(can_train(game, city, 0))
+        game.players[city.owner].known_technologies.add(99)
+        self.assertTrue(can_train(game, city, 1))
+        self.assertTrue(can_train(game, city, 0))
+        self.assertFalse(can_train(game, city, 4))
+        game.players[city.owner].known_technologies.add(102)
+        self.assertTrue(can_train(game, city, 5))
+        self.assertTrue(can_train(game, city, 0))
+
+    def test_untrainable_upgrades_do_not_hide_the_founder(self):
+        game, city, unit = self.fixture()
+        founder = replace(unit, orders=UnitOrder.BUILD_CITY, upgrade_to=1)
+        for change in ({'unproducible': True}, {'shield_cost': 0}, {'orders': UnitOrder.BUILD_ROAD}):
+            successor = replace(unit, orders=UnitOrder.BUILD_CITY)
+            game.scenario.rules = replace(game.scenario.rules, units=(founder, replace(successor, **change)))
+            self.assertTrue(can_train(game, city, 0), change)
 
     def test_upgrade_cycles_fail_without_hanging(self):
         game, city, unit = self.fixture()

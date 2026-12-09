@@ -3,11 +3,12 @@ from io import StringIO
 from random import Random
 import unittest
 
-from civ3_console.native_api import debug_units, submit_trade
+from civ3_console.native_api import debug_units, execute, submit_trade
 from civ3_console.session import ConsoleSession
 from civ3_console.terminal import run_session
 from openciv3.scenario_model import CITY_ELIMINATION
 from openciv3.turn_controller import TurnController
+from openciv3.unit_rules import UnitStrategy
 from openciv3.victory import VictoryKind
 from openciv3.victory_report import victory_report
 import test_combat
@@ -55,6 +56,29 @@ class ConsoleCampaignTests(unittest.TestCase):
         founded.execute(f"select {settler.id}")
         self.assertEqual(founded.execute("found Console City"), "Founded Console City at (10,10)")
         self.assertNotIn(settler, founded_game.units)
+
+    def test_production_menu_merges_ai_variants_and_selects_distinct_units_by_index(self):
+        game, city, controls, request = test_human_cities.HumanCityTests().fixture()
+        rules = game.scenario.rules
+        hunter = replace(rules.units[0], name='Hunter', strategies=UnitStrategy.OFFENSE, other_strategy=-1)
+        game.scenario.rules = replace(rules, units=(hunter,
+            replace(hunter, strategies=UnitStrategy.DEFENSE, other_strategy=0),
+            replace(hunter, attack=hunter.attack + 1),
+            replace(hunter, strategies=UnitStrategy.FLAG, other_strategy=0)))
+        options = [option for option in controls.options(request) if option.kind == 'unit']
+        self.assertEqual([(option.index, option.name) for option in options],
+                         [(0, 'Hunter'), (2, 'Hunter'), (3, 'Hunter')])
+        session = ConsoleSession(controls.controller)
+        prefix = f'produce-choice {city.id}'
+        for index in (2, 3, 0):
+            session, message = execute(session, f'{prefix} {request.turn} unit {index}')
+            self.assertIn('produces Hunter', message)
+            self.assertEqual(city.producing_unit, index)
+        with self.assertRaisesRegex(ValueError, 'can no longer be produced'):
+            execute(session, f'{prefix} {request.turn} unit 1')
+        with self.assertRaisesRegex(ValueError, 'current turn'):
+            execute(session, f'{prefix} {request.turn + 1} unit 2')
+        self.assertEqual(city.producing_unit, 0)
 
     def test_console_worker_job_uses_normal_rules(self) -> None:
         game, worker, controls = test_human_worker_orders.HumanWorkerOrderTests().fixture()

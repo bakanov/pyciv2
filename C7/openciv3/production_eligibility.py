@@ -9,8 +9,15 @@ from .world_grid import within_rank
 from .hydrology import Hydrology, river_edges
 from .scenario_model import REGICIDE_MODES
 from .trade_network import TradeNetwork
-from .unit_rules import UnitOrder, UnitAbility, UnitDomain
+from .unit_rules import UnitOrder, UnitAbility, UnitDomain, UnitPrototype
 from .hydrology import is_water
+
+
+def _available_for_production(game: GameState, owner: int, unit: UnitPrototype) -> bool:
+    return (not unit.unproducible and owner in unit.available_to and unit.shield_cost > 0
+            and (unit.abilities & UnitAbility.ARMY) == 0
+            and ((game.scenario.options.victory_flags & REGICIDE_MODES) == 0
+                 or (unit.abilities & UnitAbility.KING) == 0))
 
 
 def can_train(game: GameState, city: City, index: int, *, allow_lesser_units: bool | None = None,
@@ -19,9 +26,7 @@ def can_train(game: GameState, city: City, index: int, *, allow_lesser_units: bo
     if not 0 <= index < len(units):
         raise ValueError('Invalid unit index')
     unit = units[index]
-    if (unit.unproducible or city.owner not in unit.available_to or unit.shield_cost < 1
-            or unit.abilities & UnitAbility.ARMY
-            or game.scenario.options.victory_flags & REGICIDE_MODES and unit.abilities & UnitAbility.KING):
+    if not _available_for_production(game, city.owner, unit):
         return False
     center = game.world.tile_at(city.x, city.y)
     if center is None:
@@ -43,7 +48,9 @@ def can_train(game: GameState, city: City, index: int, *, allow_lesser_units: bo
         allow_lesser_units = bool(rules and rules[0].allow_lesser_unit_production)
     if allow_lesser_units:
         return True
-    return not any(city.owner in units[target].available_to and meets_requirements(target)
+    founds_cities = bool(unit.orders & UnitOrder.BUILD_CITY)
+    return not any(_available_for_production(game, city.owner, units[target]) and meets_requirements(target)
+                   and (not founds_cities or bool(units[target].orders & UnitOrder.BUILD_CITY))
                    for target in unit_upgrade_candidates(game, city.owner, index))
 
 
@@ -66,7 +73,14 @@ def unit_upgrade_candidates(game: GameState, owner: int, index: int) -> set[int]
     if not chain:
         return set()
     grandchildren = {target for direct in links[index] for target in links[direct]}
-    siblings = {target for target, upgrades in enumerate(links) if target != index and upgrades & grandchildren}
+    # Find unique replacements such as the Hwach'a. Common prototypes on
+    # other branches can converge much later without replacing one another.
+    source = units[index]
+    siblings = {target for target, upgrades in enumerate(links)
+                if target != index and upgrades & grandchildren
+                and units[target].unique_civilization == owner
+                and units[target].domain == source.domain
+                and (units[target].orders & UnitOrder.BUILD_CITY) == (source.orders & UnitOrder.BUILD_CITY)}
     return chain | siblings
 
 

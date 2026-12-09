@@ -1531,12 +1531,11 @@ func show_production() -> void:
             cities.select(cities.item_count - 1)
     var options = $CanvasLayer/AdvisorPanel/ProductionOptions
     options.clear()
-    for line in game.command("produce " + str(selected_city)).split("\n", false):
-        if line.ends_with("production options:"):
-            continue
-        var name = line.split(" [")[0].split(" · ")[0]
-        options.add_item(name)
-        options.set_item_metadata(options.item_count - 1, name)
+    var city = JSON.parse_string(game.city_interface(selected_city))
+    if city is Dictionary:
+        for choice in city.production_choices:
+            options.add_item(str(choice.name))
+            options.set_item_metadata(options.item_count - 1, {"city": city.id, "turn": city.turn, "choice": choice})
     show_advisor("produce " + str(selected_city), false)
     var hurry_cost = game.command("hurrycost " + str(selected_city))
     if not hurry_cost.begins_with("Native command error"):
@@ -1547,7 +1546,6 @@ func show_production() -> void:
     $CanvasLayer/AdvisorPanel/HurryProduction.visible = true
     var resident_options = $CanvasLayer/AdvisorPanel/ResidentOptions
     resident_options.clear()
-    var city = JSON.parse_string(game.city_interface(selected_city))
     var population: int = city.residents.size() if city is Dictionary else 0
     if selected_resident >= population:
         selected_resident = max(0, population - 1)
@@ -1582,13 +1580,17 @@ func apply_production() -> void:
     var options = $CanvasLayer/AdvisorPanel/ProductionOptions
     if options.selected < 0:
         return
-    choose_city_production(selected_city, str(options.get_item_metadata(options.selected)))
+    var selection: Dictionary = options.get_item_metadata(options.selected)
+    choose_city_production(int(selection.city), int(selection.turn), selection.choice)
 
 
-func choose_city_production(city_id: int, option: String) -> void:
-    city_feedback = ""
-    status.text = game.choose_city_production(city_id, option)
-    show_production()
+func choose_city_production(city_id: int, turn: int, option: Dictionary, from_map := false) -> void:
+    status.text = game.command("produce-choice %d %d %s %d" % [city_id, turn, str(option.kind), int(option.index)])
+    if status.text.begins_with("Native command error: "):
+        report_city_action(status.text.trim_prefix("Native command error: "), from_map)
+    elif not from_map:
+        city_feedback = ""
+        show_production()
 
 
 func select_production_menu_row(index: int) -> void:

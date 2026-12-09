@@ -463,6 +463,16 @@ class ConsoleSession:
         self.controller = controls.choose(request, matches[0])
         return f"{city.name} produces {matches[0].name}"
 
+    def produce_choice(self, identifier: int, turn: int, kind: str, index: int) -> str:
+        controls = self._city_controls()
+        request = CityRequest(identifier, turn)
+        city = controls.city(request)
+        for option in controls.options(request):
+            if option.kind == kind and option.index == index:
+                self.controller = controls.choose(request, option)
+                return f"{city.name} produces {option.name}"
+        raise ValueError("This item can no longer be produced in this city")
+
     def hurry_cost_info(self, identifier: int) -> str:
         quote = self._city_controls().hurry_cost(CityRequest(identifier, self.game.turn))
         cost = f"{quote.gold} gold" if quote.gold else f"{quote.population} population"
@@ -710,6 +720,8 @@ class ConsoleSession:
             return message
         if command == "produce" and arguments:
             return self.produce(int(arguments[0]), " ".join(arguments[1:]))
+        if command == "produce-choice" and len(arguments) == 4:
+            return self.produce_choice(int(arguments[0]), int(arguments[1]), arguments[2], int(arguments[3]))
         if command == "hurrycost" and len(arguments) == 1:
             return self.hurry_cost_info(int(arguments[0]))
         if command == "hurry" and len(arguments) == 1:

@@ -193,16 +193,24 @@ func create_production_picker(parent: Node, data: Dictionary, choose: Callable) 
     menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     menu.call("reset_choices")
     var choices: Array = data.production_choices
+    var counts := {}
+    for choice: Dictionary in choices:
+        counts[choice.name] = counts.get(choice.name, 0) + 1
     for index in range(choices.size()):
         var choice: Dictionary = choices[index]
         var estimate := "Ongoing" if choice.kind == "wealth" else str(choice.turns)
-        menu.call("add_choice", index, str(choice.name), estimate, str(choice.details), production_choice_icon(choice))
+        var details := str(choice.details)
+        var caption := str(choice.name)
+        if counts[choice.name] > 1:
+            caption = details.substr(0, details.rfind(" · ")) if details.contains(" · ") else details
+        menu.call("add_choice", index, caption, estimate, details, production_choice_icon(choice))
     menu.call("show_empty_if_needed")
     var city_id := int(data.id)
+    var turn := int(data.turn)
     menu.connect("choice_selected", func():
         var index: int = menu.call("selected_index")
         if index >= 0 and index < choices.size():
-            choose.call(city_id, str(choices[index].name))
+            choose.call(city_id, turn, choices[index])
     )
     return menu
 
