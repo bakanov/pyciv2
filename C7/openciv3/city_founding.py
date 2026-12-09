@@ -3,12 +3,13 @@ from dataclasses import replace
 from random import Random
 
 from .building_rules import BuildingEffect
-from .cities import City, CityBuilding, Resident
+from .cities import CITY_FOUNDING_LIMIT, City, CityBuilding, Resident
 from .citizen_moods import recalculate_moods_state
 from .city_culture import refresh_ownership_state
 from .city_roads import connect_city_roads
 from .corruption import corruption_levels
 from .game_state import GameState
+from .inflows import Inflow
 from civ3_ai.production_ai import choose_production, worker_production_types
 from .rules import FoliageAction
 from .unit_lifecycle import remove_unit_state
@@ -47,8 +48,10 @@ def found_city_state(game: GameState, settler: Unit, name: str, *, rng: Random, 
     tile = game.world.tile_at(settler.x, settler.y)
     assert tile is not None
     first = not any(city.owner == settler.owner for city in game.cities)
+    is_village = game.will_found_village(settler.owner)
     city = City(game.allocate_city_id(), settler.owner, name, tile.x, tile.y,
-                first, False, 1, 1, False, None, culture={settler.owner: 0})
+                first, False, 1, 1, False, None, culture={settler.owner: 0},
+                producing_inflow=Inflow.WEALTH if is_village else None, is_village=is_village)
     city.residents.append(Resident(citizen, settler.owner, city.id))
     if first:
         palace = next((index for index, building in enumerate(rules.buildings)
@@ -56,6 +59,9 @@ def found_city_state(game: GameState, settler: Unit, name: str, *, rng: Random, 
         if palace is not None:
             city.buildings.append(CityBuilding(palace, settler.owner, game.year))
     game.cities.append(city)
+    if not is_village:
+        previous = game.city_foundings.get(settler.owner, 0)
+        game.city_foundings[settler.owner] = min(CITY_FOUNDING_LIMIT, previous + 1)
     # Preserve transport overlays for the tech-gated connection callback.
     foliage = rules.terrains[tile.overlay_terrain].worker_job in (
         FoliageAction.PLANT_FOREST, FoliageAction.CLEAR_FOREST, FoliageAction.CLEAR_WETLANDS,

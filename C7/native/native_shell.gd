@@ -666,6 +666,8 @@ func refresh_unit_hud(snapshot: Variant = null) -> void:
         unit_panel.show_unit(str(data.status_text), portrait.get("base"), portrait.get("clothing"),
             portrait.get("tint", Color.WHITE))
     unit_buttons.found.disabled = not selected or not data.can_found
+    unit_buttons.found.text = "Found Village" if bool(data.get("will_found_village", false)) else "Found City"
+    unit_buttons.found.tooltip_text = unit_buttons.found.text
     unit_buttons.work.visible = bool(data.get("can_work", false)) or not str(data.get("worker_job", "")).is_empty()
     unit_buttons.work.disabled = not active or moving
     refresh_worker_buttons(active and not moving, bool(data.get("can_work", false)))

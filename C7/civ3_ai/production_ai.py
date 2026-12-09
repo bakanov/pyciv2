@@ -191,6 +191,8 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
     Selection is read-only; apply the returned choice after the caller commits.
     A scheduled review compares progress and current priorities without rerolling scores.
     """
+    if city.is_village:
+        return ProductionChoice('wealth', None, 0)
     rules = game.scenario.rules
     player = game.players[city.owner]
     automated = not game.is_human_controlled(player) and not player.barbarian
@@ -374,7 +376,7 @@ def choose_treasure_transport(game: GameState, city: City, corruption: float, *,
                               eligible: list[int] | None = None,
                               production: CityProduction | None = None) -> ProductionChoice | None:
     """Prioritize a missing transport using the ordinary production costs and prerequisites."""
-    if (game.is_human_controlled(game.players[city.owner]) or game.game_over
+    if (city.is_village or game.is_human_controlled(game.players[city.owner]) or game.game_over
             or game.scenario.flag_capture_rules is None):
         return None
     center = game.world.tile_at(city.x, city.y)

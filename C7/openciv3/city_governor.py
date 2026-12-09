@@ -20,6 +20,8 @@ def _unhappy_margin(game: GameState, city: City, corruption: float, luxuries: in
 def plan_city_happiness(game: GameState, city: City, corruption: float, luxuries: int,
                         hydro: Hydrology) -> tuple[City, bool]:
     """Return a feasible assignment and whether disorder is still forecast."""
+    if city.is_village:
+        return city, False
     margin = _unhappy_margin(game, city, corruption, luxuries, hydro)
     if margin <= 0:
         return city, False

@@ -39,14 +39,18 @@ func show_special_orders(interface: Control, report: Dictionary) -> void:
 
 
 func show_confirmation(interface: Control, action: String, job: int, quote: Dictionary, point: Vector2i) -> void:
+    var village := action == "found" and bool(quote.get("is_village", false))
     var caption: String = {
-        "found": "Found City", "disband": "Disband Unit", "work": "Replace Improvement", "stop": "Stop Work",
+        "found": "Found Village" if village else "Found City",
+        "disband": "Disband Unit", "work": "Replace Improvement", "stop": "Stop Work",
     }[action]
     var menu: CenterContainer = interface.menu_frame(caption, 408.0)
     var name_input: LineEdit
     match action:
         "found":
-            menu.body.add_child(menu.label("City name"))
+            if village:
+                menu.body.add_child(menu.label("Villages produce Wealth and grow to %d residents." % int(quote.population_limit)))
+            menu.body.add_child(menu.label("Village name" if village else "City name"))
             name_input = LineEdit.new()
             name_input.name = "FoundCityName"
             name_input.text = quote.suggested_name
@@ -73,7 +77,7 @@ func show_confirmation(interface: Control, action: String, job: int, quote: Dict
     var submit := func():
         var value := name_input.text.strip_edges() if is_instance_valid(name_input) else ""
         if action == "found" and value.is_empty():
-            feedback.text = "Enter a city name."
+            feedback.text = "Enter a village name." if village else "Enter a city name."
             feedback.show()
             return
         var error: String = interface.shell.submit_unit_order(action, job, quote, point, value)

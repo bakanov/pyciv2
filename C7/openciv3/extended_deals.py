@@ -43,7 +43,7 @@ class CityCession:
 def plan_city_cession(game: GameState, city: City, buyer: int) -> CityCession | None:
     """Find a friendly withdrawal site before peace terms are committed."""
     seller = city.owner
-    if city.capital or city.size <= 0 or any(c.owner == buyer and c.name == city.name for c in game.cities):
+    if city.is_village or city.capital or city.size <= 0 or any(c.owner == buyer and c.name == city.name for c in game.cities):
         return None
     retained = [c for c in game.cities if c.owner == seller and c.id != city.id and c.size > 0]
     if not retained:

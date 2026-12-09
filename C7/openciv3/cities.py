@@ -9,6 +9,10 @@ from .world import resolve_owner
 from .inflows import Inflow, WealthRule
 
 
+CITY_FOUNDING_LIMIT = 5
+VILLAGE_POPULATION_LIMIT = 3
+
+
 class CitizenMood(IntEnum):
     HAPPY = 0
     CONTENT = 1
@@ -55,20 +59,27 @@ class City:
     disorder: bool = False
     producing_inflow: Inflow | None = None
     producing_building: int | None = None
+    is_village: bool = False
 
     def select_unit(self, unit: int) -> "City":
+        if self.is_village:
+            raise ValueError('Villages can only produce Wealth')
         self.producing_unit = unit
         self.producing_building = None
         self.producing_inflow = None
         return self
 
     def select_building(self, building: int) -> "City":
+        if self.is_village:
+            raise ValueError('Villages can only produce Wealth')
         self.producing_unit = None
         self.producing_building = building
         self.producing_inflow = None
         return self
 
     def select_inflow(self, inflow: Inflow | None) -> "City":
+        if self.is_village and inflow is not Inflow.WEALTH:
+            raise ValueError('Villages can only produce Wealth')
         self.producing_unit = None
         self.producing_building = None
         self.producing_inflow = inflow
@@ -83,6 +94,8 @@ class City:
             raise ValueError('Invalid production unit index')
         if self.producing_building is not None and not 0 <= self.producing_building < building_count:
             raise ValueError('Invalid production building index')
+        if self.is_village and self.producing_inflow is not Inflow.WEALTH:
+            raise ValueError('Villages can only produce Wealth')
 
     @property
     def size(self) -> int:

@@ -45,7 +45,7 @@ HELP = """Commands:
   attack X Y             Attack an adjacent enemy, declaring war if required
   bombard X Y            Bombard a target with the selected unit
   fortify / skip         Fortify or skip the selected unit
-  found [NAME]           Found a city with the selected settler
+  found [NAME]           Found a city or village with the selected settler
   work NAME              Start a named worker job
   explore / automate     Toggle exploration or worker automation
   upgrade / pillage      Upgrade or pillage with the selected unit
@@ -435,7 +435,8 @@ class ConsoleSession:
         updated, city = controls.confirm_founding_state(request, name or request.suggested_name)
         self.controller = updated.controller
         self._units = updated
-        return f"Founded {city.name} at ({city.x},{city.y})"
+        name = f"village {city.name}" if city.is_village else city.name
+        return f"Founded {name} at ({city.x},{city.y})"
 
     def work(self, name: str) -> str:
         choices = self._unit_controls().worker_choices()

@@ -26,8 +26,11 @@ func build(data: Dictionary) -> void:
     art_button(header, "Next city", CITY_NAVIGATION, 42, 48, interface.browse_city.bind(1))
     art_button(header, "Close city", CITY_NAVIGATION, 155, 38, interface.close_city)
 
-    var summary: Label = menu.label("%s  •  Population %d  •  %s  •  %d gold  •  Culture %d / %d (%+d)" % [
-        data.date, int(data.population), data.government, int(data.gold),
+    var population := str(int(data.population))
+    var limit: Variant = data.food.get("village_limit")
+    if limit != null: population += " / %d" % int(limit)
+    var summary: Label = menu.label("%s  •  Population %s  •  %s  •  %d gold  •  Culture %d / %d (%+d)" % [
+        data.date, population, data.government, int(data.gold),
         int(data.culture), int(data.culture_target), int(data.culture_per_turn)], 13)
     summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     menu.body.add_child(summary)
@@ -282,7 +285,7 @@ func add_economy(rows: VBoxContainer, data: Dictionary) -> void:
         storage_slots(rows, retained, retained, loss - regular_loss, FOOD_ICONS)
     var growth := "Not growing"
     if bool(food.blocked_by_size):
-        growth = "Growth blocked at current city size"
+        growth = "Village population limit reached" if food.get("village_limit") != null else "Growth blocked at current city size"
     elif food.turns != null:
         growth = "Starving" if int(food.turns) < 0 else "Growth in %s" % turns(int(food.turns))
         if int(food.population_gain) > 1:

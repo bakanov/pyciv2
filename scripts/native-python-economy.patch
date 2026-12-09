@@ -116,10 +116,9 @@ index 686ea91..85aa641 100644
 -    result.bind_harbor_policies(game)
 -    return result
 diff --git b/C7/civ3_ai/production_ai.py a/C7/civ3_ai/production_ai.py
-index a3bb002..905ba04 100644
 --- b/C7/civ3_ai/production_ai.py
 +++ a/C7/civ3_ai/production_ai.py
-@@ -567,29 +567,6 @@ def score_building(game: GameState, city: City, index: int, corruption: float, *
+@@ -569,29 +569,6 @@
          growth_bonus += 70
      if growth_bonus and city_food(game, city, hydro).surplus > 0:
          score += growth_bonus
@@ -1401,7 +1400,7 @@ index 94521f8..0000000
 diff --git b/C7/civ3_console/native_api.py a/C7/civ3_console/native_api.py
 --- b/C7/civ3_console/native_api.py
 +++ a/C7/civ3_console/native_api.py
-@@ -44,7 +44,7 @@
+@@ -45,7 +45,7 @@
  from openciv3.human_units import ContinuedOrder, WarBombardRequest, WarMoveRequest
  from openciv3.human_economy import SpendingRequest
  from openciv3.hydrology import Hydrology, is_water, river_edges
@@ -1410,7 +1409,7 @@ diff --git b/C7/civ3_console/native_api.py a/C7/civ3_console/native_api.py
  from openciv3.json_io import Json, read_object
  from openciv3.json_rules import decode_standalone_scenario
  from openciv3.map_view import MapCamera, terrain_draws, tile_info_coverage
-@@ -110,7 +110,6 @@
+@@ -111,7 +111,6 @@
  from strategy.grid_geometry import distance
  
  from .session import ConsoleSession
@@ -1418,7 +1417,7 @@ diff --git b/C7/civ3_console/native_api.py a/C7/civ3_console/native_api.py
  from .turn_notices import TurnNotice, movement_notices, report_line, worker_notices
  
  
-@@ -759,7 +758,7 @@
+@@ -762,7 +761,7 @@
      technology_rows = [(index, game.scenario.rules.technologies[index].name)
                         for index in sorted(tradable_technologies(game, giver, receiver))]
      resources: list[tuple[int, str]] = []
@@ -1427,7 +1426,7 @@ diff --git b/C7/civ3_console/native_api.py a/C7/civ3_console/native_api.py
          network = TradeNetwork(game, owner=giver, trade_with=receiver)
          resources = [(index, game.scenario.rules.resources[index].name)
                       for index in sorted(network.exportable_resources(giver, receiver))]
-@@ -1121,7 +1120,6 @@
+@@ -1126,7 +1125,6 @@
          improvements = [(Overlay.MINE, "mine"), (Overlay.IRRIGATION, "irrigation"),
                          (Overlay.AIRFIELD, "airfield"), (Overlay.RADAR_TOWER, "radar tower"),
                          (Overlay.OUTPOST, "outpost"), (Overlay.ROAD, "road"),
@@ -1435,7 +1434,7 @@ diff --git b/C7/civ3_console/native_api.py a/C7/civ3_console/native_api.py
                          (Overlay.RAILROAD, "railroad"), (Overlay.FORTRESS, "fortress"), (Overlay.BARRICADE, "barricade")]
          replaced = [name for improvement, name in improvements if work.replaced & improvement]
          return f"{position}:{job}:{int(work.replaced)}", {
-@@ -2567,7 +2565,6 @@
+@@ -2573,7 +2571,6 @@
          "active": controls.active,
          "observer": game.automating_player,
          "autopilot": game.autopilot_mode,
@@ -1443,7 +1442,7 @@ diff --git b/C7/civ3_console/native_api.py a/C7/civ3_console/native_api.py
          "observer_ready": observer_ready,
          "turn": game.turn,
          "research_needed": research_needed,
-@@ -2576,13 +2573,18 @@
+@@ -2582,13 +2579,18 @@
          "selected": -1,
          "available": len(controls.available_units()),
      }
@@ -1465,7 +1464,7 @@ diff --git b/C7/civ3_console/native_api.py a/C7/civ3_console/native_api.py
          "selected": unit.id,
          "available": len(controls.available_units()),
          "name": unit.name,
-@@ -2661,11 +2663,6 @@
+@@ -2668,11 +2670,6 @@
          production_icon = building.icon_row if building.icon_row >= 0 else pedia.building_row(
              building.civilopedia_entry, city.producing_building)
          production_index = city.producing_building
@@ -1477,7 +1476,7 @@ diff --git b/C7/civ3_console/native_api.py a/C7/civ3_console/native_api.py
      request = CityRequest(city.id, game.turn)
      options = session.cities.options(request)
      labels = session.cities.production_labels(request, options)
-@@ -2721,8 +2718,7 @@
+@@ -2729,8 +2726,7 @@
              "name": production_name, "kind": production_kind, "icon": production_icon,
              "index": production_index, "art": production_art,
              "gross": production.gross, "useful": production.useful, "lost": production.lost,
@@ -1487,7 +1486,7 @@ diff --git b/C7/civ3_console/native_api.py a/C7/civ3_console/native_api.py
              "population_needed": production.population_needed,
          },
          "production_choices": choices,
-@@ -2872,11 +2868,9 @@
+@@ -2881,11 +2877,9 @@
                                           ruins=frozenset(knowledge.known_ruins), show_installations=True,
                                           draw_order=game.scenario.rules.global_rules[0].improvement_draw_order):
          source = improvement.source
@@ -1709,10 +1708,9 @@ index 01d1737..dd7d5f4 100644
      mask = record.bytes(236, 16)
      result = 0
 diff --git b/C7/openciv3/city_economy.py a/C7/openciv3/city_economy.py
-index bad9348..2418768 100644
 --- b/C7/openciv3/city_economy.py
 +++ a/C7/openciv3/city_economy.py
-@@ -15,7 +15,7 @@ from .yields import tile_yield
+@@ -15,7 +15,7 @@
  from .world import Tile
  
  
@@ -1722,10 +1720,9 @@ index bad9348..2418768 100644
  
  
 diff --git b/C7/openciv3/city_founding.py a/C7/openciv3/city_founding.py
-index f6acabd..f518fb7 100644
 --- b/C7/openciv3/city_founding.py
 +++ a/C7/openciv3/city_founding.py
-@@ -14,7 +14,7 @@ from .rules import FoliageAction
+@@ -15,7 +15,7 @@
  from .unit_lifecycle import remove_unit_state
  from .unit_rules import UnitOrder
  from .units import Unit
@@ -1734,7 +1731,7 @@ index f6acabd..f518fb7 100644
  
  
  def can_found_city(game: GameState, settler: Unit) -> bool:
-@@ -61,7 +61,7 @@ def found_city_state(game: GameState, settler: Unit, name: str, *, rng: Random,
+@@ -67,7 +67,7 @@
          FoliageAction.PLANT_FOREST, FoliageAction.CLEAR_FOREST, FoliageAction.CLEAR_WETLANDS,
      )
      cleared = replace(tile, overlay_terrain=tile.base_terrain if foliage else tile.overlay_terrain,
@@ -1744,10 +1741,9 @@ index f6acabd..f518fb7 100644
      game.world = connect_city_roads(game.world, (city,), game.players, rules)
      game.scenario.world = game.world
 diff --git b/C7/openciv3/city_governor.py a/C7/openciv3/city_governor.py
-index 5bd86c5..cf9051c 100644
 --- b/C7/openciv3/city_governor.py
 +++ a/C7/openciv3/city_governor.py
-@@ -103,11 +103,7 @@ def first_ungovernable_city(game: GameState, owner: int) -> City | None:
+@@ -105,11 +105,7 @@
      if not any(city.owner == owner and city.size > 0 for city in game.cities):
          return None
      next_turn = game.turn + 1
@@ -1761,10 +1757,9 @@ index 5bd86c5..cf9051c 100644
      corruption = corruption_levels(upcoming, owner=owner)
      network = TradeNetwork(upcoming, owner=owner)
 diff --git b/C7/openciv3/city_growth.py a/C7/openciv3/city_growth.py
-index 266b3fe..c68ed9d 100644
 --- b/C7/openciv3/city_growth.py
 +++ a/C7/openciv3/city_growth.py
-@@ -116,9 +116,7 @@ def advance_city_growth_result(game: GameState, city: City, hydro: Hydrology | N
+@@ -118,9 +118,7 @@
      """
      hydro = hydro if hydro is not None else Hydrology.from_world(game.world)
      food = city_food(game, city, hydro)
@@ -1776,7 +1771,6 @@ index 266b3fe..c68ed9d 100644
          city.food_stored = 0
          if city.size == 0:
 diff --git b/C7/openciv3/city_lifecycle.py a/C7/openciv3/city_lifecycle.py
-index da952d0..cee14b6 100644
 --- b/C7/openciv3/city_lifecycle.py
 +++ a/C7/openciv3/city_lifecycle.py
 @@ -2,7 +2,7 @@
@@ -1788,7 +1782,7 @@ index da952d0..cee14b6 100644
  from .cities import City, CityBuilding
  from .citizen_moods import recalculate_all_moods_state
  from .city_culture import refresh_ownership_state
-@@ -84,13 +84,6 @@ def transfer_city_state(game: GameState, city: City, new_owner: int, *, conquere
+@@ -87,13 +87,6 @@
      rules = game.scenario.rules.buildings
      buildings = [item for item in city.buildings if not (rules[item.building].effects & BuildingEffect.CENTER_OF_EMPIRE)
                   and (not conquered or rules[item.building].spaceship_part < 0)]
@@ -1801,7 +1795,7 @@ index da952d0..cee14b6 100644
 -            buildings.append(replace(upgraded_harbor, building=harbor))
      index = next(index for index, other in enumerate(game.cities) if other.id == city.id)
      game.cities[index] = replace(city, owner=new_owner, capital=False, buildings=buildings, shields_stored=0,
-                                  producing_unit=None, producing_building=None, producing_inflow=None,
+                                  producing_unit=None, producing_building=None,
 diff --git b/C7/openciv3/city_production.py a/C7/openciv3/city_production.py
 --- b/C7/openciv3/city_production.py
 +++ a/C7/openciv3/city_production.py
@@ -1813,7 +1807,7 @@ diff --git b/C7/openciv3/city_production.py a/C7/openciv3/city_production.py
  from .cities import City, CityBuilding
  from .city_economy import city_production
  from .game_state import GameState
-@@ -85,16 +84,11 @@
+@@ -87,16 +86,11 @@
      if index is None:
          raise ValueError('Building production requires a building target')
      building = rules.buildings[index]
@@ -1831,7 +1825,7 @@ diff --git b/C7/openciv3/city_production.py a/C7/openciv3/city_production.py
          unavailable = not can_build(game, city, index, hydro=hydro)
      else:
          unavailable = any(item.building == index for item in city.buildings) or (
-@@ -118,8 +112,6 @@
+@@ -120,8 +114,6 @@
          capital.buildings.append(completed)
          game.cities[destination] = capital
      else:
@@ -1840,7 +1834,7 @@ diff --git b/C7/openciv3/city_production.py a/C7/openciv3/city_production.py
          city.buildings.append(completed)
      if moves_capital:
          city.capital = True
-@@ -228,8 +220,6 @@
+@@ -232,8 +224,6 @@
      if city.producing_unit is None:
          raise ValueError('Unit production requires a unit target')
      prototype = game.scenario.rules.units[city.producing_unit]
@@ -1849,7 +1843,7 @@ diff --git b/C7/openciv3/city_production.py a/C7/openciv3/city_production.py
      if prototype.population_cost < 0:
          raise ValueError('Unit population cost cannot be negative')
      production = city_production(game, city, corruption, hydro)
-@@ -251,21 +241,3 @@
+@@ -255,21 +245,3 @@
                              hydro: Hydrology | None = None) -> Unit | None:
      _, unit = advance_unit_production_state(game, city, corruption, hydro)
      return unit
@@ -1931,13 +1925,14 @@ index 7c408d1..638dcbc 100644
      game.diplomacy = diplomacy
      return game
 diff --git b/C7/openciv3/extended_deals.py a/C7/openciv3/extended_deals.py
-index 2f357bb..9d9736a 100644
 --- b/C7/openciv3/extended_deals.py
 +++ a/C7/openciv3/extended_deals.py
-@@ -101,17 +101,6 @@ def can_grant_access(game: GameState, traveler: int, host: int) -> bool:
+@@ -99,17 +99,6 @@
+ def can_grant_access(game: GameState, traveler: int, host: int) -> bool:
+     return (not game.diplomacy.at_war(traveler, host)
              and not game.diplomacy.has_passage(traveler, host, game.turn))
- 
- 
+-
+-
 -def loan_venue(game: GameState, borrower: int, lender: int) -> int | None:
 -    if game.harbor_trade is None or lender not in game.harbor_trade.merchants:
 -        return None
@@ -1947,12 +1942,10 @@ index 2f357bb..9d9736a 100644
 -    if not venues:
 -        raise ValueError('This loan needs a reachable market run by the lender.')
 -    return venues[0]
--
--
+ 
+ 
  def validate_extended_deal(game: GameState, deal: ExtendedDeal) -> CityCession | None:
-     if not game.diplomacy.experimental:
-         raise ValueError('Experimental agreements require Experimental AI mode')
-@@ -131,7 +120,6 @@ def validate_extended_deal(game: GameState, deal: ExtendedDeal) -> CityCession |
+@@ -131,7 +120,6 @@
          if (not 0 < deal.gold <= pb.gold or not deal.gold <= deal.repayment <= 2 * deal.gold
                  or any(loan.borrower == a for loan in game.diplomacy.loans)):
              raise ValueError("The loan cannot be funded or the borrower already has credit outstanding")
@@ -1960,7 +1953,7 @@ index 2f357bb..9d9736a 100644
      elif deal.repayment:
          raise ValueError("Only loans have installments")
      if deal.kind == "passage" and not can_grant_access(game, a, b):
-@@ -188,14 +176,9 @@ def execute_extended_deal(game: GameState, deal: ExtendedDeal, *, rng: Random) -
+@@ -188,14 +176,9 @@
      cession = validate_extended_deal(game, deal)
      a, b = deal.requester, deal.recipient
      if deal.kind == "loan":
@@ -1978,10 +1971,9 @@ index 2f357bb..9d9736a 100644
  
      game = execute_deal_state(game, to_trade(deal))
 diff --git b/C7/openciv3/game_state.py a/C7/openciv3/game_state.py
-index 78095bc..ab2e702 100644
 --- b/C7/openciv3/game_state.py
 +++ a/C7/openciv3/game_state.py
-@@ -7,7 +7,6 @@ from .cities import City, built_great_wonders, initialize_cities
+@@ -7,7 +7,6 @@
  from .citizen_allocation import allocate_citizens_result
  from .city_roads import connect_city_roads
  from .diplomacy import Diplomacy, initialize_diplomacy_state
@@ -1989,26 +1981,27 @@ index 78095bc..ab2e702 100644
  from .players import Player, initialize_players
  from .scenario_model import ScenarioDefinition
  from .trade_network import TradeRouteCache
-@@ -48,9 +47,6 @@ class GameState:
+@@ -48,10 +47,7 @@
      game_over: bool = False
      winner: VictoryResult | None = None
      player_order: tuple[int, ...] = ()
 -    harbor_trade: HarborTrade | None = None
+     city_foundings: dict[int, int] = field(default_factory=dict)
 -    # Runtime seats are restored from the experimental roster when loading a save.
 -    harbor_learned_owners: frozenset[int] = field(default=frozenset(), init=False, repr=False, compare=False)
      # Turn notifications describe current play and are not part of a saved position.
      civilization_defeats: list[CivilizationDefeat] = field(default_factory=list, init=False, repr=False, compare=False)
      unit_sound_cues: list[tuple[Unit, str]] | None = field(default=None, init=False, repr=False, compare=False)
-@@ -141,9 +137,6 @@ class GameState:
+@@ -148,9 +144,6 @@
+ 
      def validate(self) -> None:
          from .treasure import is_treasure
- 
+-
 -        if self.harbor_trade is not None:
 -            self.harbor_trade.validate(len(self.players), len(self.scenario.rules.resources))
--
+ 
          if len(set(self.player_order)) != len(self.player_order) or any(
                  not 0 <= owner < len(self.players) for owner in self.player_order):
-             raise ValueError('Invalid saved player order')
 diff --git b/C7/openciv3/harbor_commissions.py a/C7/openciv3/harbor_commissions.py
 deleted file mode 100644
 index 46aaf11..0000000
@@ -3288,17 +3281,16 @@ index 0d8557b..0000000
 -        return result, border_result
 diff --git b/C7/openciv3/harbor_trade.py a/C7/openciv3/harbor_trade.py
 deleted file mode 100644
-index 26c57c4..0000000
 --- b/C7/openciv3/harbor_trade.py
 +++ /dev/null
-@@ -1,981 +0,0 @@
+@@ -1,986 +0,0 @@
 -"""Clear cargo at city markets and apply resource leases and fresh food."""
 -
 -from dataclasses import dataclass, replace
 -from itertools import chain
 -from random import Random
 -
--from .cities import City, CitizenMood
+-from .cities import VILLAGE_POPULATION_LIMIT, City, CitizenMood
 -from .city_economy import CityFood, city_food, city_production
 -from .city_growth import can_grow
 -from .corruption import corruption_levels
@@ -3470,6 +3462,8 @@ index 26c57c4..0000000
 -        return (max(0, min(limit, target - balance)) if traded >= 0 else 0), balance, target
 -
 -    def exportable_food(self, city: City) -> int:
+-        if city.is_village and city.owner not in self.book.merchants:
+-            return 0
 -        traded = self.book.food_delta(city.id, city.owner, self.game.turn) if self.during_round else 0
 -        if (traded > 0 or any(o.cargo.destination == city.id and o.cargo.buyer == city.owner
 -                             for o in self.book.orders)):
@@ -3478,9 +3472,12 @@ index 26c57c4..0000000
 -                       and o.cargo.seller == city.owner)
 -        outgoing += sum(o.quantity for o in self.book.listings if o.side == 'ask' and o.resource is None
 -                        and (o.city, o.owner) == (city.id, city.owner))
--        return max(0, self.food(city).surplus + traded - outgoing - 1)
+-        reserve = 0 if city.is_village and city.size >= VILLAGE_POPULATION_LIMIT else 1
+-        return max(0, self.food(city).surplus + traded - outgoing - reserve)
 -
 -    def storable_food(self, city: City) -> int:
+-        if city.is_village and city.owner not in self.book.merchants:
+-            return 0
 -        held = sum(r.quantity for r in self.book.listings if r.side == 'ask' and r.resource is None
 -                   and (r.owner, r.city) == (city.owner, city.id))
 -        return max(0, city.food_stored + min(0, self.food(city).surplus) - held)
@@ -4735,10 +4732,9 @@ deleted file mode 100644
 -            raise ValueError('Invalid city market agreements or warehouse stock')
 diff --git b/C7/openciv3/harbor_vendor.py a/C7/openciv3/harbor_vendor.py
 deleted file mode 100644
-index 2c94b2d..0000000
 --- b/C7/openciv3/harbor_vendor.py
 +++ /dev/null
-@@ -1,118 +0,0 @@
+@@ -1,116 +0,0 @@
 -"""Sell delivered surplus to visiting merchants. Grain is physical and leases reserve a deposit."""
 -from dataclasses import dataclass
 -from typing import TYPE_CHECKING
@@ -4809,9 +4805,7 @@ index 2c94b2d..0000000
 -        for source in desk.city_lists[seller]:
 -            # Stock in the granary is deliverable now. Protect food needed to
 -            # avoid starvation at the coming harvest, even at a population cap.
--            held = sum(r.quantity for r in desk.book.listings if r.side == 'ask' and r.resource is None
--                       and (r.owner, r.city) == (seller, source.id))
--            ready = source.food_stored + min(0, desk.food(source).surplus) - held
+-            ready = desk.storable_food(source)
 -            for qty in range(1, min(6, ready) + 1):
 -                append(VendorOrder(seller, city.id, city.owner, (source.x, source.y), source.id, None, qty),
 -                       2 * qty, source.food_stored)
@@ -5009,10 +5003,9 @@ index d0e8639..0000000
 -    _settle(m, shipment, bid)
 -    return True
 diff --git b/C7/openciv3/human_units.py a/C7/openciv3/human_units.py
-index 5163801..5781393 100644
 --- b/C7/openciv3/human_units.py
 +++ a/C7/openciv3/human_units.py
-@@ -637,8 +637,7 @@ class HumanUnits:
+@@ -638,8 +638,7 @@
          if owner is not None and owner != unit.owner and not game.diplomacy.at_war(unit.owner, owner):
              return None
          for flag in (Overlay.AIRFIELD, Overlay.RADAR_TOWER, Overlay.OUTPOST, Overlay.BARRICADE,
@@ -5096,10 +5089,9 @@ index f3ce2aa..a3b3819 100644
              return None if self.road == -1 else self.road
          return 0.0 if point in self.city_points else None
 diff --git b/C7/openciv3/production_eligibility.py a/C7/openciv3/production_eligibility.py
-index 30ca093..133c8da 100644
 --- b/C7/openciv3/production_eligibility.py
 +++ a/C7/openciv3/production_eligibility.py
-@@ -3,7 +3,6 @@ from .building_effects import (
+@@ -3,7 +3,6 @@
      SPACE_RACE_VICTORY, effective_buildings, spaceship_parts_built, spaceship_requirements,
  )
  from .building_rules import BuildingEffect as E
@@ -5107,7 +5099,7 @@ index 30ca093..133c8da 100644
  from .cities import City
  from .game_state import GameState
  from .world_grid import within_rank
-@@ -22,7 +21,7 @@ def _available_for_production(game: GameState, owner: int, unit: UnitPrototype)
+@@ -22,7 +21,7 @@
  
  
  def can_train(game: GameState, city: City, index: int, *, allow_lesser_units: bool | None = None,
@@ -5116,7 +5108,7 @@ index 30ca093..133c8da 100644
      units = game.scenario.rules.units
      if not 0 <= index < len(units):
          raise ValueError('Invalid unit index')
-@@ -35,7 +34,7 @@ def can_train(game: GameState, city: City, index: int, *, allow_lesser_units: bo
+@@ -37,7 +36,7 @@
      water = any(is_water(tile) for tile in game.world.neighbors(center))
      known = game.players[city.owner].known_technologies
      network = network if network is not None else TradeNetwork(game, owner=city.owner)
@@ -5125,7 +5117,7 @@ index 30ca093..133c8da 100644
  
      def meets_requirements(target: int) -> bool:
          candidate = units[target]
-@@ -92,15 +91,13 @@ def select_unit(game: GameState, city: City, index: int, *, allow_lesser_units:
+@@ -94,7 +93,7 @@
  
  
  def can_build(game: GameState, city: City, index: int, *, network: TradeNetwork | None = None,
@@ -5134,6 +5126,7 @@ index 30ca093..133c8da 100644
      rules = game.scenario.rules
      if not 0 <= index < len(rules.buildings):
          raise ValueError('Invalid building index')
+@@ -103,8 +102,6 @@
      building = rules.buildings[index]
      if building.is_wealth_placeholder:
          return False
@@ -5142,16 +5135,16 @@ index 30ca093..133c8da 100644
      player = game.players[city.owner]
      known = player.known_technologies
      if building.required_advance >= 0 and building.required_advance not in known:
-@@ -111,8 +108,6 @@ def can_build(game: GameState, city: City, index: int, *, network: TradeNetwork
+@@ -114,8 +111,6 @@
+     owned_cities = [other for other in game.cities if other.owner == city.owner]
      local = effective_buildings(city, game.cities, game.players, game.world, rules)
      if building.spaceship_part < 0 and any(item.building == index for item in local):
-         return False
--    if is_regular_harbor(building) and any(is_trade_harbor(rules.buildings[item.building]) for item in local):
 -        return False
+-    if is_regular_harbor(building) and any(is_trade_harbor(rules.buildings[item.building]) for item in local):
+         return False
      competing = any(other.id != city.id and other.producing_building == index for other in owned_cities)
      flags = building.effects
-     if flags & E.WONDER and (index in game.great_wonders_built or competing):
-@@ -139,17 +134,14 @@ def can_build(game: GameState, city: City, index: int, *, network: TradeNetwork
+@@ -143,17 +138,14 @@
      if flags & E.CENTER_OF_EMPIRE and city.capital:
          return False
      if building.required_building >= 0:
@@ -5171,7 +5164,7 @@ index 30ca093..133c8da 100644
              return False
      if building.required_government >= 0 and building.required_government != player.government:
          return False
-@@ -171,7 +163,7 @@ def can_build(game: GameState, city: City, index: int, *, network: TradeNetwork
+@@ -175,7 +167,7 @@
      if flags & E.GOODS_MUST_BE_IN_CITY_RADIUS and not resources.issubset({tile.resource for tile in [center, *workable]}):
          return False
      network = network if network is not None else TradeNetwork(game, owner=city.owner)
@@ -5246,10 +5239,10 @@ diff --git b/C7/openciv3/savegame.py a/C7/openciv3/savegame.py
          for field in ('experimental', 'reputation', 'loans', 'war_memories'):
              diplomacy.pop(field)
      envelope: dict[str, object] = {'format': FORMAT, 'version': version, 'snapshot': payload}
-@@ -196,85 +171,17 @@
-         saved_snapshot = _saved_members(envelope['snapshot'], 'Snapshot')
-         saved_snapshot.setdefault('ai_aggressiveness', None)
-         saved_game = _saved_members(saved_snapshot['game'], 'GameState')
+@@ -202,85 +177,17 @@
+             raise ValueError('Invalid saved cities')
+         for saved_city in saved_cities:
+             _saved_members(saved_city, 'City').setdefault('is_village', False)
 -        legacy_food_orders = False
 -        legacy_fee_orders = False
 -        if (saved_book := saved_game.setdefault('harbor_trade', None)) is not None:
@@ -5334,7 +5327,7 @@ diff --git b/C7/openciv3/savegame.py a/C7/openciv3/savegame.py
              raise ValueError('Save has inconsistent experimental rules')
          for (owner, rival), memory in game.diplomacy.war_memories.items():
              reverse = game.diplomacy.war_memories.get((rival, owner))
-@@ -319,11 +226,6 @@
+@@ -325,11 +232,6 @@
          game.validate()
          game.diplomacy, game.players = establish_alliance_contacts(game.diplomacy, game.players)
          restore_biq_wealth(game.cities, game.scenario.rules)
@@ -5346,7 +5339,7 @@ diff --git b/C7/openciv3/savegame.py a/C7/openciv3/savegame.py
          rng = Random()
          rng.setstate(snapshot.random_state)
          controller = TurnController(game, rng, CivilizationAI(snapshot.plans, snapshot.strategy_updates))
-@@ -345,7 +247,6 @@
+@@ -351,7 +253,6 @@
                      raise ValueError('Invalid policy audit in save')
                  ai.policy_audit.state = audit
                  ai.policy_audit.enforce_capacity(game)
@@ -5354,7 +5347,7 @@ diff --git b/C7/openciv3/savegame.py a/C7/openciv3/savegame.py
          return controller
      except (TypeError, KeyError, IndexError, AttributeError, RecursionError, UnicodeError, OverflowError) as error:
          raise ValueError('Malformed Python save') from error
-@@ -495,44 +396,6 @@
+@@ -501,44 +402,6 @@
      if not isinstance(result, dict):
          raise ValueError(f'Invalid saved {tag} fields')
      return cast(dict[str, object], result)
@@ -6277,7 +6270,7 @@ diff --git b/C7/openciv3/city_labels.py a/C7/openciv3/city_labels.py
  
  
  @dataclass(frozen=True)
-@@ -51,22 +49,12 @@
+@@ -52,22 +50,12 @@
      hydro = Hydrology.from_world(game.world)
      corruption = corruption_levels(game)
      result = {}

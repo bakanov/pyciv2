@@ -196,6 +196,12 @@ def loads(raw: bytes, *, allow_experimental: bool = False) -> TurnController:
         saved_snapshot = _saved_members(envelope['snapshot'], 'Snapshot')
         saved_snapshot.setdefault('ai_aggressiveness', None)
         saved_game = _saved_members(saved_snapshot['game'], 'GameState')
+        saved_game.setdefault('city_foundings', [])
+        saved_cities = saved_game['cities']
+        if not isinstance(saved_cities, list):
+            raise ValueError('Invalid saved cities')
+        for saved_city in saved_cities:
+            _saved_members(saved_city, 'City').setdefault('is_village', False)
         legacy_food_orders = False
         legacy_fee_orders = False
         if (saved_book := saved_game.setdefault('harbor_trade', None)) is not None:

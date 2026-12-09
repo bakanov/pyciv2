@@ -80,6 +80,8 @@ class HumanCities:
 
     def options(self, request: CityRequest) -> tuple[ProductionOption, ...]:
         city = self.city(request)
+        if city.is_village:
+            return (ProductionOption('wealth', -1, Inflow.WEALTH.value),)
         game = self.controller.game
         network = TradeNetwork(game, owner=city.owner)
         hydro = Hydrology.from_world(game.world)

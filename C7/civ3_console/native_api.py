@@ -22,6 +22,7 @@ from openciv3.building_effects import building_culture_rate, effective_buildings
 from openciv3.building_rules import BuildingEffect
 from openciv3.citizen_orders import assign_city_tile_state, workable_tiles
 from openciv3.city_economy import city_commerce, city_food, city_maintenance, city_production, worked_tile_yields
+from openciv3.cities import VILLAGE_POPULATION_LIMIT
 from openciv3.city_founding import can_found_city
 from openciv3.city_growth import forecast_growth
 from openciv3.city_production import turns_until_building_unit
@@ -36,7 +37,7 @@ from openciv3.diplomacy import establish_alliance_contacts
 from openciv3.diplomacy_actions import accepts_contact, establish_contact_state
 from openciv3.fog_render import fog_draws
 from openciv3.domestic_report import domestic_report
-from openciv3.game_state import GameState
+from openciv3.game_state import GameState, infer_city_foundings
 from openciv3.government_rules import GovernmentRelation
 from openciv3.government_transition import available_governments, select_government_state, start_revolution_state
 from openciv3.human_cities import CityRequest
@@ -168,6 +169,8 @@ def create_world_game(definition: ScenarioDefinition, civilization: str, difficu
 
 
 def session_from_world(game: GameState) -> ConsoleSession:
+    if not game.city_foundings and game.cities:
+        game = replace(game, city_foundings=infer_city_foundings(game))
     controller = TurnController(game, Random(game.seed))
     if game.diplomacy.membership:
         diplomacy, players = establish_alliance_contacts(game.diplomacy, game.players)
@@ -1104,7 +1107,9 @@ def unit_order_quote(session: ConsoleSession, action: str, job: int) -> tuple[st
     position = f"{game.turn}:{unit.id}:{unit.x}:{unit.y}"
     if action == "found":
         founding = controls.request_founding()
-        return position, {"suggested_name": founding.suggested_name}
+        token = f"{position}:village" if founding.is_village else position
+        return token, {"suggested_name": founding.suggested_name, "is_village": founding.is_village,
+                       "population_limit": VILLAGE_POPULATION_LIMIT}
     if action == "disband":
         disband = controls.request_disband()
         cargo = ",".join(str(identifier) for identifier in disband.cargo)
@@ -1179,13 +1184,14 @@ def confirm_unit_order(
     controls = session.units
     if action == "found":
         if not value or "\n" in value or "\r" in value:
-            raise ValueError("Enter a city name on one line")
+            raise ValueError("Enter a settlement name on one line")
         founded_controls, city = controls.confirm_founding_state(controls.request_founding(), value)
         session.controller = founded_controls.controller
         session._units = founded_controls
         selection, _ = session.units.after_order_state()
         session._units = selection
-        return f"Founded {city.name} at ({city.x},{city.y})", []
+        name = f"village {city.name}" if city.is_village else city.name
+        return f"Founded {name} at ({city.x},{city.y})", []
     if action == "disband":
         disband_controls, removed = controls.confirm_disband_state(controls.request_disband())
         session.controller = disband_controls.controller
@@ -2602,6 +2608,7 @@ def unit_interface_data(session: ConsoleSession) -> str:
         "worker_job": (game.scenario.rules.worker_jobs[unit.worker_job].name
                        if unit.worker_job is not None else ""),
         "can_found": controls.can_found(),
+        "will_found_village": game.will_found_village(unit.owner),
         "has_special_orders": controls.active and (bool(prototype.orders & (UnitOrder.UPGRADE_UNIT | UnitOrder.PILLAGE | UnitOrder.JOIN_CITY))
                                                    or bool(prototype.upgrade_branches) or game.scenario.flag_capture_rules is not None),
         "can_work": controls.active and (prototype.worker_jobs is not None or bool(prototype.orders & WORKER_ORDERS)),
@@ -2708,6 +2715,7 @@ def city_interface_with_art(session: ConsoleSession, city_id: int, pedia: PediaI
         "government": rules.governments[player.government].name,
         "population": city.size,
         "disorder": city.disorder,
+        "is_village": city.is_village,
         "culture": city.culture.get(city.owner, 0),
         "culture_per_turn": culture,
         "culture_target": 10 ** max(1, city.border_level),
@@ -2730,6 +2738,7 @@ def city_interface_with_art(session: ConsoleSession, city_id: int, pedia: PediaI
             "produced": food.produced, "consumed": food.consumed, "surplus": food.surplus,
             "stored": city.food_stored, "box": food.food_box, "turns": growth.turns,
             "retained": retained, "blocked_by_size": growth.blocked_by_size, "population_gain": growth.population_gain,
+            "village_limit": VILLAGE_POPULATION_LIMIT if city.is_village else None,
         },
         "commerce": {
             "taxes": commerce.taxes, "beakers": commerce.beakers, "happiness": commerce.happiness,

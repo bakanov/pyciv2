@@ -225,7 +225,10 @@ def city_commerce(game: GameState, city: City, corruption: float,
         shields = city_production(game, city, corruption, hydro, disorder=disorder).useful
         doubled = any(technology.effects & TechnologyEffect.DOUBLE_WEALTH
                       for index, technology in enumerate(rules.technologies) if index in player.known_technologies)
-        wealth = wealth_commerce(shields, rules.global_rules[0].shields_cost_per_gold, doubled)
+        ratio = rules.global_rules[0].shields_cost_per_gold
+        if city.is_village and ratio <= 0:
+            ratio = 4  # Older scenarios may omit a ratio because Wealth was never queued there.
+        wealth = wealth_commerce(shields, ratio, doubled)
     taxable = adjusted.useful if game.diplomacy.experimental else 0
     return Commerce(adjusted.lost, taxes, science, luxury, wealth, tourism, taxable)
 

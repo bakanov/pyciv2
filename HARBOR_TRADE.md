@@ -67,6 +67,11 @@ production or bring a city to its growth threshold sooner. A recommendation
 shows the supplier, venue, price and receiving city. Open the recommended offer
 to review the current quote and confirm the purchase using that market's gold.
 
+After founding five cities, a civilization's settlers found villages. Starting
+cities count toward the founding limit. Villages produce Wealth and grow to
+three residents. A merchant civilization can sell food from its villages through
+a reachable market, including inland villages linked by road.
+
 The default launcher uses a mix of learned and handwritten opponents. Use
 `scripts/run-merchant.sh --standard-ai` for standard opponents. Rival buyers
 fund purchases from their local venue accounts. The bundled Python-fitted

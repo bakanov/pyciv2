@@ -68,9 +68,7 @@ def vendor_bids(desk: 'HarborMarket', seller: int, venue: int | None = None) -> 
         for source in desk.city_lists[seller]:
             # Stock in the granary is deliverable now. Protect food needed to
             # avoid starvation at the coming harvest, even at a population cap.
-            held = sum(r.quantity for r in desk.book.listings if r.side == 'ask' and r.resource is None
-                       and (r.owner, r.city) == (seller, source.id))
-            ready = source.food_stored + min(0, desk.food(source).surplus) - held
+            ready = desk.storable_food(source)
             for qty in range(1, min(6, ready) + 1):
                 append(VendorOrder(seller, city.id, city.owner, (source.x, source.y), source.id, None, qty),
                        2 * qty, source.food_stored)

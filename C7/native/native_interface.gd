@@ -232,7 +232,10 @@ func show_city(data: Variant) -> void:
         old_scroll = old_menu.scroll_body().scroll_vertical
     shell.get_node("CanvasLayer/GameHUD").visible = false
     shell.advisor_panel.visible = false
-    var menu := menu_frame(str(data.name) if data is Dictionary else "City", 984.0)
+    var title := str(data.name) if data is Dictionary else "City"
+    if data is Dictionary and bool(data.get("is_village", false)):
+        title += " · Village"
+    var menu := menu_frame(title, 984.0)
     if not data is Dictionary:
         displayed_city = -1
         menu.body.add_child(menu.label("City information is unavailable."))

@@ -31,7 +31,7 @@ def recalculate_all_moods_state(game: GameState, *, enter_disorder: bool | None 
 
 def first_unhappy_city(game: GameState, owner: int, *, refresh: bool = True) -> City | None:
     """Check the owner's current happiness before a turn is committed."""
-    cities = [city for city in game.cities if city.owner == owner and city.size > 0]
+    cities = [city for city in game.cities if city.owner == owner and city.size > 0 and not city.is_village]
     if not cities:
         return None
     corruption = corruption_levels(game)
@@ -165,6 +165,8 @@ def recalculate_moods_state(game: GameState, city: City, corruption: float, luxu
     for index, mood in zip(laborers, moods, strict=True):
         city.residents[index].mood = mood
     unhappy = moods.count(CitizenMood.UNHAPPY) > moods.count(CitizenMood.HAPPY)
-    if enter_disorder is not None:
+    if city.is_village:
+        city.disorder = False
+    elif enter_disorder is not None:
         city.disorder = unhappy and enter_disorder
     return city, unhappy

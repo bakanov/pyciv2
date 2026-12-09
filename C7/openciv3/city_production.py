@@ -37,6 +37,8 @@ def select_most_expensive(game: GameState, city: City) -> str | None:
 
 
 def select_most_expensive_state(game: GameState, city: City) -> tuple[City, str | None]:
+    if city.is_village:
+        return city.select_inflow(Inflow.WEALTH), Inflow.WEALTH.value
     """Legacy wonder-race fallback; retain stored shields when switching."""
     rules = game.scenario.rules
     network = TradeNetwork(game, owner=city.owner)
@@ -185,6 +187,8 @@ def create_city_unit_state(game: GameState, city: City, prototype: int) -> tuple
 
 
 def turns_until_building_unit(game: GameState, city: City, item: CityBuilding) -> int | None:
+    if city.is_village:
+        return None
     rules = game.scenario.rules
     building = rules.buildings[item.building]
     if (building.unit_frequency <= 0 or not 0 <= building.unit_produced < len(rules.units)

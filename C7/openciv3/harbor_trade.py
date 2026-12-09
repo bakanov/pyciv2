@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from itertools import chain
 from random import Random
 
-from .cities import City, CitizenMood
+from .cities import VILLAGE_POPULATION_LIMIT, City, CitizenMood
 from .city_economy import CityFood, city_food, city_production
 from .city_growth import can_grow
 from .corruption import corruption_levels
@@ -176,6 +176,8 @@ class HarborMarket:
         return (max(0, min(limit, target - balance)) if traded >= 0 else 0), balance, target
 
     def exportable_food(self, city: City) -> int:
+        if city.is_village and city.owner not in self.book.merchants:
+            return 0
         traded = self.book.food_delta(city.id, city.owner, self.game.turn) if self.during_round else 0
         if (traded > 0 or any(o.cargo.destination == city.id and o.cargo.buyer == city.owner
                              for o in self.book.orders)):
@@ -184,9 +186,12 @@ class HarborMarket:
                        and o.cargo.seller == city.owner)
         outgoing += sum(o.quantity for o in self.book.listings if o.side == 'ask' and o.resource is None
                         and (o.city, o.owner) == (city.id, city.owner))
-        return max(0, self.food(city).surplus + traded - outgoing - 1)
+        reserve = 0 if city.is_village and city.size >= VILLAGE_POPULATION_LIMIT else 1
+        return max(0, self.food(city).surplus + traded - outgoing - reserve)
 
     def storable_food(self, city: City) -> int:
+        if city.is_village and city.owner not in self.book.merchants:
+            return 0
         held = sum(r.quantity for r in self.book.listings if r.side == 'ask' and r.resource is None
                    and (r.owner, r.city) == (city.owner, city.id))
         return max(0, city.food_stored + min(0, self.food(city).surplus) - held)

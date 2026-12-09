@@ -26,6 +26,8 @@ def can_train(game: GameState, city: City, index: int, *, allow_lesser_units: bo
     units = game.scenario.rules.units
     if not 0 <= index < len(units):
         raise ValueError('Invalid unit index')
+    if city.is_village:
+        return False
     unit = units[index]
     if not _available_for_production(game, city.owner, unit):
         return False
@@ -96,6 +98,8 @@ def can_build(game: GameState, city: City, index: int, *, network: TradeNetwork 
     rules = game.scenario.rules
     if not 0 <= index < len(rules.buildings):
         raise ValueError('Invalid building index')
+    if city.is_village:
+        return False
     building = rules.buildings[index]
     if building.is_wealth_placeholder:
         return False

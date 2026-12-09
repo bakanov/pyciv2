@@ -3,7 +3,7 @@ from dataclasses import dataclass, field, replace
 
 from .borders import calculate_ownership
 from .building_effects import culture_rates
-from .cities import City, built_great_wonders, initialize_cities
+from .cities import CITY_FOUNDING_LIMIT, VILLAGE_POPULATION_LIMIT, City, built_great_wonders, initialize_cities
 from .citizen_allocation import allocate_citizens_result
 from .city_roads import connect_city_roads
 from .diplomacy import Diplomacy, initialize_diplomacy_state
@@ -13,7 +13,7 @@ from .scenario_model import ScenarioDefinition
 from .trade_network import TradeRouteCache
 from .units import Unit, initialize_units
 from .visibility import TileKnowledge, update_visibility
-from .world import WorldMap
+from .world import WorldMap, resolve_owner
 from .history import HistoryRecord
 from .victory import VictoryResult
 
@@ -49,6 +49,7 @@ class GameState:
     winner: VictoryResult | None = None
     player_order: tuple[int, ...] = ()
     harbor_trade: HarborTrade | None = None
+    city_foundings: dict[int, int] = field(default_factory=dict)
     # Runtime seats are restored from the experimental roster when loading a save.
     harbor_learned_owners: frozenset[int] = field(default=frozenset(), init=False, repr=False, compare=False)
     # Turn notifications describe current play and are not part of a saved position.
@@ -59,6 +60,8 @@ class GameState:
     # Saved games resume with their designated human player in control.
     observer_mode: bool = field(default=False, init=False, repr=False, compare=False)
     autopilot_mode: bool = field(default=False, init=False, repr=False, compare=False)
+    # Older native checkpoints replay their original founding rules before resuming.
+    legacy_city_founding: bool = field(default=False, init=False, repr=False, compare=False)
 
     @property
     def automating_player(self) -> bool:
@@ -80,6 +83,11 @@ class GameState:
                 self.history.setdefault(player.civilization, [])
         self.next_city_id = max(self.next_city_id, max((city.id for city in self.cities), default=-1) + 1)
         self.next_unit_id = max(self.next_unit_id, max((unit.id for unit in self.units), default=-1) + 1)
+        if not self.city_foundings:
+            self.city_foundings = infer_city_foundings(self)
+
+    def will_found_village(self, owner: int) -> bool:
+        return not self.legacy_city_founding and self.city_foundings.get(owner, 0) >= CITY_FOUNDING_LIMIT
 
     def allocate_city_id(self) -> int:
         self.next_city_id = max(self.next_city_id, max((city.id for city in self.cities), default=-1) + 1)
@@ -161,6 +169,9 @@ class GameState:
             raise ValueError('Conquered city counts and victory points must be nonnegative')
         if any(player.anarchy_until < 0 for player in self.players):
             raise ValueError('Anarchy deadlines must be nonnegative')
+        if any(not 0 <= owner < len(self.players) or not 1 <= count <= CITY_FOUNDING_LIMIT
+               for owner, count in self.city_foundings.items()):
+            raise ValueError('Invalid city founding counts')
         units_by_id = {unit.id: unit for unit in self.units}
         if len(units_by_id) != len(self.units) or any(unit.id < 0 for unit in self.units):
             raise ValueError("Unit IDs must be unique and nonnegative")
@@ -171,6 +182,8 @@ class GameState:
         worked: set[tuple[int, int]] = set()
         for city in self.cities:
             city.validate_production(len(self.scenario.rules.units), len(self.scenario.rules.buildings))
+            if city.is_village and (city.size > VILLAGE_POPULATION_LIMIT or city.disorder):
+                raise ValueError('Invalid village population or disorder')
             if any(item.unit_production_progress < 0 for item in city.buildings):
                 raise ValueError('Building unit production progress cannot be negative')
             if city.size and self.ownership.get((city.x, city.y)) != city.id:
@@ -226,3 +239,21 @@ class GameState:
                 raise ValueError("Unit has invalid ownership or position")
             if (unit.x, unit.y) not in self.visibility[unit.owner].visible:
                 raise ValueError("Unit owner cannot see its unit")
+
+
+def infer_city_foundings(game: GameState) -> dict[int, int]:
+    """Count authored cities and recover surviving foundations in older saves."""
+    counts: dict[int, int] = {}
+    placed = game.world.cities
+    for location in placed:
+        owner = resolve_owner(location.owner_kind, location.owner, game.scenario.assigned_civilizations,
+                              len(game.players))
+        if owner is not None and location.size > 0:
+            counts[owner] = min(CITY_FOUNDING_LIMIT, counts.get(owner, 0) + 1)
+    for city in game.cities:
+        if city.id >= len(placed) and not city.is_village and city.size > 0:
+            # Founding adds the first culture entry even at zero culture. A
+            # conquest adds the new owner's entry without removing the old one.
+            founder = next(iter(city.culture), city.owner)
+            counts[founder] = min(CITY_FOUNDING_LIMIT, counts.get(founder, 0) + 1)
+    return counts

@@ -40,7 +40,8 @@ def city_label(city: City, rules: RuleCatalog, growth: int | None, production_tu
         name = city.producing_inflow.value
     if city.producing_building is not None:
         name = rules.buildings[city.producing_building].name
-    return format_label(city.name, city.size, city.capital, growth, name, production_turns,
+    settlement = f'{city.name} (Village)' if city.is_village else city.name
+    return format_label(settlement, city.size, city.capital, growth, name, production_turns,
                         population_needed=population_needed)
 
 

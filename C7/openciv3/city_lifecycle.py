@@ -7,6 +7,7 @@ from .cities import City, CityBuilding
 from .citizen_moods import recalculate_all_moods_state
 from .city_culture import refresh_ownership_state
 from .game_state import GameState
+from .inflows import Inflow
 from strategy.grid_geometry import distance
 from .scenario_model import CITY_ELIMINATION
 from .unit_lifecycle import (
@@ -81,6 +82,8 @@ class CityCapture:
 
 def transfer_city_state(game: GameState, city: City, new_owner: int, *, conquered: bool = False) -> GameState:
     """Keep the city's identity, population and culture while resetting its orders."""
+    if city.is_village and not conquered:
+        raise ValueError('Villages cannot change allegiance voluntarily')
     rules = game.scenario.rules.buildings
     buildings = [item for item in city.buildings if not (rules[item.building].effects & BuildingEffect.CENTER_OF_EMPIRE)
                  and (not conquered or rules[item.building].spaceship_part < 0)]
@@ -93,7 +96,8 @@ def transfer_city_state(game: GameState, city: City, new_owner: int, *, conquere
             buildings.append(replace(upgraded_harbor, building=harbor))
     index = next(index for index, other in enumerate(game.cities) if other.id == city.id)
     game.cities[index] = replace(city, owner=new_owner, capital=False, buildings=buildings, shields_stored=0,
-                                 producing_unit=None, producing_building=None, producing_inflow=None,
+                                 producing_unit=None, producing_building=None,
+                                 producing_inflow=Inflow.WEALTH if city.is_village else None,
                                  residents=[replace(person, tile_worked=None) for person in city.residents])
     if conquered and city.capital and not _spaceship_launched(game, city.owner):
         game = _remove_space_progress(game, city.owner)

@@ -78,6 +78,7 @@ class FoundingRequest:
     turn: int
     point: tuple[int, int]
     suggested_name: str
+    is_village: bool = False
 
 
 @dataclass(frozen=True)
@@ -826,7 +827,8 @@ class HumanUnits:
         if not self.can_found():
             raise ValueError('This unit cannot found a city here')
         game = self.controller.game
-        return FoundingRequest(unit.id, game.turn, (unit.x, unit.y), next_city_name(game, unit.owner))
+        return FoundingRequest(unit.id, game.turn, (unit.x, unit.y), next_city_name(game, unit.owner),
+                               game.will_found_village(unit.owner))
 
     def confirm_founding(self, request: FoundingRequest, name: str) -> City:
         _, city = self.confirm_founding_state(request, name)
@@ -835,8 +837,9 @@ class HumanUnits:
     def confirm_founding_state(self, request: FoundingRequest, name: str) -> tuple["HumanUnits", City]:
         unit = self._require()
         if (request.unit != unit.id or request.turn != self.controller.game.turn
-                or request.point != (unit.x, unit.y) or not self.can_found()):
-            raise ValueError('The settler or turn has changed; choose Found City again')
+                or request.point != (unit.x, unit.y) or not self.can_found()
+                or request.is_village != self.controller.game.will_found_village(unit.owner)):
+            raise ValueError('The founding order has changed. Choose it again.')
         updated_game, city = found_city_state(self.controller.game, unit, name.strip(), rng=self.controller.rng)
         self.controller.game = updated_game
         self.selected = None

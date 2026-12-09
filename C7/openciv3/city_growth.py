@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from .building_effects import effective_buildings
 from .building_rules import BuildingEffect
-from .cities import City, Resident
+from .cities import VILLAGE_POPULATION_LIMIT, City, Resident
 from .citizen_allocation import allocate_citizens_result
 from .city_economy import CityFood, city_food
 from .citizen_moods import recalculate_moods_state
@@ -16,9 +16,11 @@ from .units import Unit
 
 
 def can_grow(game: GameState, city: City, hydro: Hydrology | None = None, *, population: int = 1) -> bool:
+    target_size = city.size + population
+    if city.is_village:
+        return target_size <= VILLAGE_POPULATION_LIMIT
     rules = game.scenario.rules
     limits = rules.global_rules[0]
-    target_size = city.size + population
     if target_size <= limits.maximum_level1_city_size:
         return True
     center = game.world.tile_at(city.x, city.y)
