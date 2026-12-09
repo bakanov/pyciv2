@@ -28,6 +28,8 @@ C7.ini
 C7/Saves/
 Saves/
 *.c7py
+!/scenarios/Merchant-Coast.c7py
+!/research/harbor-policy/Merchant-Coast-before-market-wallets.c7py
 *.log
 log.txt
 
@@ -38,6 +40,7 @@ log.txt
 *.bix
 *.flc
 *.pcx
+!/C7/native/merchant_art/cobblestone.pcx
 *.sav
 
 # Other generated or platform-specific files

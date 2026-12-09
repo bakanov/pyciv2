@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "model_id": "harbor-exchange-fitted-b1c283824c82",
+  "weights": {
+    "reserve": 100,
+    "growth": 103,
+    "industry": 113,
+    "credit": 109,
+    "investment": 102,
+    "markup": 111
+  },
+  "training": {
+    "method": "held-out-from-evaluation paired seat swaps and calibrated weight selection",
+    "first_calibration_seed": 82980000,
+    "seeds": 14,
+    "turns": 130,
+    "profiles": 7
+  }
+}

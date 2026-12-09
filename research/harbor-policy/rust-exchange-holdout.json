@@ -1,0 +1,697 @@
+{
+  "manifest": {
+    "first_seed": 83140000,
+    "seed_count": 1000,
+    "opening_seeds": 100,
+    "frontier_turns": 150,
+    "opening_turns": 200,
+    "batch_size": 40,
+    "simulator_sha256": "b28a1784d11d62d05ea9c8b157c875a7a37831b8c2ffbebfb2ac33370814954e",
+    "model_sha256": "2a1bbc978c01a241e896bb694e9f14df4f042381ef7302cd32ba66711fc26632",
+    "trade_model": "harbor-exchange-fitted-b1c283824c82",
+    "workers": 8,
+    "games": 2000
+  },
+  "groups": {
+    "all": {
+      "games": 2000,
+      "seed_pairs": 1000,
+      "seats_per_policy": 30000,
+      "paired_effects": {
+        "economic_score": {
+          "difference_per_seat": -0.12208,
+          "bootstrap95": [
+            -0.19667,
+            -0.04332
+          ]
+        },
+        "population": {
+          "difference_per_seat": -0.11173,
+          "bootstrap95": [
+            -0.17633,
+            -0.04347
+          ]
+        },
+        "projects_using_imports": {
+          "difference_per_seat": -0.0025,
+          "bootstrap95": [
+            -0.02423,
+            0.01943
+          ]
+        },
+        "net_liquid_gold": {
+          "difference_per_seat": -0.79147,
+          "bootstrap95": [
+            -2.43257,
+            0.84437
+          ]
+        },
+        "campaign_utility": {
+          "difference_per_seat": -1.08083,
+          "bootstrap95": [
+            -3.056,
+            0.8418
+          ]
+        }
+      },
+      "trade_totals": {
+        "fitted": {
+          "exchange_orders": 3683770,
+          "orders_moved": 158727,
+          "standing_fills": 1012757,
+          "resource_imports": 66025,
+          "abstract_resource_imports": 17666,
+          "food_imports": 4466537,
+          "abstract_food_imports": 3246999,
+          "food_agreement_deliveries": 170593,
+          "vendor_sales": 3067932,
+          "market_receipts": 1052217,
+          "treasury_commission_quarters": 433997,
+          "market_loan_gold": 74693,
+          "brokered_loans": 2781,
+          "brokered_principal": 35754,
+          "contracted_interest_margin": 11669,
+          "warehouse_purchases": 58,
+          "warehouse_sales": 58,
+          "resale_margin": 58,
+          "cobblestone_roads_built": 110299,
+          "railroads_built": 38022,
+          "cobblestone_roads_replaced_by_rail": 27280,
+          "trade_harbors_built": 9907,
+          "paved_shipments": 170040,
+          "rail_shipments": 57661,
+          "off_road_shipments": 1978,
+          "discounted_sea_shipments": 66461,
+          "delivered_trade_gold": 15739407,
+          "market_supported_projects": 63224,
+          "peer_resource_imports": 48359,
+          "peer_food_units": 1219538
+        },
+        "handwritten": {
+          "exchange_orders": 3680920,
+          "orders_moved": 158657,
+          "standing_fills": 1014148,
+          "resource_imports": 65843,
+          "abstract_resource_imports": 17598,
+          "food_imports": 4446902,
+          "abstract_food_imports": 3240749,
+          "food_agreement_deliveries": 163969,
+          "vendor_sales": 3047158,
+          "market_receipts": 1057142,
+          "treasury_commission_quarters": 428318,
+          "market_loan_gold": 76993,
+          "brokered_loans": 2763,
+          "brokered_principal": 33825,
+          "contracted_interest_margin": 11010,
+          "warehouse_purchases": 48,
+          "warehouse_sales": 48,
+          "resale_margin": 48,
+          "cobblestone_roads_built": 110581,
+          "railroads_built": 37910,
+          "cobblestone_roads_replaced_by_rail": 27352,
+          "trade_harbors_built": 9927,
+          "paved_shipments": 168759,
+          "rail_shipments": 56887,
+          "off_road_shipments": 2047,
+          "discounted_sea_shipments": 65756,
+          "delivered_trade_gold": 15660451,
+          "market_supported_projects": 63299,
+          "peer_resource_imports": 48245,
+          "peer_food_units": 1206153
+        }
+      },
+      "games_with_activity": {
+        "fitted": {
+          "standing_fills": 2000,
+          "peer_resource_imports": 1981,
+          "peer_food_units": 1995,
+          "food_agreement_deliveries": 1990,
+          "orders_moved": 1881,
+          "market_supported_projects": 1893,
+          "brokered_loans": 721,
+          "warehouse_sales": 50,
+          "trade_harbors_built": 1888,
+          "cobblestone_roads_replaced_by_rail": 1574,
+          "off_road_shipments": 627
+        },
+        "handwritten": {
+          "standing_fills": 2000,
+          "peer_resource_imports": 1983,
+          "peer_food_units": 1996,
+          "food_agreement_deliveries": 1991,
+          "orders_moved": 1881,
+          "market_supported_projects": 1882,
+          "brokered_loans": 714,
+          "warehouse_sales": 45,
+          "trade_harbors_built": 1886,
+          "cobblestone_roads_replaced_by_rail": 1569,
+          "off_road_shipments": 619
+        }
+      }
+    },
+    "frontier": {
+      "games": 1800,
+      "seed_pairs": 900,
+      "seats_per_policy": 27000,
+      "paired_effects": {
+        "economic_score": {
+          "difference_per_seat": -0.12795,
+          "bootstrap95": [
+            -0.21057,
+            -0.04244
+          ]
+        },
+        "population": {
+          "difference_per_seat": -0.122,
+          "bootstrap95": [
+            -0.19052,
+            -0.04833
+          ]
+        },
+        "projects_using_imports": {
+          "difference_per_seat": 0.00141,
+          "bootstrap95": [
+            -0.02356,
+            0.02504
+          ]
+        },
+        "net_liquid_gold": {
+          "difference_per_seat": -0.96715,
+          "bootstrap95": [
+            -2.73574,
+            0.82907
+          ]
+        },
+        "campaign_utility": {
+          "difference_per_seat": -1.09452,
+          "bootstrap95": [
+            -3.17037,
+            1.03537
+          ]
+        }
+      },
+      "trade_totals": {
+        "fitted": {
+          "exchange_orders": 3397677,
+          "orders_moved": 154892,
+          "standing_fills": 926614,
+          "resource_imports": 60958,
+          "abstract_resource_imports": 14049,
+          "food_imports": 4112458,
+          "abstract_food_imports": 2918237,
+          "food_agreement_deliveries": 166753,
+          "vendor_sales": 2845802,
+          "market_receipts": 1023418,
+          "treasury_commission_quarters": 423097,
+          "market_loan_gold": 71751,
+          "brokered_loans": 2717,
+          "brokered_principal": 34739,
+          "contracted_interest_margin": 11328,
+          "warehouse_purchases": 58,
+          "warehouse_sales": 58,
+          "resale_margin": 58,
+          "cobblestone_roads_built": 97208,
+          "railroads_built": 36575,
+          "cobblestone_roads_replaced_by_rail": 25849,
+          "trade_harbors_built": 8809,
+          "paved_shipments": 164971,
+          "rail_shipments": 57314,
+          "off_road_shipments": 1762,
+          "discounted_sea_shipments": 64471,
+          "delivered_trade_gold": 14547341,
+          "market_supported_projects": 60118,
+          "peer_resource_imports": 46909,
+          "peer_food_units": 1194221
+        },
+        "handwritten": {
+          "exchange_orders": 3394986,
+          "orders_moved": 154834,
+          "standing_fills": 927958,
+          "resource_imports": 60769,
+          "abstract_resource_imports": 13950,
+          "food_imports": 4092603,
+          "abstract_food_imports": 2912599,
+          "food_agreement_deliveries": 160090,
+          "vendor_sales": 2825950,
+          "market_receipts": 1028906,
+          "treasury_commission_quarters": 417779,
+          "market_loan_gold": 73814,
+          "brokered_loans": 2700,
+          "brokered_principal": 32920,
+          "contracted_interest_margin": 10704,
+          "warehouse_purchases": 48,
+          "warehouse_sales": 48,
+          "resale_margin": 48,
+          "cobblestone_roads_built": 97412,
+          "railroads_built": 36458,
+          "cobblestone_roads_replaced_by_rail": 25916,
+          "trade_harbors_built": 8829,
+          "paved_shipments": 163493,
+          "rail_shipments": 56490,
+          "off_road_shipments": 1802,
+          "discounted_sea_shipments": 63571,
+          "delivered_trade_gold": 14467504,
+          "market_supported_projects": 60080,
+          "peer_resource_imports": 46819,
+          "peer_food_units": 1180004
+        }
+      },
+      "games_with_activity": {
+        "fitted": {
+          "standing_fills": 1800,
+          "peer_resource_imports": 1796,
+          "peer_food_units": 1800,
+          "food_agreement_deliveries": 1800,
+          "orders_moved": 1742,
+          "market_supported_projects": 1700,
+          "brokered_loans": 687,
+          "warehouse_sales": 50,
+          "trade_harbors_built": 1697,
+          "cobblestone_roads_replaced_by_rail": 1389,
+          "off_road_shipments": 542
+        },
+        "handwritten": {
+          "standing_fills": 1800,
+          "peer_resource_imports": 1796,
+          "peer_food_units": 1800,
+          "food_agreement_deliveries": 1800,
+          "orders_moved": 1743,
+          "market_supported_projects": 1691,
+          "brokered_loans": 683,
+          "warehouse_sales": 45,
+          "trade_harbors_built": 1695,
+          "cobblestone_roads_replaced_by_rail": 1385,
+          "off_road_shipments": 530
+        }
+      }
+    },
+    "chartered": {
+      "games": 2000,
+      "seed_pairs": 1000,
+      "seats_per_policy": 4000,
+      "paired_effects": {
+        "economic_score": {
+          "difference_per_seat": -0.13664,
+          "bootstrap95": [
+            -0.33982,
+            0.06547
+          ]
+        },
+        "population": {
+          "difference_per_seat": -0.151,
+          "bootstrap95": [
+            -0.31575,
+            0.01525
+          ]
+        },
+        "projects_using_imports": {
+          "difference_per_seat": -0.0065,
+          "bootstrap95": [
+            -0.07075,
+            0.05875
+          ]
+        },
+        "net_liquid_gold": {
+          "difference_per_seat": 2.89375,
+          "bootstrap95": [
+            -2.35775,
+            8.08725
+          ]
+        },
+        "campaign_utility": {
+          "difference_per_seat": 1.5965,
+          "bootstrap95": [
+            -4.07125,
+            7.18125
+          ]
+        }
+      },
+      "trade_totals": {
+        "fitted": {
+          "exchange_orders": 547201,
+          "orders_moved": 9434,
+          "standing_fills": 150007,
+          "resource_imports": 13518,
+          "abstract_resource_imports": 4298,
+          "food_imports": 959783,
+          "abstract_food_imports": 696577,
+          "food_agreement_deliveries": 48992,
+          "vendor_sales": 350503,
+          "market_receipts": 662187,
+          "treasury_commission_quarters": 433997,
+          "market_loan_gold": 1150,
+          "brokered_loans": 2781,
+          "brokered_principal": 35754,
+          "contracted_interest_margin": 11669,
+          "warehouse_purchases": 58,
+          "warehouse_sales": 58,
+          "resale_margin": 58,
+          "cobblestone_roads_built": 13703,
+          "railroads_built": 5373,
+          "cobblestone_roads_replaced_by_rail": 3496,
+          "trade_harbors_built": 9907,
+          "paved_shipments": 35052,
+          "rail_shipments": 11105,
+          "off_road_shipments": 732,
+          "discounted_sea_shipments": 35347,
+          "delivered_trade_gold": 3217600,
+          "market_supported_projects": 10522,
+          "peer_resource_imports": 9220,
+          "peer_food_units": 263206
+        },
+        "handwritten": {
+          "exchange_orders": 546856,
+          "orders_moved": 9368,
+          "standing_fills": 150381,
+          "resource_imports": 13479,
+          "abstract_resource_imports": 4312,
+          "food_imports": 955246,
+          "abstract_food_imports": 700295,
+          "food_agreement_deliveries": 46796,
+          "vendor_sales": 348234,
+          "market_receipts": 660434,
+          "treasury_commission_quarters": 428318,
+          "market_loan_gold": 1309,
+          "brokered_loans": 2763,
+          "brokered_principal": 33825,
+          "contracted_interest_margin": 11010,
+          "warehouse_purchases": 48,
+          "warehouse_sales": 48,
+          "resale_margin": 48,
+          "cobblestone_roads_built": 13700,
+          "railroads_built": 5463,
+          "cobblestone_roads_replaced_by_rail": 3602,
+          "trade_harbors_built": 9927,
+          "paved_shipments": 34224,
+          "rail_shipments": 10734,
+          "off_road_shipments": 764,
+          "discounted_sea_shipments": 34413,
+          "delivered_trade_gold": 3192793,
+          "market_supported_projects": 10548,
+          "peer_resource_imports": 9167,
+          "peer_food_units": 254951
+        }
+      },
+      "games_with_activity": {
+        "fitted": {
+          "standing_fills": 1902,
+          "peer_resource_imports": 1400,
+          "peer_food_units": 1374,
+          "food_agreement_deliveries": 1351,
+          "orders_moved": 570,
+          "market_supported_projects": 1126,
+          "brokered_loans": 721,
+          "warehouse_sales": 50,
+          "trade_harbors_built": 1888,
+          "cobblestone_roads_replaced_by_rail": 871,
+          "off_road_shipments": 154
+        },
+        "handwritten": {
+          "standing_fills": 1901,
+          "peer_resource_imports": 1392,
+          "peer_food_units": 1388,
+          "food_agreement_deliveries": 1359,
+          "orders_moved": 574,
+          "market_supported_projects": 1122,
+          "brokered_loans": 714,
+          "warehouse_sales": 45,
+          "trade_harbors_built": 1886,
+          "cobblestone_roads_replaced_by_rail": 889,
+          "off_road_shipments": 144
+        }
+      }
+    },
+    "non_chartered": {
+      "games": 2000,
+      "seed_pairs": 1000,
+      "seats_per_policy": 26000,
+      "paired_effects": {
+        "economic_score": {
+          "difference_per_seat": -0.11984,
+          "bootstrap95": [
+            -0.19921,
+            -0.03892
+          ]
+        },
+        "population": {
+          "difference_per_seat": -0.10569,
+          "bootstrap95": [
+            -0.17377,
+            -0.03692
+          ]
+        },
+        "projects_using_imports": {
+          "difference_per_seat": -0.00188,
+          "bootstrap95": [
+            -0.02523,
+            0.02119
+          ]
+        },
+        "net_liquid_gold": {
+          "difference_per_seat": -1.35842,
+          "bootstrap95": [
+            -2.97365,
+            0.32623
+          ]
+        },
+        "campaign_utility": {
+          "difference_per_seat": -1.49273,
+          "bootstrap95": [
+            -3.54881,
+            0.49573
+          ]
+        }
+      },
+      "trade_totals": {
+        "fitted": {
+          "exchange_orders": 3136569,
+          "orders_moved": 149293,
+          "standing_fills": 862750,
+          "resource_imports": 52507,
+          "abstract_resource_imports": 13368,
+          "food_imports": 3506754,
+          "abstract_food_imports": 2550422,
+          "food_agreement_deliveries": 121601,
+          "vendor_sales": 2717429,
+          "market_receipts": 390030,
+          "treasury_commission_quarters": 0,
+          "market_loan_gold": 73543,
+          "brokered_loans": 0,
+          "brokered_principal": 0,
+          "contracted_interest_margin": 0,
+          "warehouse_purchases": 0,
+          "warehouse_sales": 0,
+          "resale_margin": 0,
+          "cobblestone_roads_built": 96596,
+          "railroads_built": 32649,
+          "cobblestone_roads_replaced_by_rail": 23784,
+          "trade_harbors_built": 0,
+          "paved_shipments": 134988,
+          "rail_shipments": 46556,
+          "off_road_shipments": 1246,
+          "discounted_sea_shipments": 31114,
+          "delivered_trade_gold": 12521807,
+          "market_supported_projects": 52702,
+          "peer_resource_imports": 39139,
+          "peer_food_units": 956332
+        },
+        "handwritten": {
+          "exchange_orders": 3134064,
+          "orders_moved": 149289,
+          "standing_fills": 863767,
+          "resource_imports": 52364,
+          "abstract_resource_imports": 13286,
+          "food_imports": 3491656,
+          "abstract_food_imports": 2540454,
+          "food_agreement_deliveries": 117173,
+          "vendor_sales": 2698924,
+          "market_receipts": 396708,
+          "treasury_commission_quarters": 0,
+          "market_loan_gold": 75684,
+          "brokered_loans": 0,
+          "brokered_principal": 0,
+          "contracted_interest_margin": 0,
+          "warehouse_purchases": 0,
+          "warehouse_sales": 0,
+          "resale_margin": 0,
+          "cobblestone_roads_built": 96881,
+          "railroads_built": 32447,
+          "cobblestone_roads_replaced_by_rail": 23750,
+          "trade_harbors_built": 0,
+          "paved_shipments": 134535,
+          "rail_shipments": 46153,
+          "off_road_shipments": 1283,
+          "discounted_sea_shipments": 31343,
+          "delivered_trade_gold": 12467658,
+          "market_supported_projects": 52751,
+          "peer_resource_imports": 39078,
+          "peer_food_units": 951202
+        }
+      },
+      "games_with_activity": {
+        "fitted": {
+          "standing_fills": 2000,
+          "peer_resource_imports": 1974,
+          "peer_food_units": 1990,
+          "food_agreement_deliveries": 1984,
+          "orders_moved": 1848,
+          "market_supported_projects": 1846,
+          "brokered_loans": 0,
+          "warehouse_sales": 0,
+          "trade_harbors_built": 0,
+          "cobblestone_roads_replaced_by_rail": 1537,
+          "off_road_shipments": 511
+        },
+        "handwritten": {
+          "standing_fills": 2000,
+          "peer_resource_imports": 1974,
+          "peer_food_units": 1992,
+          "food_agreement_deliveries": 1988,
+          "orders_moved": 1849,
+          "market_supported_projects": 1830,
+          "brokered_loans": 0,
+          "warehouse_sales": 0,
+          "trade_harbors_built": 0,
+          "cobblestone_roads_replaced_by_rail": 1526,
+          "off_road_shipments": 505
+        }
+      }
+    },
+    "opening": {
+      "games": 200,
+      "seed_pairs": 100,
+      "seats_per_policy": 3000,
+      "paired_effects": {
+        "economic_score": {
+          "difference_per_seat": -0.06925,
+          "bootstrap95": [
+            -0.20289,
+            0.06865
+          ]
+        },
+        "population": {
+          "difference_per_seat": -0.01933,
+          "bootstrap95": [
+            -0.129,
+            0.09467
+          ]
+        },
+        "projects_using_imports": {
+          "difference_per_seat": -0.03767,
+          "bootstrap95": [
+            -0.08733,
+            0.01733
+          ]
+        },
+        "net_liquid_gold": {
+          "difference_per_seat": 0.78967,
+          "bootstrap95": [
+            -2.67933,
+            4.186
+          ]
+        },
+        "campaign_utility": {
+          "difference_per_seat": -0.95767,
+          "bootstrap95": [
+            -4.75433,
+            2.82
+          ]
+        }
+      },
+      "trade_totals": {
+        "fitted": {
+          "exchange_orders": 286093,
+          "orders_moved": 3835,
+          "standing_fills": 86143,
+          "resource_imports": 5067,
+          "abstract_resource_imports": 3617,
+          "food_imports": 354079,
+          "abstract_food_imports": 328762,
+          "food_agreement_deliveries": 3840,
+          "vendor_sales": 222130,
+          "market_receipts": 28799,
+          "treasury_commission_quarters": 10900,
+          "market_loan_gold": 2942,
+          "brokered_loans": 64,
+          "brokered_principal": 1015,
+          "contracted_interest_margin": 341,
+          "warehouse_purchases": 0,
+          "warehouse_sales": 0,
+          "resale_margin": 0,
+          "cobblestone_roads_built": 13091,
+          "railroads_built": 1447,
+          "cobblestone_roads_replaced_by_rail": 1431,
+          "trade_harbors_built": 1098,
+          "paved_shipments": 5069,
+          "rail_shipments": 347,
+          "off_road_shipments": 216,
+          "discounted_sea_shipments": 1990,
+          "delivered_trade_gold": 1192066,
+          "market_supported_projects": 3106,
+          "peer_resource_imports": 1450,
+          "peer_food_units": 25317
+        },
+        "handwritten": {
+          "exchange_orders": 285934,
+          "orders_moved": 3823,
+          "standing_fills": 86190,
+          "resource_imports": 5074,
+          "abstract_resource_imports": 3648,
+          "food_imports": 354299,
+          "abstract_food_imports": 328150,
+          "food_agreement_deliveries": 3879,
+          "vendor_sales": 221208,
+          "market_receipts": 28236,
+          "treasury_commission_quarters": 10539,
+          "market_loan_gold": 3179,
+          "brokered_loans": 63,
+          "brokered_principal": 905,
+          "contracted_interest_margin": 306,
+          "warehouse_purchases": 0,
+          "warehouse_sales": 0,
+          "resale_margin": 0,
+          "cobblestone_roads_built": 13169,
+          "railroads_built": 1452,
+          "cobblestone_roads_replaced_by_rail": 1436,
+          "trade_harbors_built": 1098,
+          "paved_shipments": 5266,
+          "rail_shipments": 397,
+          "off_road_shipments": 245,
+          "discounted_sea_shipments": 2185,
+          "delivered_trade_gold": 1192947,
+          "market_supported_projects": 3219,
+          "peer_resource_imports": 1426,
+          "peer_food_units": 26149
+        }
+      },
+      "games_with_activity": {
+        "fitted": {
+          "standing_fills": 200,
+          "peer_resource_imports": 185,
+          "peer_food_units": 195,
+          "food_agreement_deliveries": 190,
+          "orders_moved": 139,
+          "market_supported_projects": 193,
+          "brokered_loans": 34,
+          "warehouse_sales": 0,
+          "trade_harbors_built": 191,
+          "cobblestone_roads_replaced_by_rail": 185,
+          "off_road_shipments": 85
+        },
+        "handwritten": {
+          "standing_fills": 200,
+          "peer_resource_imports": 187,
+          "peer_food_units": 196,
+          "food_agreement_deliveries": 191,
+          "orders_moved": 138,
+          "market_supported_projects": 191,
+          "brokered_loans": 31,
+          "warehouse_sales": 0,
+          "trade_harbors_built": 191,
+          "cobblestone_roads_replaced_by_rail": 184,
+          "off_road_shipments": 89
+        }
+      }
+    }
+  }
+}

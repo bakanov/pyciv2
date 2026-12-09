@@ -17,7 +17,7 @@ from openciv3.recurring_deals import DealKind
 from openciv3.rules import TechnologyEffect
 from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder
 from openciv3.worker_rules import is_worker_prototype
-from openciv3.world import Overlay, Tile
+from openciv3.world import LAND_ROUTES, Overlay, Tile
 from openciv3.world_grid import tiles_with_rank
 from openciv3.yields import tile_yield
 from strategy.grid_geometry import distance
@@ -89,7 +89,7 @@ class Survey:
             tile = self.land(position)
             rules = self.game.scenario.rules.terrains
             self._edges[position] = [] if tile is None else [
-                (point(other), 1 if tile.overlays & other.overlays & (Overlay.ROAD | Overlay.RAILROAD)
+                (point(other), 1 if tile.overlays & LAND_ROUTES and other.overlays & LAND_ROUTES
                  else max(1, rules[other.overlay_terrain].movement_cost))
                 for neighbor in self.game.world.neighbors(tile) if (other := self.land(point(neighbor))) is not None]
         return self._edges[position]

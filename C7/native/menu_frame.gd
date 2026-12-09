@@ -77,8 +77,8 @@ func _update_size() -> void:
 
 func body_height_limit() -> float:
     var chrome := MARGIN * 2.0 + 4.0
-    chrome += header.get_combined_minimum_size().y
-    chrome += _rows.get_theme_constant("separation")
+    if header.visible:
+        chrome += header.get_combined_minimum_size().y + _rows.get_theme_constant("separation")
     if footer.visible:
         chrome += footer.get_combined_minimum_size().y + _rows.get_theme_constant("separation")
     return maxf(32.0, size.y - chrome - 24.0)

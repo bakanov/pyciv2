@@ -21,9 +21,9 @@ from .unit_movement import store_moved_unit
 from .units import Unit
 from .victory import score_unit_defeat_state
 from .visibility import update_visibility
-from .world import IMPROVEMENT_UPGRADES, Overlay, Tile
+from .world import IMPROVEMENT_UPGRADES, LAND_ROUTES, Overlay, Tile
 
-_IMPROVEMENTS = (Overlay.ROAD | Overlay.RAILROAD | Overlay.MINE | Overlay.IRRIGATION
+_IMPROVEMENTS = (LAND_ROUTES | Overlay.MINE | Overlay.IRRIGATION
                  | Overlay.FORTRESS | Overlay.BARRICADE | Overlay.AIRFIELD
                  | Overlay.RADAR_TOWER | Overlay.OUTPOST)
 

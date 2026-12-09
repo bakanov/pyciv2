@@ -12,7 +12,7 @@ from .players import Player
 from .rules import TechnologyEffect
 from .city_roads import connect_city_roads
 from .worker_rules import improvement_for
-from .world import Overlay
+from .world import LAND_ROUTES
 
 
 def acquire_technology(game: GameState, player: Player, technology: int, *, start_queued: bool = True) -> bool:
@@ -33,7 +33,7 @@ def acquire_technology_result(game: GameState, player: Player, technology: int, 
             other.civilization != player.civilization and technology in other.known_technologies for other in game.players):
         player.free_technologies += 1
     player.known_technologies.add(technology)
-    if any(improvement_for(job) in (Overlay.ROAD, Overlay.RAILROAD) and job.prerequisite == technology
+    if any(improvement_for(job) & LAND_ROUTES and job.prerequisite == technology
            for job in game.scenario.rules.worker_jobs):
         game.players[player.civilization] = player
         cities = [city for city in game.cities if city.owner == player.civilization]

@@ -29,17 +29,25 @@ class Overlay(IntFlag):
     AIRFIELD = 1 << 29
     RADAR_TOWER = 1 << 30
     OUTPOST = 1 << 31
+    COBBLESTONE_ROAD = 1 << 32
+
+
+LAND_ROUTES = Overlay.ROAD | Overlay.COBBLESTONE_ROAD | Overlay.RAILROAD
+ROAD_SURFACES = Overlay.ROAD | Overlay.COBBLESTONE_ROAD
 
 
 OVERLAY_KEYS = {
     'road': Overlay.ROAD, 'railroad': Overlay.RAILROAD, 'mine': Overlay.MINE,
+    'cobblestoneRoad': Overlay.COBBLESTONE_ROAD,
     'irrigation': Overlay.IRRIGATION, 'fortress': Overlay.FORTRESS,
     'goodyHut': Overlay.GOODY_HUT, 'pollution': Overlay.POLLUTION,
     'barbarianCamp': Overlay.BARBARIAN_CAMP, 'craters': Overlay.CRATERS,
     'barricade': Overlay.BARRICADE, 'airfield': Overlay.AIRFIELD,
     'radarTower': Overlay.RADAR_TOWER, 'outpost': Overlay.OUTPOST,
 }
-IMPROVEMENT_UPGRADES = {Overlay.RAILROAD: Overlay.ROAD, Overlay.BARRICADE: Overlay.FORTRESS}
+IMPROVEMENT_UPGRADES = {
+    Overlay.RAILROAD: Overlay.ROAD, Overlay.COBBLESTONE_ROAD: Overlay.ROAD, Overlay.BARRICADE: Overlay.FORTRESS,
+}
 
 
 @dataclass(frozen=True)

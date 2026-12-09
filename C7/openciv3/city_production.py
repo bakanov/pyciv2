@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from .building_effects import effective_buildings
 from .building_rules import BuildingEffect as E
+from .building_rules import is_regular_harbor, is_trade_harbor
 from .cities import City, CityBuilding
 from .city_economy import city_production
 from .game_state import GameState
@@ -84,11 +85,16 @@ def advance_building_production_state(
     if index is None:
         raise ValueError('Building production requires a building target')
     building = rules.buildings[index]
+    if game.harbor_trade is not None and not _has_production_resources(
+            game, city, (building.required_resource1, building.required_resource2)):
+        return game, city, None, []
     if building.population_cost < 0:
         raise ValueError('Building population cost cannot be negative')
     moves_capital = bool(building.effects & E.CENTER_OF_EMPIRE)
     unavailable = False
-    if building.spaceship_part >= 0:
+    if building.spaceship_part >= 0 or is_trade_harbor(building) or (
+        is_regular_harbor(building) and any(is_trade_harbor(rules.buildings[item.building]) for item in city.buildings)
+    ):
         unavailable = not can_build(game, city, index, hydro=hydro)
     else:
         unavailable = any(item.building == index for item in city.buildings) or (
@@ -112,6 +118,8 @@ def advance_building_production_state(
         capital.buildings.append(completed)
         game.cities[destination] = capital
     else:
+        if is_trade_harbor(building):
+            city.buildings[:] = [item for item in city.buildings if not is_regular_harbor(rules.buildings[item.building])]
         city.buildings.append(completed)
     if moves_capital:
         city.capital = True
@@ -220,6 +228,8 @@ def advance_unit_production_state(game: GameState, city: City, corruption: float
     if city.producing_unit is None:
         raise ValueError('Unit production requires a unit target')
     prototype = game.scenario.rules.units[city.producing_unit]
+    if game.harbor_trade is not None and not _has_production_resources(game, city, prototype.required_resources):
+        return city, None
     if prototype.population_cost < 0:
         raise ValueError('Unit population cost cannot be negative')
     production = city_production(game, city, corruption, hydro)
@@ -241,3 +251,11 @@ def advance_unit_production(game: GameState, city: City, corruption: float,
                             hydro: Hydrology | None = None) -> Unit | None:
     _, unit = advance_unit_production_state(game, city, corruption, hydro)
     return unit
+
+
+def _has_production_resources(game: GameState, city: City, resources: tuple[int, ...]) -> bool:
+    required = {resource for resource in resources if resource >= 0}
+    if not required:
+        return True
+    from .trade_network import TradeNetwork
+    return required.issubset(TradeNetwork(game, owner=city.owner).resources_available(city))

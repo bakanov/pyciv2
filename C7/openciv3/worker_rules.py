@@ -1,14 +1,15 @@
 """Conquests worker order eligibility, work rates, and job duration."""
 from .game_state import GameState
-from .hydrology import Hydrology
+from .hydrology import Hydrology, is_water
 from .rules import FoliageAction, TechnologyEffect, Terrain, WorkerJob, WorkerValidator, Yield
 from .trade_network import TradeNetwork
 from .unit_rules import UnitOrder, UnitPrototype, UnitStrategy
 from .units import Unit
-from .world import IMPROVEMENT_UPGRADES, Overlay, Tile
+from .world import IMPROVEMENT_UPGRADES, LAND_ROUTES, ROAD_SURFACES, Overlay, Tile
 
 ORDERS: dict[str, UnitOrder] = {
-    'BuildRoad': UnitOrder.BUILD_ROAD, 'BuildRailroad': UnitOrder.BUILD_RAILROAD,
+    'BuildRoad': UnitOrder.BUILD_ROAD, 'BuildCobblestoneRoad': UnitOrder.BUILD_ROAD,
+    'BuildRailroad': UnitOrder.BUILD_RAILROAD,
     'BuildMine': UnitOrder.BUILD_MINE, 'Irrigate': UnitOrder.IRRIGATE,
     'BuildFortress': UnitOrder.BUILD_FORTRESS, 'BuildBarricade': UnitOrder.BUILD_BARRICADE,
     'ClearForest': UnitOrder.CLEAR_FOREST, 'ClearWetlands': UnitOrder.CLEAR_JUNGLE,
@@ -37,12 +38,13 @@ _CIVILOPEDIA_ORDERS = {
     'tfrm_outpost': 'BuildOutpost',
     'tfrm_barricades': 'BuildBarricade',
 }
-WORKER_ORDERS = UnitOrder(sum(ORDERS.values()))
+WORKER_ORDERS = UnitOrder(sum(set(ORDERS.values())))
 
 INSTALLATIONS = {'BuildAirfield': Overlay.AIRFIELD, 'BuildRadarTower': Overlay.RADAR_TOWER,
                  'BuildOutpost': Overlay.OUTPOST}
 INSTALLATION_FLAGS = Overlay.AIRFIELD | Overlay.RADAR_TOWER | Overlay.OUTPOST
 IMPROVEMENTS = {'BuildRoad': Overlay.ROAD, 'BuildRailroad': Overlay.RAILROAD,
+                'BuildCobblestoneRoad': Overlay.COBBLESTONE_ROAD,
                 'BuildMine': Overlay.MINE, 'Irrigate': Overlay.IRRIGATION,
                 'BuildFortress': Overlay.FORTRESS, 'BuildBarricade': Overlay.BARRICADE,
                 **INSTALLATIONS}
@@ -56,6 +58,7 @@ DEFAULT_VALIDATORS: dict[str, tuple[WorkerValidator, ...]] = {
 
 WORKER_BUTTONS = {
     'BuildRoad': 'unit_build_road',
+    'BuildCobblestoneRoad': 'unit_build_cobblestone_road',
     'BuildRailroad': 'unit_build_railroad',
     'BuildMine': 'unit_build_mine',
     'Irrigate': 'unit_irrigate',
@@ -89,7 +92,7 @@ def improvement_for(job: WorkerJob) -> Overlay:
 
 
 def improvement_layer(improvement: Overlay) -> Overlay:
-    for layer in (Overlay.ROAD | Overlay.RAILROAD, Overlay.MINE | Overlay.IRRIGATION,
+    for layer in (LAND_ROUTES, Overlay.MINE | Overlay.IRRIGATION,
                   Overlay.FORTRESS | Overlay.BARRICADE, INSTALLATION_FLAGS):
         if improvement & layer:
             return layer
@@ -98,13 +101,13 @@ def improvement_layer(improvement: Overlay) -> Overlay:
 
 def replaced_improvements(tile: Tile, job: WorkerJob) -> Overlay:
     improvement = improvement_for(job)
-    upgraded = IMPROVEMENT_UPGRADES.get(improvement, Overlay(0))
+    upgraded = ROAD_SURFACES if improvement == Overlay.RAILROAD else IMPROVEMENT_UPGRADES.get(improvement, Overlay(0))
     return tile.overlays & improvement_layer(improvement) & ~(improvement | upgraded)
 
 
 def improvement_yield(terrain: Terrain, flag: Overlay) -> Yield:
     improvements = terrain.improvements
-    if flag == Overlay.ROAD:
+    if flag in (Overlay.ROAD, Overlay.COBBLESTONE_ROAD):
         return improvements.road
     if flag == Overlay.RAILROAD:
         return improvements.railroad
@@ -202,9 +205,11 @@ def can_work(game: GameState, unit: Unit, job_index: int, tile: Tile | None = No
                                  or tile.overlay_terrain != tile.base_terrain):
         return False
     if improvement == Overlay.ROAD:
-        return not bool(flags & (Overlay.ROAD | Overlay.RAILROAD))
+        return not bool(flags & LAND_ROUTES)
+    if improvement == Overlay.COBBLESTONE_ROAD:
+        return not is_water(tile) and not bool(flags & (Overlay.COBBLESTONE_ROAD | Overlay.RAILROAD))
     if improvement == Overlay.RAILROAD:
-        return bool(flags & Overlay.ROAD) and not bool(flags & Overlay.RAILROAD)
+        return bool(flags & ROAD_SURFACES) and not bool(flags & Overlay.RAILROAD)
     if improvement == Overlay.FORTRESS:
         return terrain.allow_forts and not bool(flags & (Overlay.FORTRESS | Overlay.BARRICADE))
     if improvement == Overlay.BARRICADE:
@@ -215,7 +220,7 @@ def can_work(game: GameState, unit: Unit, job_index: int, tile: Tile | None = No
         claim = game.ownership.get((tile.x, tile.y))
         blocked = improvement
         if improvement == Overlay.AIRFIELD:
-            blocked |= (INSTALLATION_FLAGS | Overlay.ROAD | Overlay.RAILROAD | Overlay.MINE
+            blocked |= (INSTALLATION_FLAGS | LAND_ROUTES | Overlay.MINE
                         | Overlay.IRRIGATION | Overlay.FORTRESS | Overlay.BARRICADE)
         return (allowed[improvement] and not bool(flags & blocked)
                 and (improvement != Overlay.AIRFIELD or tile.colony < 0)

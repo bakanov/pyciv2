@@ -10,14 +10,13 @@ from .hydrology import is_water, land_strip
 from .recurring_deals import DealDirection, DealKind, RecurringDeal
 from .rules import ResourceKind, TechnologyEffect
 from .unit_rules import UnitDomain
-from .world import Overlay, WorldMap
+from .world import LAND_ROUTES, WorldMap
 
 if TYPE_CHECKING:
     from .game_state import GameState
 
 Point = tuple[int, int]
 ResourceAgreement = tuple[int, int, int, int, int]  # Start, seller, buyer, resource, end.
-_LAND_ROUTES = Overlay.ROAD | Overlay.RAILROAD
 
 
 def _same_route_layout(previous: WorldMap, current: WorldMap) -> bool:
@@ -28,7 +27,7 @@ def _same_route_layout(previous: WorldMap, current: WorldMap) -> bool:
         before is after or (
             (before.x, before.y, before.base_terrain, before.resource) ==
             (after.x, after.y, after.base_terrain, after.resource)
-            and bool(before.overlays & _LAND_ROUTES) == bool(after.overlays & _LAND_ROUTES)
+            and bool(before.overlays & LAND_ROUTES) == bool(after.overlays & LAND_ROUTES)
         )
         for before, after in zip(previous.tiles, current.tiles, strict=True)
     )
@@ -62,6 +61,9 @@ class TradeRouteCache:
     colonies: dict[Point, int] = field(default_factory=dict)
     routes: dict[tuple[int, bool], tuple[_TradeRouteConditions, dict[int, TradeNetworkSegment]]] = field(default_factory=dict)
 
+    # New token whenever roads, cargo deposits, claims or city positions change.
+    layout_token: object = field(default_factory=object, repr=False, compare=False)
+
     def update_map(self, world: WorldMap, ownership: dict[Point, int], city_owners: dict[int, int],
                    center_owners: dict[Point, int], colonies: dict[Point, int]) -> None:
         previous = self.world
@@ -76,6 +78,7 @@ class TradeRouteCache:
         self.center_owners = center_owners
         self.colonies = colonies
         self.routes.clear()
+        self.layout_token = object()
 
 
 def _copy_segments(networks: dict[int, TradeNetworkSegment]) -> dict[int, TradeNetworkSegment]:
@@ -99,6 +102,8 @@ class TradeNetwork:
     _resource_indexes: dict[str, int] = field(default_factory=dict)
     _embargoes: set[tuple[int, int]] = field(default_factory=set)
     _capitals: dict[int, TradeNetworkSegment] = field(default_factory=dict)
+
+    _checked_leases: bool = field(default=False, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         game = self.game
@@ -126,6 +131,8 @@ class TradeNetwork:
                  for deal in relationship.deals
                  if deal.kind in (DealKind.RESOURCE_PER_TURN, DealKind.LUXURY_PER_TURN)
                  and deal.is_active(game.turn, locked_peace=game.diplomacy.locked_peace(left, right))]
+        if game.harbor_trade is not None:
+            deals.clear()
         trading = {party for left, right, _ in deals for party in (left, right)}
         if requested.isdisjoint(trading):
             deals.clear()
@@ -230,8 +237,8 @@ class TradeNetwork:
                         elif is_water(neighbor):
                             connected = point in ports and neighbor.base_terrain in water_types
                         else:
-                            connected = bool(neighbor.overlays & _LAND_ROUTES
-                                             or (tile.overlays & _LAND_ROUTES and position in centers))
+                            connected = bool(neighbor.overlays & LAND_ROUTES
+                                             or (tile.overlays & LAND_ROUTES and position in centers))
                         if connected:
                             seen.add(position)
                             pending.append(neighbor)
@@ -342,6 +349,8 @@ class TradeNetwork:
         return 'Delivering' if delivered == expected else f'{delivered} of {expected} copies delivered'
 
     def exportable_resources(self, seller: int, buyer: int) -> set[int]:
+        if self.game.harbor_trade is not None:
+            return set()
         source, target = self._capitals.get(seller), self._capitals.get(buyer)
         if (source is None or target is None or self.game.diplomacy.at_war(seller, buyer)
                 or self.embargoed(seller, buyer) or not self._connected_segments(source, target)):
@@ -364,12 +373,49 @@ class TradeNetwork:
         return {resource: count for resource, count in segment.resource_counts.items()
                 if self._known(owner, resource)}
 
+    def _live_lease_access(self) -> None:
+        """Synchronize this fresh network snapshot with the paid cargo rights."""
+        book = self.game.harbor_trade
+        if book is None or (not book.leases and not book.vendor_leases and not book.warehouse) or self._checked_leases:
+            return
+        self._checked_leases = True
+        game = self.game
+        signature = (
+            game.trade_route_cache.layout_token, game.turn,
+            tuple((c.id, c.owner, c.size > 0, tuple(b.building for b in c.buildings)) for c in game.cities),
+            tuple((p.civilization, p.defeated, frozenset(p.contacts), frozenset(p.known_technologies))
+                  for p in game.players if p.included),
+            frozenset(key for key, rel in game.diplomacy.relationships.items() if rel.at_war),
+            frozenset(game.diplomacy.membership.items()), frozenset(self._embargoes),
+            frozenset((u.owner, u.x, u.y) for u in game.units if u.hit_points > 0
+                      and u.transported_by is None and game.scenario.rules.units[u.prototype].domain == UnitDomain.SEA),
+        )
+        if signature != book.layout_signature:
+            from .harbor_trade import HarborMarket
+            HarborMarket(game).refresh_leases()
+            book.layout_signature = signature
+
     def resources_available(self, city: City) -> dict[int, int]:
-        return self._known_resources(city.owner, self.segments[city.owner][city.id])
+        available = self._known_resources(city.owner, self.segments[city.owner][city.id])
+        harbor = self.game.harbor_trade
+        if harbor is not None:
+            self._live_lease_access()
+            for resource, change in harbor.stock.get((city.id, city.owner), {}).items():
+                if self._known(city.owner, resource):
+                    count = available.get(resource, 0) + change
+                    if count > 0:
+                        available[resource] = count
+                    else:
+                        available.pop(resource, None)
+        return available
 
     def capital_resources(self, owner: int) -> dict[int, int]:
-        capital = self._capitals.get(owner)
-        return {} if capital is None else self._known_resources(owner, capital)
+        if self.game.harbor_trade is not None:
+            cities = [city for city in self.game.cities if city.owner == owner]
+            capital = next((city for city in cities if city.capital), cities[0] if cities else None)
+            return self.resources_available(capital) if capital is not None and owner in self.segments else {}
+        segment = self._capitals.get(owner)
+        return {} if segment is None else self._known_resources(owner, segment)
 
     def luxury_count(self, city: City) -> int:
         """Count distinct luxury types, not the number of connected deposits."""

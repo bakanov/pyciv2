@@ -9,7 +9,8 @@ from .world import Overlay
 from .yields import tile_yield
 
 _IMPROVEMENT_LABELS = (
-    (Overlay.ROAD, 'Road'), (Overlay.RAILROAD, 'Railroad'), (Overlay.MINE, 'Mine'),
+    (Overlay.ROAD, 'Road'), (Overlay.COBBLESTONE_ROAD, 'Cobblestone Road'),
+    (Overlay.RAILROAD, 'Railroad'), (Overlay.MINE, 'Mine'),
     (Overlay.IRRIGATION, 'Irrigation'), (Overlay.FORTRESS, 'Fortress'),
     (Overlay.BARRICADE, 'Barricade'), (Overlay.AIRFIELD, 'Airfield'),
     (Overlay.RADAR_TOWER, 'Radar tower'), (Overlay.OUTPOST, 'Outpost'),

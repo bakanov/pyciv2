@@ -2,7 +2,7 @@
 from collections import Counter
 from collections.abc import Sequence
 
-from .building_rules import BuildingEffect
+from .building_rules import BuildingEffect, is_regular_harbor, is_trade_harbor
 from .cities import City, CityBuilding
 from .players import Player
 from .rules import RuleCatalog
@@ -13,6 +13,11 @@ def effective_buildings(city: City, cities: Sequence[City], players: Sequence[Pl
                         world: WorldMap, rules: RuleCatalog) -> list[CityBuilding]:
     result = list(city.buildings)
     constructed = {item.building for item in city.buildings}
+    if any(is_trade_harbor(rules.buildings[index]) for index in constructed):
+        # A Trade Harbor already provides the effects of any ordinary Harbor grant.
+        harbors = {i for i, building in enumerate(rules.buildings) if is_regular_harbor(building)}
+        result = [item for item in result if item.building not in harbors]
+        constructed.update(harbors)
     target_tile = world.tile_at(city.x, city.y)
     if target_tile is None:
         raise ValueError("City is outside the map")

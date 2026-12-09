@@ -101,6 +101,17 @@ def can_grant_access(game: GameState, traveler: int, host: int) -> bool:
             and not game.diplomacy.has_passage(traveler, host, game.turn))
 
 
+def loan_venue(game: GameState, borrower: int, lender: int) -> int | None:
+    if game.harbor_trade is None or lender not in game.harbor_trade.merchants:
+        return None
+    from .harbor_credit import loan_markets
+    from .harbor_trade import HarborMarket
+    venues = loan_markets(HarborMarket(game), borrower, lender)
+    if not venues:
+        raise ValueError('This loan needs a reachable market run by the lender.')
+    return venues[0]
+
+
 def validate_extended_deal(game: GameState, deal: ExtendedDeal) -> CityCession | None:
     if not game.diplomacy.experimental:
         raise ValueError('Experimental agreements require Experimental AI mode')
@@ -120,6 +131,7 @@ def validate_extended_deal(game: GameState, deal: ExtendedDeal) -> CityCession |
         if (not 0 < deal.gold <= pb.gold or not deal.gold <= deal.repayment <= 2 * deal.gold
                 or any(loan.borrower == a for loan in game.diplomacy.loans)):
             raise ValueError("The loan cannot be funded or the borrower already has credit outstanding")
+        loan_venue(game, a, b)
     elif deal.repayment:
         raise ValueError("Only loans have installments")
     if deal.kind == "passage" and not can_grant_access(game, a, b):
@@ -176,9 +188,14 @@ def execute_extended_deal(game: GameState, deal: ExtendedDeal, *, rng: Random) -
     cession = validate_extended_deal(game, deal)
     a, b = deal.requester, deal.recipient
     if deal.kind == "loan":
+        venue = loan_venue(game, a, b)
         game.players[b].gold -= deal.gold
-        game.players[a].gold += deal.gold
-        game.diplomacy.loans.append(Loan(a, b, deal.repayment, deal.duration, game.turn + 1))
+        if venue is None:
+            game.players[a].gold += deal.gold
+        else:
+            assert game.harbor_trade is not None
+            game.harbor_trade.lend(a, venue, deal.gold)
+        game.diplomacy.loans.append(Loan(a, b, deal.repayment, deal.duration, game.turn + 1, venue))
         return game
 
     game = execute_deal_state(game, to_trade(deal))

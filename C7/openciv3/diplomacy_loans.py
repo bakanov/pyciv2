@@ -25,7 +25,7 @@ def settle_loans(game: GameState) -> GameState:
             diplomacy.change_standing(loan.borrower, 2)
         else:
             remaining.append(Loan(loan.borrower, loan.lender, loan.remaining - paid,
-                                  loan.installments - 1, game.turn + 1))
+                                  loan.installments - 1, game.turn + 1, loan.market))
     diplomacy.loans = remaining
     game.diplomacy = diplomacy
     return game

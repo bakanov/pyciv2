@@ -220,6 +220,12 @@ class LeagueCivilizationAI(CivilizationAI):
             if unit.owner in owners and isinstance(self.plans.get(unit.id), CombatPlan):
                 self.plans.pop(unit.id)
 
+    def bind_harbor_policies(self, game: GameState) -> None:
+        # The economic model is usable from the first working market. Recovery
+        # interventions temporarily restore the conservative handwritten profile.
+        interventions = self.policy_audit.state.interventions if self.policy_audit is not None else {}
+        game.harbor_learned_owners = frozenset(owner for owner in self.policies if owner not in interventions)
+
     def observe_round(self, game: GameState) -> None:
         if self.policy_audit is None:
             return
@@ -231,6 +237,8 @@ class LeagueCivilizationAI(CivilizationAI):
             self._change_policies(game, set(self.policy_audit.enforce_capacity(game)))
         else:
             self._change_policies(game, set(report.assigned) | set(report.released))
+
+        self.bind_harbor_policies(game)
 
     def treasury_reserve(self, game: GameState, owner: int) -> int | None:
         active = self.campaign_planner.commitments.get(owner) if self.campaign_planner is not None else None
@@ -874,7 +882,9 @@ def configure_league_ai(game: GameState, ai: CivilizationAI, catalogue: Path,
             raise ValueError(f"Choose one policy per AI-controlled civilization: {name}")
         assignments[owner] = int(policy)
     policies = load_policies(catalogue, set(assignments.values()))
-    return LeagueCivilizationAI(
+    result = LeagueCivilizationAI(
         plans=ai.plans, strategy_updates=ai.strategy_updates,
         policies={owner: policies[policy] for owner, policy in assignments.items()},
     )
+    result.bind_harbor_policies(game)
+    return result

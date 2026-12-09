@@ -68,6 +68,16 @@ def round_notices(game: GameState, report: PlayerRound) -> list[TurnNotice]:
     rules = game.scenario.rules
     cities = {city.id: city.name for city in game.cities if city.owner == report.owner}
     lines: list[str] = []
+    book = game.harbor_trade
+    if book is not None and report.owner == game.human_player:
+        dispatches = [event.message for event in book.market_events if event.turn == game.turn
+                      and report.owner in event.recipients and event.kind != 'hosting_fee']
+        lines.extend(f'Trade advisor · {message}' for message in dispatches)
+        receipts = [entry.message for entry in book.entries if entry.turn == game.turn
+                    and report.owner in entry.parties and entry.message not in dispatches]
+        lines.extend(f'Harbor Exchange · {receipt}' for receipt in receipts[:3])
+        if len(receipts) > 3:
+            lines.append(f'{len(receipts) - 3} more market settlements are in the Harbor Exchange ledger.')
     if report.discovery is not None:
         lines.append(f"Discovered {rules.technologies[report.discovery].name}.")
     lines.extend(loss.message() for loss in report.wonder_race_losses)

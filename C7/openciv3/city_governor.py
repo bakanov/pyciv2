@@ -103,7 +103,11 @@ def first_ungovernable_city(game: GameState, owner: int) -> City | None:
     if not any(city.owner == owner and city.size > 0 for city in game.cities):
         return None
     next_turn = game.turn + 1
-    upcoming = replace(game, cities=list(game.cities), turn=next_turn,
+    # Revalidating leases at the forecast date can expire one. Keep that
+    # simulated ledger separate until the player actually commits the turn.
+    book = game.harbor_trade
+    preview = replace(book, leases=book.leases.copy(), entries=book.entries.copy()) if book is not None else None
+    upcoming = replace(game, cities=list(game.cities), turn=next_turn, harbor_trade=preview,
                        year=game.scenario.options.calendar.date(next_turn).year)
     corruption = corruption_levels(upcoming, owner=owner)
     network = TradeNetwork(upcoming, owner=owner)

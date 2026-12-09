@@ -6,7 +6,7 @@ from civ3_ai.league_ai import LeagueCivilizationAI, TreatyOffer
 from civ3_ai.leader_personality import leader_emotions
 from civ3_ai.loan_terms import installment, lender_quote, loan_proposal_prior, with_loan_fee
 from openciv3.diplomacy_actions import accepts_contact
-from openciv3.extended_deals import ExtendedDeal, plan_city_cession, validate_extended_deal
+from openciv3.extended_deals import ExtendedDeal, loan_venue, plan_city_cession, validate_extended_deal
 from openciv3.recurring_deals import DealDirection, DealKind
 
 from .session import ConsoleSession
@@ -100,7 +100,13 @@ def describe_treaty(session: ConsoleSession, offer: ExtendedDeal, *, city_name: 
         borrower = game.scenario.civilizations[offer.requester].name
         lender = game.scenario.civilizations[offer.recipient].name
         fee = offer.repayment - offer.gold
-        return (f'{borrower} borrows {offer.gold} gold from {lender}.\n'
+        try:
+            venue = loan_venue(game, offer.requester, offer.recipient)
+        except ValueError:
+            return f'{lender} no longer has a reachable market for this loan.'
+        city = next((c for c in game.cities if c.id == venue), None)
+        deposit = f' The principal stays in {borrower}’s trading account at {city.name}.' if city else ''
+        return (f'{borrower} borrows {offer.gold} gold from {lender}.{deposit}\n'
                 f'{offer.repayment} gold total, including {fee} interest ({100 * fee / offer.gold:g}%).\n'
                 f'Up to {installment(offer)} gold per turn for {offer.duration} turns.')
     if offer.kind == 'sponsor_war':

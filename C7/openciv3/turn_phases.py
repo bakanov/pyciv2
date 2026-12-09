@@ -107,6 +107,21 @@ def advance_economic_round(game: GameState, *, rng: Random, year: int | None = N
     return reports
 
 
+def _prepare_city_moods(game: GameState, owner: int, hydro: Hydrology,
+                        corruption: dict[int, float], network: TradeNetwork) -> None:
+    player = game.players[owner]
+    for index, city in enumerate(game.cities):
+        if city.owner != owner:
+            continue
+        city.pop_rush_unhappiness_turns = max(0, city.pop_rush_unhappiness_turns - 1)
+        fraction, luxuries = corruption[city.id], network.luxury_count(city)
+        if game.is_human_controlled(player):
+            city = govern_city_happiness(game, city, fraction, luxuries, hydro, enter_disorder=True)
+        else:
+            city, _ = recalculate_moods_state(game, city, fraction, luxuries, hydro, enter_disorder=True)
+        game.cities[index] = city
+
+
 def advance_economic_round_state(game: GameState, *, rng: Random, year: int | None = None,
                                  war_strategies: dict[int, WarStrategy] | None = None,
                                  production_commitments: dict[int, ProductionChoice] | None = None,
@@ -142,6 +157,16 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
     # Roads, installations, and razing can change overlays in this phase.
     # Freshwater classification depends on base terrain and stays valid.
     hydro = Hydrology.from_world(game.world)
+    if game.harbor_trade is not None:
+        from .harbor_trade import HarborMarket, clear_harbor_markets
+        markets = HarborMarket(game, during_round=True)
+        markets.refresh_leases()
+        for participant in game.players_in_order():
+            if participant.included and not participant.defeated:
+                owner = participant.civilization
+                _prepare_city_moods(game, owner, hydro, corruption_levels(game, owner=owner),
+                                    TradeNetwork(game, owner=owner))
+        clear_harbor_markets(game, markets)
     for player in game.players_in_order():
         if not player.included:
             continue
@@ -158,18 +183,9 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
             created_units.extend(unit.id for unit in barbarians)
         # C# calculates this once before finance, research, and city production.
         corruption = corruption_levels(game, owner=player.civilization)
-        network = TradeNetwork(game, owner=player.civilization)
-        for city_index in range(len(game.cities)):
-            city = game.cities[city_index]
-            if city.owner != player.civilization:
-                continue
-            city.pop_rush_unhappiness_turns = max(0, city.pop_rush_unhappiness_turns - 1)
-            fraction, luxuries = corruption[city.id], network.luxury_count(city)
-            if game.is_human_controlled(player):
-                city = govern_city_happiness(game, city, fraction, luxuries, hydro, enter_disorder=True)
-            else:
-                city, _ = recalculate_moods_state(game, city, fraction, luxuries, hydro, enter_disorder=True)
-            game.cities[city_index] = city
+        if game.harbor_trade is None:
+            _prepare_city_moods(game, player.civilization, hydro, corruption,
+                                TradeNetwork(game, owner=player.civilization))
         recovery = player.civilization in recovery_owners
         game, player, treasury = settle_treasury_state(game, player, rng=rng, hydro=hydro, recovery=recovery)
         game.players[player.civilization] = player

@@ -12,6 +12,23 @@ func _ready() -> void:
     var installed: bool = not shell.classic_media_directory.is_empty()
     for name in ["NewGame", "QuickStart", "Autopilot", "LoadGame", "LoadScenario"]:
         get_node("%MainMenuContainer/" + name).visible = installed
+    var coast_path := OS.get_environment("OPENCIV3_MERCHANT_COAST")
+    if coast_path.is_empty():
+        var config_root := OS.get_environment("OPENCIV3_CONFIG_ROOT")
+        var root := OS.get_executable_path().get_base_dir() if config_root.is_empty() else config_root.get_base_dir()
+        coast_path = root.path_join("scenarios/Merchant-Coast.c7py")
+    if installed and FileAccess.file_exists(coast_path):
+        var items: VBoxContainer = %MainMenuContainer
+        var coast := Button.new()
+        coast.name = "MerchantCoast"
+        coast.text = "Play Merchant Coast"
+        coast.tooltip_text = "A ready-to-play Roman harbor with three trading partners"
+        coast.alignment = HORIZONTAL_ALIGNMENT_LEFT
+        coast.custom_minimum_size = Vector2(200, 36)
+        items.add_child(coast)
+        items.move_child(coast, 0)
+        items.add_theme_constant_override("separation", 8)
+        coast.pressed.connect(start_merchant_coast.bind(coast_path))
     %MissingMedia.visible = not installed
     media_dialog = file_dialog("Locate Civilization III Files", [])
     media_dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
@@ -53,6 +70,24 @@ func file_dialog(title: String, formats: PackedStringArray) -> FileDialog:
     dialog.exclusive = true
     add_child(dialog)
     return dialog
+
+
+func start_merchant_coast(path: String) -> void:
+    if not shell.enable_python_gameplay():
+        return
+    var interface: Control = shell.native_interface
+    var error: String = shell.open_campaign(path)
+    if not error.is_empty():
+        show_error("Could not open Merchant Coast", error)
+        return
+    var frame: CenterContainer = interface.menu_frame("Merchant Coast", 550.0)
+    frame.body.add_child(frame.label("Ostia, 500 BC", 20))
+    frame.body.add_child(frame.label("Your nation holds the merchant charter on the strait. Your account at Ostia starts empty. Sell surplus Wines to fund it."))
+    frame.body.add_child(frame.label("Compare the delivered prices for Chinese iron and a premium import. Food from the northern farms can grow Ostia this harvest. Puteoli, your second harbor, is building a competing market."))
+    frame.body.add_child(frame.label("The market catalogue updates after a sale. Gold earned at one market stays there. The Credit desk, Ledger and My markets remain available from the desk menu."))
+    frame.action(frame.footer, "Explore the map", interface.hide)
+    var desk: Button = frame.action(frame.footer, "Open Harbor Exchange", interface.show_harbor_exchange.bind(-1, "shop", "map"))
+    desk.grab_focus()
 
 
 func new_game() -> void:

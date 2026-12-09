@@ -4,15 +4,16 @@ from dataclasses import dataclass
 
 from .map_view import MapCamera
 from .terrain_features import tile_id, tile_random
-from .world import Overlay, WorldMap
+from .world import ROAD_SURFACES, Overlay, WorldMap
 
 Point = tuple[int, int]
 # Road atlas bits run clockwise starting at northeast.
 ROAD_DIRECTIONS = ((1, -1), (2, 0), (1, 1), (0, 2), (-1, 1), (-2, 0), (-1, -1), (0, -2))
+COBBLESTONE_TEXTURE = 'res://native/merchant_art/cobblestone.pcx'
 DAMAGE_DIRECTIONS = ((-1, -1), (1, -1), (1, 1), (-1, 1))
 IRRIGATION_DIRECTIONS = ((-1, -1), (1, -1), (-1, 1), (1, 1))
 _DEFAULT_DRAW_ORDER = {
-    'irrigation': 0, 'road': 1, 'railroad': 1, 'mine': 2, 'ruins': 2,
+    'irrigation': 0, 'road': 1, 'cobblestone': 1, 'railroad': 1, 'mine': 2, 'ruins': 2,
     'craters': 5, 'barricade': 6, 'fortress': 6, 'airfield': 7, 'outpost': 7,
     'radarTower': 7, 'barbarianCamp': 8, 'pollution': 10,
 }
@@ -53,7 +54,8 @@ def _append_improvement(layers: list[tuple[int, ImprovementDraw]], layer_order: 
                         sx: float, sy: float, zoom: float, key: str, index: int = 0, columns: int = 1,
                         *, layer: str = '') -> list[tuple[int, ImprovementDraw]]:
     order = layer_order[layer or key.split('.')[0]]
-    layers.append((order, ImprovementDraw('terrain_improvements.' + key,
+    texture = COBBLESTONE_TEXTURE if key == 'cobblestone' else 'terrain_improvements.' + key
+    layers.append((order, ImprovementDraw(texture,
         (index % columns * 128, index // columns * 64, 128, 64), sx - 64 * zoom, sy - 32 * zoom)))
     return layers
 
@@ -64,7 +66,7 @@ def improvement_draws(world: WorldMap, camera: MapCamera, seed: int,
                       show_installations: bool = True,
                       draw_order: tuple[tuple[str, int], ...] = ()) -> list[ImprovementDraw]:
     known_cities = {point for point in cities if point in snapshots}
-    roads = _city_connections(world, {p for p, flags in snapshots.items() if flags & Overlay.ROAD}, known_cities)
+    roads = _city_connections(world, {p for p, flags in snapshots.items() if flags & ROAD_SURFACES}, known_cities)
     railroads = {p for p, flags in snapshots.items() if flags & Overlay.RAILROAD}
     land_routes = roads | railroads
     road_only = roads - railroads
@@ -97,6 +99,9 @@ def improvement_draws(world: WorldMap, camera: MapCamera, seed: int,
                 if variant:
                     rail_mask = 255 + variant
             layers = _append_improvement(layers, layer_order, sx, sy, camera.zoom, 'railroad', rail_mask, 16)
+        elif flags & Overlay.COBBLESTONE_ROAD:
+            mask = connection_mask(world, point, land_routes)
+            layers = _append_improvement(layers, layer_order, sx, sy, camera.zoom, 'cobblestone', mask, 16)
         elif flags & Overlay.ROAD:
             mask = connection_mask(world, point, land_routes)
             layers = _append_improvement(layers, layer_order, sx, sy, camera.zoom, 'road', mask, 16)

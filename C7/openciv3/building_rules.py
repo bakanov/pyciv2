@@ -146,6 +146,18 @@ _BIQ_EFFECT_FLAGS = (
 )
 
 
+TRADE_HARBOR_ENTRY = 'BLDG_Trade_Harbor'
+
+
+def is_trade_harbor(building: 'Building') -> bool:
+    return building.civilopedia_entry.casefold() == TRADE_HARBOR_ENTRY.casefold()
+
+
+def is_regular_harbor(building: 'Building') -> bool:
+    return bool(building.effects & BuildingEffect.ALLOWS_WATER_TRADE) and (
+        building.civilopedia_entry.casefold() == 'bldg_harbor' or building.name.casefold() == 'harbor')
+
+
 def decode_biq_building_effects(record: Record) -> BuildingEffect:
     mask = record.bytes(236, 16)
     result = 0

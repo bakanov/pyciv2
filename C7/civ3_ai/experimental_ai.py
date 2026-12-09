@@ -135,3 +135,4 @@ def enable_experimental_ai(
                                         aggressiveness=aggressiveness, campaign_planner=CampaignPlanner.discover(),
                                         war_forecaster=WarForecaster.discover(game),
                                         policy_audit=audit)
+    controller.ai.bind_harbor_policies(game)

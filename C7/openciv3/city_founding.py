@@ -14,7 +14,7 @@ from .rules import FoliageAction
 from .unit_lifecycle import remove_unit_state
 from .unit_rules import UnitOrder
 from .units import Unit
-from .world import Overlay
+from .world import LAND_ROUTES, Overlay
 
 
 def can_found_city(game: GameState, settler: Unit) -> bool:
@@ -61,7 +61,7 @@ def found_city_state(game: GameState, settler: Unit, name: str, *, rng: Random, 
         FoliageAction.PLANT_FOREST, FoliageAction.CLEAR_FOREST, FoliageAction.CLEAR_WETLANDS,
     )
     cleared = replace(tile, overlay_terrain=tile.base_terrain if foliage else tile.overlay_terrain,
-                      overlays=tile.overlays & (Overlay.ROAD | Overlay.RAILROAD), ruin=0, installation_owner=None)
+                      overlays=tile.overlays & LAND_ROUTES, ruin=0, installation_owner=None)
     game.world = replace(game.world, tiles=tuple(cleared if other == tile else other for other in game.world.tiles))
     game.world = connect_city_roads(game.world, (city,), game.players, rules)
     game.scenario.world = game.world

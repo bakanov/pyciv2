@@ -141,6 +141,8 @@ def validate_deal(game: GameState, deal: TradeDeal) -> None:
         raise ValueError('Right of passage requires peace, enabling technology, and no existing grant')
     if deal.embargo_target is not None and deal.embargo_target not in embargo_targets(game, left, right):
         raise ValueError('An embargo requires peace, enabling technology, and a known eligible third civilization')
+    if game.harbor_trade is not None and (deal.gives.resources or deal.receives.resources):
+        raise ValueError('Buy and sell goods through the Harbor Exchange.')
     network = TradeNetwork(game, owner=left, trade_with=right) if deal.gives.resources or deal.receives.resources else None
     if network is not None and network.embargoed(left, right):
         raise ValueError('Trade embargo prevents resource agreements')
@@ -337,6 +339,8 @@ def propose_technology_trade(game: GameState, owner: int, other: int) -> TradeDe
 
 def propose_resource_trade(game: GameState, owner: int, other: int) -> TradeDeal | None:
     """Offer one affordable resource agreement at the negotiation price."""
+    if game.harbor_trade is not None:
+        return None
     if game.scenario.rules.deal_duration <= 0:
         return None
     if owner == other or owner <= 0 or other <= 0 or max(owner, other) >= len(game.players):

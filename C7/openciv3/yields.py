@@ -7,7 +7,7 @@ from .cities import City
 from .players import Player
 from .rules import RuleCatalog, Yield
 from .scenario_model import Civilization
-from .world import Overlay, Tile
+from .world import ROAD_SURFACES, Overlay, Tile
 
 
 _NO_YIELD = Yield(0, 0, 0)
@@ -63,7 +63,7 @@ def tile_yield(tile: Tile, player: Player, civilization: Civilization | None, ru
     overlays = int(tile.overlays)
     irrigated = bool(overlays & Overlay.IRRIGATION.value)
     mined = bool(overlays & Overlay.MINE.value)
-    road = bool(overlays & Overlay.ROAD.value)
+    road = bool(overlays & ROAD_SURFACES.value)
     railroad = bool(overlays & Overlay.RAILROAD.value)
     if not overlays & Overlay.POLLUTION.value:
         if center is not None:

@@ -12,7 +12,7 @@ from .unit_lifecycle import remove_unit_state
 from .units import Unit
 from .visibility import update_visibility
 from .worker_rules import INSTALLATION_FLAGS, can_work, improvement_for, improvement_layer, meets_job_requirements, order_key, worker_job_cost, worker_speed
-from .world import Overlay, Tile
+from .world import LAND_ROUTES, ROAD_SURFACES, Overlay, Tile
 from .world_vegetation import FOREST
 
 DEFAULT_EFFECTS: dict[str, tuple[WorkerEffect, ...]] = {
@@ -146,13 +146,18 @@ def _complete_state(game: GameState, unit: Unit, job: int, tile: Tile) -> tuple[
     updated = replace(tile, overlays=flags, overlay_terrain=terrain,
                       installation_owner=unit.owner if improvement & INSTALLATION_FLAGS else tile.installation_owner)
     game.world = replace(game.world, tiles=tuple(updated if other == tile else other for other in game.world.tiles))
-    if improvement in (Overlay.ROAD, Overlay.RAILROAD):
+    if improvement & LAND_ROUTES:
         cities = {(city.x, city.y): city.owner for city in game.cities}
         center = next((neighbor for neighbor in game.world.neighbors(updated)
                        if (neighbor.x, neighbor.y) in cities), None)
         if center is not None:
-            route = center.overlays & (Overlay.ROAD | Overlay.RAILROAD)
-            can_extend = route == (Overlay.ROAD if improvement == Overlay.RAILROAD else Overlay(0))
+            route = center.overlays & LAND_ROUTES
+            if improvement == Overlay.RAILROAD:
+                can_extend = bool(route & ROAD_SURFACES) and not route & Overlay.RAILROAD
+            elif improvement == Overlay.COBBLESTONE_ROAD:
+                can_extend = route in (Overlay(0), Overlay.ROAD)
+            else:
+                can_extend = not route
             owner = cities[(center.x, center.y)]
             if can_extend and meets_job_requirements(game, owner, center, worker_job):
                 connected = replace(center, overlays=(center.overlays & ~route) | improvement)

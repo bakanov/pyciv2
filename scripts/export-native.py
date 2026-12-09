@@ -59,6 +59,8 @@ def main() -> None:
         for package in ("civ", "civ3_ai", "civ3_console", "openciv3", "strategy"):
             shutil.copytree(source / package, reference / package, ignore=ignore_cache)
         shutil.copytree(bundle / "GameModes", reference / "GameModes")
+        (bundle / "scenarios").mkdir()
+        shutil.copy2(root / "scenarios/Merchant-Coast.c7py", bundle / "scenarios/Merchant-Coast.c7py")
         for name in ("LICENSE", "NOTICE.md"):
             shutil.copy2(root / name, bundle / name)
         launcher = bundle / "OpenCiv3"

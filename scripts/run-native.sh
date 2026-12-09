@@ -6,7 +6,7 @@ if [[ ! -x "$godot_bin" ]]; then
     echo "Set GODOT_BIN to a standard Godot 4.7.2 executable." >&2
     exit 1
 fi
-native_project="$project_root/build/native"
+native_project="${OPENCIV3_GODOT_PROJECT:-$project_root/build/native}"
 if [[ ! -f "$native_project/project.godot" ]]; then
     echo "Build the staged game with scripts/build-native.py first." >&2
     exit 1

@@ -17,6 +17,7 @@ from .world import Overlay, Tile
 Point = tuple[int, int]
 EPSILON = 0.0001
 ROAD_FLAG = int(Overlay.ROAD)
+COBBLESTONE_FLAG = int(Overlay.COBBLESTONE_ROAD)
 RAILROAD_FLAG = int(Overlay.RAILROAD)
 
 
@@ -74,6 +75,8 @@ class MovementCosts:
         overlay_bits = int(flags)
         if overlay_bits & RAILROAD_FLAG:
             return None if self.railroad == -1 else self.railroad
+        if overlay_bits & COBBLESTONE_FLAG:
+            return None if self.road == -1 else self.road / 2
         if overlay_bits & ROAD_FLAG:
             return None if self.road == -1 else self.road
         return 0.0 if point in self.city_points else None

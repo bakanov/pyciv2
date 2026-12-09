@@ -88,7 +88,7 @@ def settle_treasury_state(game: GameState, player: Player, *, rng: Random,
     """Settle before production; preserve pre-cut science for the research phase.
 
     Remove excess supported units first, then shift science and luxury spending
-    to taxes. Experimental campaigns can then forfeit an ordinary improvement
+    to taxes. Experimental and harbor-trade campaigns can then forfeit an ordinary improvement
     whose upkeep they cannot pay. The robust policy redirects science first
     and removes one low-priority unit at a time if it still needs to cut costs.
     """
@@ -124,7 +124,7 @@ def settle_treasury_state(game: GameState, player: Player, *, rng: Random,
             player.luxury_rate -= 1
             player.tax_rate += 1
             luxury_cuts += 1
-        elif game.diplomacy.experimental and commerce.maintenance > 0:
+        elif (game.diplomacy.experimental or game.harbor_trade is not None) and commerce.maintenance > 0:
             loss = _forfeit_improvement(game, player.civilization)
             if loss is None:
                 raise ValueError('Treasury remains insolvent after support and spending cuts')

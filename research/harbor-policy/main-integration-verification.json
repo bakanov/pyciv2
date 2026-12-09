@@ -1,0 +1,64 @@
+[
+  {
+    "position": "merchant-coast",
+    "movement_seed": 418001,
+    "turns": 72,
+    "policy_profiles": [
+      "handwritten"
+    ],
+    "winner": "Rome",
+    "victory": "time_limit",
+    "save_reload_turn": 36,
+    "opening_iron_price": 33,
+    "cities": 18,
+    "active_markets": 6,
+    "active_harbors": 4,
+    "recorded_shipments": 130,
+    "food_delivered": 502,
+    "standing_listings_posted": 279,
+    "host_income_gold": 144,
+    "treasury_commission_quarters": 66
+  },
+  {
+    "position": "merchant-coast",
+    "movement_seed": 418002,
+    "turns": 72,
+    "policy_profiles": [
+      "handwritten",
+      "harbor-paired-v1-52b34a5253e3"
+    ],
+    "winner": "Rome",
+    "victory": "time_limit",
+    "save_reload_turn": 36,
+    "opening_iron_price": 33,
+    "cities": 18,
+    "active_markets": 6,
+    "active_harbors": 4,
+    "recorded_shipments": 135,
+    "food_delivered": 532,
+    "standing_listings_posted": 255,
+    "host_income_gold": 171,
+    "treasury_commission_quarters": 77
+  },
+  {
+    "position": "new-world",
+    "movement_seed": 418003,
+    "turns": 170,
+    "policy_profiles": [
+      "handwritten",
+      "harbor-paired-v1-52b34a5253e3"
+    ],
+    "winner": "Rome",
+    "victory": "time_limit",
+    "save_reload_turn": 85,
+    "opening_iron_price": null,
+    "cities": 28,
+    "active_markets": 8,
+    "active_harbors": 7,
+    "recorded_shipments": 127,
+    "food_delivered": 396,
+    "standing_listings_posted": 120,
+    "host_income_gold": 0,
+    "treasury_commission_quarters": 0
+  }
+]

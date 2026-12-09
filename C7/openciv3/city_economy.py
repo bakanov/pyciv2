@@ -15,7 +15,7 @@ from .yields import tile_yield
 from .world import Tile
 
 
-_TRADE_IMPROVEMENTS = frozenset(('airport', 'bank', 'commercial dock', 'harbor', 'marketplace', 'stock exchange'))
+_TRADE_IMPROVEMENTS = frozenset(('airport', 'bank', 'commercial dock', 'harbor', 'trade harbor', 'marketplace', 'stock exchange'))
 _TOURISM_AGES = (1000, 1501, 1751, 1876, 2001, 2251, 2501)
 
 

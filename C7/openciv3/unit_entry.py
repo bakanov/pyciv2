@@ -11,7 +11,7 @@ from .treasure import is_treasure
 from strategy.grid_geometry import distance
 from .unit_rules import UnitAbility, UnitDomain, UnitOrder, UnitPrototype
 from .units import Unit
-from .world import Overlay, Tile
+from .world import LAND_ROUTES, Overlay, Tile
 
 
 @dataclass(frozen=True)
@@ -227,7 +227,7 @@ def resolve_entry(game: GameState, unit: Unit, tile: Tile | None, *, respect_fog
     blocked_for_unit = False
     if terrain.impassable_to is None:
         blocked_for_unit = (terrain.impassable_by_wheeled and bool(kind.abilities & UnitAbility.WHEELED)
-                            and not bool(overlays & (Overlay.ROAD | Overlay.RAILROAD)))
+                            and not bool(overlays & LAND_ROUTES))
     else:
         blocked_for_unit = next((not bool(overlays & allows) for ability, allows in terrain.impassable_to
                                  if kind.abilities & ability), False)

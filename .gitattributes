@@ -21,7 +21,11 @@ LICENSE text eol=lf
 
 # Media and archives should not be normalized.
 *.png binary
+*.pcx binary
 *.jpg binary
 *.jpeg binary
 *.zip binary
 *.c7py binary
+
+# Unified diff context lines contain a literal space on an empty line.
+scripts/native-python-economy.patch whitespace=-blank-at-eol

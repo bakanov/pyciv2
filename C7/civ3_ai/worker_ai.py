@@ -29,6 +29,7 @@ DEFAULT_SCORES = {
     'Irrigate': WorkerScore.YIELD_IMPROVEMENT,
     'BuildMine': WorkerScore.YIELD_IMPROVEMENT,
     'BuildRoad': WorkerScore.ROAD,
+    'BuildCobblestoneRoad': WorkerScore.ROAD,
 }
 
 
@@ -76,6 +77,12 @@ def improvement_score(game: GameState, owner: int, tile: Tile, job: int) -> int:
         return 0
     value = improvement_yield(terrain, improvement)
     resource_bonus = 20 if score is WorkerScore.ROAD and important_resource(game, owner, tile) else 0
+    if improvement == Overlay.COBBLESTONE_ROAD:
+        merchant = game.harbor_trade is not None and owner in game.harbor_trade.merchants
+        neighbors = sum(bool(t.overlays & (Overlay.ROAD | Overlay.COBBLESTONE_ROAD | Overlay.RAILROAD))
+                        for t in game.world.neighbors(tile))
+        return (3 if merchant else 1) + min(3, neighbors) + resource_bonus + (
+            0 if tile.overlays & Overlay.ROAD else value.commerce)
     return value.food * 5 + value.shields * 3 + value.commerce + resource_bonus
 
 
@@ -87,10 +94,12 @@ def choose_improvement(game: GameState, unit: Unit, tile: Tile, *,
     available = [index for index in range(len(rules.worker_jobs)) if can_work(game, unit, index, tile, network=network, hydro=hydro)]
     claim = game.ownership.get((tile.x, tile.y))
     if not any(city.id == claim and city.owner == unit.owner for city in game.cities):
-        return next((index for index in available if improvement_for(rules.worker_jobs[index]) == Overlay.ROAD), None)
+        route_jobs = [index for index in available
+                      if improvement_for(rules.worker_jobs[index]) in (Overlay.ROAD, Overlay.COBBLESTONE_ROAD)]
+        return min(route_jobs, key=lambda index: rules.worker_jobs[index].turns_to_complete) if route_jobs else None
     positive = [index for index in available if improvement_score(game, unit.owner, tile, index) > 0]
     return max(positive, key=lambda index: (improvement_score(game, unit.owner, tile, index),
-        -rules.worker_jobs[index].turns_to_complete), default=None)
+               -rules.worker_jobs[index].turns_to_complete)) if positive else None
 
 
 def plan_worker(game: GameState, unit: Unit) -> WorkerPlan | None:
@@ -113,6 +122,27 @@ def plan_worker(game: GameState, unit: Unit) -> WorkerPlan | None:
             low.add(point)
     network, hydro = TradeNetwork(game, owner=unit.owner), Hydrology.from_world(game.world)
     player = game.players[unit.owner]
+    if game.harbor_trade is not None:
+        from openciv3.harbor_routes import active_trade_buildings
+        route_jobs = [i for i, job in enumerate(game.scenario.rules.worker_jobs)
+                      if improvement_for(job) in (Overlay.RAILROAD, Overlay.COBBLESTONE_ROAD)
+                      and (job.prerequisite < 0 or job.prerequisite in player.known_technologies)]
+        if route_jobs:
+            approaches = {point: tile for city in cities if any(active_trade_buildings(game, city))
+                          for center in (game.world.tile_at(city.x, city.y),) if center is not None
+                          for tile in game.world.neighbors(center) if not is_water(tile)
+                          for point in ((tile.x, tile.y),)
+                          if tile.overlays & (Overlay.ROAD | Overlay.COBBLESTONE_ROAD)
+                          and game.ownership.get(point) in city_ids}
+            ordered = sorted(approaches.values(), key=lambda tile: (
+                distance(game.world, origin, tile), tile.y, tile.x))
+            for tile in ordered:
+                # Upgrade a live market approach before sending the worker farther afield.
+                for job_id in sorted(route_jobs, key=lambda i: improvement_for(game.scenario.rules.worker_jobs[i]) != Overlay.RAILROAD):
+                    if can_work(game, unit, job_id, tile, network=network, hydro=hydro):
+                        path = find_path(game, unit, tile)
+                        if path.reachable:
+                            return WorkerPlan(path, job_id)
     def priority(tile: Tile) -> tuple[int, float]:
         value = tile_yield(tile, player, game.scenario.civilizations[unit.owner], game.scenario.rules,
                            river=bool(river_edges(game.world, tile)))

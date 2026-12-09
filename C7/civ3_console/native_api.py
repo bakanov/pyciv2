@@ -44,7 +44,7 @@ from openciv3.human_research import ResearchRequest
 from openciv3.human_units import ContinuedOrder, WarBombardRequest, WarMoveRequest
 from openciv3.human_economy import SpendingRequest
 from openciv3.hydrology import Hydrology, is_water, river_edges
-from openciv3.improvement_render import improvement_draws
+from openciv3.improvement_render import COBBLESTONE_TEXTURE, improvement_draws
 from openciv3.json_io import Json, read_object
 from openciv3.json_rules import decode_standalone_scenario
 from openciv3.map_view import MapCamera, terrain_draws, tile_info_coverage
@@ -109,6 +109,7 @@ from openciv3.yields import tile_yield
 from strategy.grid_geometry import distance
 
 from .session import ConsoleSession
+from .harbor_advice import advice_summary
 from .turn_notices import TurnNotice, movement_notices, report_line, worker_notices
 
 
@@ -757,7 +758,7 @@ def trade_side(game: GameState, giver: int, receiver: int, at_war: bool) -> dict
     technology_rows = [(index, game.scenario.rules.technologies[index].name)
                        for index in sorted(tradable_technologies(game, giver, receiver))]
     resources: list[tuple[int, str]] = []
-    if not at_war and game.scenario.rules.deal_duration > 0:
+    if game.harbor_trade is None and not at_war and game.scenario.rules.deal_duration > 0:
         network = TradeNetwork(game, owner=giver, trade_with=receiver)
         resources = [(index, game.scenario.rules.resources[index].name)
                      for index in sorted(network.exportable_resources(giver, receiver))]
@@ -1119,6 +1120,7 @@ def unit_order_quote(session: ConsoleSession, action: str, job: int) -> tuple[st
         improvements = [(Overlay.MINE, "mine"), (Overlay.IRRIGATION, "irrigation"),
                         (Overlay.AIRFIELD, "airfield"), (Overlay.RADAR_TOWER, "radar tower"),
                         (Overlay.OUTPOST, "outpost"), (Overlay.ROAD, "road"),
+                        (Overlay.COBBLESTONE_ROAD, "cobblestone road"),
                         (Overlay.RAILROAD, "railroad"), (Overlay.FORTRESS, "fortress"), (Overlay.BARRICADE, "barricade")]
         replaced = [name for improvement, name in improvements if work.replaced & improvement]
         return f"{position}:{job}:{int(work.replaced)}", {
@@ -2564,6 +2566,7 @@ def unit_interface_data(session: ConsoleSession) -> str:
         "active": controls.active,
         "observer": game.automating_player,
         "autopilot": game.autopilot_mode,
+        "harbor_trade": game.harbor_trade is not None,
         "observer_ready": observer_ready,
         "turn": game.turn,
         "research_needed": research_needed,
@@ -2572,18 +2575,13 @@ def unit_interface_data(session: ConsoleSession) -> str:
         "selected": -1,
         "available": len(controls.available_units()),
     }
+    if game.harbor_trade is not None:
+        data["harbor_advice"] = advice_summary(game)
     if unit is None:
         return json.dumps(data)
     prototype = game.scenario.rules.units[unit.prototype]
     data = {
-        "active": controls.active,
-        "observer": game.automating_player,
-        "autopilot": game.autopilot_mode,
-        "observer_ready": observer_ready,
-        "turn": game.turn,
-        "research_needed": research_needed,
-        "government_needed": government_needed,
-        "victory": result,
+        **data,
         "selected": unit.id,
         "available": len(controls.available_units()),
         "name": unit.name,
@@ -2867,9 +2865,11 @@ def render_data_with_art(session: ConsoleSession, camera_x: float, camera_y: flo
                                          ruins=frozenset(knowledge.known_ruins), show_installations=True,
                                          draw_order=game.scenario.rules.global_rules[0].improvement_draw_order):
         source = improvement.source
-        strings, command = _render_image(
-            strings, textures, improvement.texture, source,
-            (improvement.x, improvement.y, source[2] * zoom, source[3] * zoom))
+        target = (improvement.x, improvement.y, source[2] * zoom, source[3] * zoom)
+        if improvement.texture == COBBLESTONE_TEXTURE:
+            strings, command = _render_path_image(strings, COBBLESTONE_TEXTURE, source, target, shadows=False)
+        else:
+            strings, command = _render_image(strings, textures, improvement.texture, source, target)
         commands.extend(command)
     for resource in resource_draws(world, camera, game.scenario.rules.resources,
                                    game.players[game.human_player].known_technologies, knowledge.known,

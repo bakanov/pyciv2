@@ -1,0 +1,594 @@
+{
+  "pooled_model": "harbor-paired-v1-52b34a5253e3",
+  "pooled": "52b34a5253e3",
+  "handwritten": "b8215604e348",
+  "candidate_weights": {
+    "b8215604e348": {
+      "reserve": 100,
+      "growth": 100,
+      "industry": 100,
+      "credit": 100,
+      "investment": 100,
+      "markup": 100
+    },
+    "7d6ff20af6f0": {
+      "reserve": 45,
+      "growth": 100,
+      "industry": 100,
+      "credit": 100,
+      "investment": 100,
+      "markup": 100
+    },
+    "1b2dffb6de31": {
+      "reserve": 180,
+      "growth": 100,
+      "industry": 100,
+      "credit": 100,
+      "investment": 100,
+      "markup": 100
+    },
+    "d241c1d2d750": {
+      "reserve": 100,
+      "growth": 45,
+      "industry": 100,
+      "credit": 100,
+      "investment": 100,
+      "markup": 100
+    },
+    "852397e34481": {
+      "reserve": 100,
+      "growth": 190,
+      "industry": 100,
+      "credit": 100,
+      "investment": 100,
+      "markup": 100
+    },
+    "ceb4b8f9b960": {
+      "reserve": 100,
+      "growth": 100,
+      "industry": 45,
+      "credit": 100,
+      "investment": 100,
+      "markup": 100
+    },
+    "f3ffc39b9cc3": {
+      "reserve": 100,
+      "growth": 100,
+      "industry": 190,
+      "credit": 100,
+      "investment": 100,
+      "markup": 100
+    },
+    "6d19eeb0f32a": {
+      "reserve": 100,
+      "growth": 100,
+      "industry": 100,
+      "credit": 45,
+      "investment": 100,
+      "markup": 100
+    },
+    "a3202c0e0b7e": {
+      "reserve": 100,
+      "growth": 100,
+      "industry": 100,
+      "credit": 175,
+      "investment": 100,
+      "markup": 100
+    },
+    "f347273effb4": {
+      "reserve": 100,
+      "growth": 100,
+      "industry": 100,
+      "credit": 100,
+      "investment": 50,
+      "markup": 100
+    },
+    "c3934fca2f29": {
+      "reserve": 100,
+      "growth": 100,
+      "industry": 100,
+      "credit": 100,
+      "investment": 190,
+      "markup": 100
+    },
+    "04b005bfe8ff": {
+      "reserve": 100,
+      "growth": 100,
+      "industry": 100,
+      "credit": 100,
+      "investment": 100,
+      "markup": 45
+    },
+    "388e7f3bc0d6": {
+      "reserve": 100,
+      "growth": 100,
+      "industry": 100,
+      "credit": 100,
+      "investment": 100,
+      "markup": 175
+    },
+    "52b34a5253e3": {
+      "reserve": 127,
+      "growth": 90,
+      "industry": 46,
+      "credit": 123,
+      "investment": 189,
+      "markup": 124
+    },
+    "282b92def37e": {
+      "reserve": 118,
+      "growth": 66,
+      "industry": 90,
+      "credit": 160,
+      "investment": 87,
+      "markup": 93
+    },
+    "22145d117d0b": {
+      "reserve": 68,
+      "growth": 51,
+      "industry": 165,
+      "credit": 53,
+      "investment": 128,
+      "markup": 101
+    },
+    "e6e4c4bb3368": {
+      "reserve": 84,
+      "growth": 145,
+      "industry": 116,
+      "credit": 100,
+      "investment": 66,
+      "markup": 154
+    },
+    "123ced5cc59d": {
+      "reserve": 106,
+      "growth": 81,
+      "industry": 157,
+      "credit": 69,
+      "investment": 111,
+      "markup": 142
+    },
+    "744c4a33a207": {
+      "reserve": 96,
+      "growth": 185,
+      "industry": 66,
+      "credit": 132,
+      "investment": 156,
+      "markup": 72
+    },
+    "a1f99463b862": {
+      "reserve": 60,
+      "growth": 72,
+      "industry": 146,
+      "credit": 110,
+      "investment": 123,
+      "markup": 68
+    },
+    "4beec1d3c9e8": {
+      "reserve": 45,
+      "growth": 129,
+      "industry": 101,
+      "credit": 108,
+      "investment": 53,
+      "markup": 127
+    },
+    "22bfca3f902e": {
+      "reserve": 147,
+      "growth": 123,
+      "industry": 148,
+      "credit": 116,
+      "investment": 173,
+      "markup": 162
+    },
+    "4ce4508f3bfb": {
+      "reserve": 158,
+      "growth": 172,
+      "industry": 83,
+      "credit": 94,
+      "investment": 169,
+      "markup": 133
+    },
+    "7baf014bb40e": {
+      "reserve": 111,
+      "growth": 148,
+      "industry": 99,
+      "credit": 172,
+      "investment": 138,
+      "markup": 116
+    },
+    "7ec3c5961a17": {
+      "reserve": 137,
+      "growth": 84,
+      "industry": 186,
+      "credit": 47,
+      "investment": 147,
+      "markup": 106
+    },
+    "503a6fc6d893": {
+      "reserve": 95,
+      "growth": 101,
+      "industry": 73,
+      "credit": 156,
+      "investment": 104,
+      "markup": 97
+    },
+    "c3ae8f29cf59": {
+      "reserve": 74,
+      "growth": 183,
+      "industry": 51,
+      "credit": 169,
+      "investment": 83,
+      "markup": 146
+    },
+    "224b8482d9ec": {
+      "reserve": 132,
+      "growth": 154,
+      "industry": 180,
+      "credit": 86,
+      "investment": 184,
+      "markup": 174
+    },
+    "06495e657101": {
+      "reserve": 178,
+      "growth": 61,
+      "industry": 166,
+      "credit": 146,
+      "investment": 76,
+      "markup": 64
+    },
+    "f25c4c765703": {
+      "reserve": 170,
+      "growth": 134,
+      "industry": 135,
+      "credit": 136,
+      "investment": 58,
+      "markup": 148
+    },
+    "af28cadd8899": {
+      "reserve": 55,
+      "growth": 95,
+      "industry": 62,
+      "credit": 90,
+      "investment": 69,
+      "markup": 59
+    },
+    "a753f9e1d03a": {
+      "reserve": 66,
+      "growth": 172,
+      "industry": 107,
+      "credit": 79,
+      "investment": 96,
+      "markup": 168
+    },
+    "94ba4733f9be": {
+      "reserve": 89,
+      "growth": 138,
+      "industry": 81,
+      "credit": 73,
+      "investment": 135,
+      "markup": 47
+    },
+    "eb2d09d8a384": {
+      "reserve": 157,
+      "growth": 57,
+      "industry": 177,
+      "credit": 141,
+      "investment": 101,
+      "markup": 79
+    },
+    "73a240f2abd9": {
+      "reserve": 146,
+      "growth": 116,
+      "industry": 119,
+      "credit": 62,
+      "investment": 117,
+      "markup": 113
+    },
+    "e5a781254441": {
+      "reserve": 123,
+      "growth": 161,
+      "industry": 139,
+      "credit": 60,
+      "investment": 163,
+      "markup": 56
+    },
+    "43e25f6a3f3a": {
+      "reserve": 164,
+      "growth": 109,
+      "industry": 128,
+      "credit": 149,
+      "investment": 150,
+      "markup": 84
+    },
+    "7f467d36ea01": {
+      "reserve": 105,
+      "growth": 70,
+      "industry": 65,
+      "credit": 145,
+      "investment": 165,
+      "markup": 65
+    },
+    "6539282137b1": {
+      "reserve": 105,
+      "growth": 70,
+      "industry": 65,
+      "credit": 95,
+      "investment": 140,
+      "markup": 95
+    },
+    "683caed026fd": {
+      "reserve": 105,
+      "growth": 70,
+      "industry": 65,
+      "credit": 155,
+      "investment": 170,
+      "markup": 135
+    },
+    "2e506d9b2c9f": {
+      "reserve": 105,
+      "growth": 70,
+      "industry": 65,
+      "credit": 130,
+      "investment": 185,
+      "markup": 165
+    },
+    "4aaee9dd3c55": {
+      "reserve": 145,
+      "growth": 80,
+      "industry": 85,
+      "credit": 145,
+      "investment": 165,
+      "markup": 65
+    },
+    "246f5eb29d0a": {
+      "reserve": 145,
+      "growth": 80,
+      "industry": 85,
+      "credit": 95,
+      "investment": 140,
+      "markup": 95
+    },
+    "ee665c3acf65": {
+      "reserve": 145,
+      "growth": 80,
+      "industry": 85,
+      "credit": 155,
+      "investment": 170,
+      "markup": 135
+    },
+    "8471d4ebfbbf": {
+      "reserve": 145,
+      "growth": 80,
+      "industry": 85,
+      "credit": 130,
+      "investment": 185,
+      "markup": 165
+    },
+    "cf7ad95f87d8": {
+      "reserve": 120,
+      "growth": 100,
+      "industry": 65,
+      "credit": 145,
+      "investment": 165,
+      "markup": 65
+    },
+    "aa81c0baf541": {
+      "reserve": 120,
+      "growth": 100,
+      "industry": 65,
+      "credit": 95,
+      "investment": 140,
+      "markup": 95
+    },
+    "5b55e8020467": {
+      "reserve": 120,
+      "growth": 100,
+      "industry": 65,
+      "credit": 155,
+      "investment": 170,
+      "markup": 135
+    },
+    "eb4ba6c76cac": {
+      "reserve": 120,
+      "growth": 100,
+      "industry": 65,
+      "credit": 130,
+      "investment": 185,
+      "markup": 165
+    },
+    "b896481e6afe": {
+      "reserve": 155,
+      "growth": 85,
+      "industry": 110,
+      "credit": 145,
+      "investment": 165,
+      "markup": 65
+    },
+    "a5fe23ee8ec0": {
+      "reserve": 155,
+      "growth": 85,
+      "industry": 110,
+      "credit": 95,
+      "investment": 140,
+      "markup": 95
+    },
+    "ce52bb091a3e": {
+      "reserve": 155,
+      "growth": 85,
+      "industry": 110,
+      "credit": 155,
+      "investment": 170,
+      "markup": 135
+    },
+    "a69064f129be": {
+      "reserve": 155,
+      "growth": 85,
+      "industry": 110,
+      "credit": 130,
+      "investment": 185,
+      "markup": 165
+    }
+  },
+  "turns": 22,
+  "screening_seeds": [
+    50000,
+    50002,
+    50004,
+    50006,
+    50008,
+    50010,
+    50012,
+    50014,
+    50016,
+    50018,
+    50020,
+    50022,
+    50024,
+    50026,
+    50028,
+    50030
+  ],
+  "selection_seeds": [
+    60000,
+    60002,
+    60004,
+    60006,
+    60008,
+    60010,
+    60012,
+    60014,
+    60016,
+    60018,
+    60020,
+    60022,
+    60024,
+    60026,
+    60028,
+    60030,
+    60032,
+    60034,
+    60036,
+    60038,
+    60040,
+    60042,
+    60044,
+    60046,
+    60048,
+    60050,
+    60052,
+    60054,
+    60056,
+    60058,
+    60060,
+    60062
+  ],
+  "first_test_seeds": [
+    70000,
+    70002,
+    70004,
+    70006,
+    70008,
+    70010,
+    70012,
+    70014,
+    70016,
+    70018,
+    70020,
+    70022,
+    70024,
+    70026,
+    70028,
+    70030,
+    70032,
+    70034,
+    70036,
+    70038,
+    70040,
+    70042,
+    70044,
+    70046,
+    70048,
+    70050,
+    70052,
+    70054,
+    70056,
+    70058,
+    70060,
+    70062,
+    70064,
+    70066,
+    70068,
+    70070,
+    70072,
+    70074,
+    70076,
+    70078,
+    70080,
+    70082,
+    70084,
+    70086,
+    70088,
+    70090,
+    70092,
+    70094
+  ],
+  "replication_seeds": [
+    80000,
+    80002,
+    80004,
+    80006,
+    80008,
+    80010,
+    80012,
+    80014,
+    80016,
+    80018,
+    80020,
+    80022,
+    80024,
+    80026,
+    80028,
+    80030,
+    80032,
+    80034,
+    80036,
+    80038,
+    80040,
+    80042,
+    80044,
+    80046,
+    80048,
+    80050,
+    80052,
+    80054,
+    80056,
+    80058,
+    80060,
+    80062,
+    80064,
+    80066,
+    80068,
+    80070,
+    80072,
+    80074,
+    80076,
+    80078,
+    80080,
+    80082,
+    80084,
+    80086,
+    80088,
+    80090,
+    80092,
+    80094
+  ],
+  "finalists": 8,
+  "minimum_advantage": 8,
+  "minimum_venue_income_fraction": 0.85,
+  "minimum_foreign_clearings_fraction": 0.85,
+  "minimum_financings_fraction": 0.75,
+  "interval": "lower endpoint of deterministic paired 95% bootstrap interval on pooled 96 test boards",
+  "decision": "pass selection gate, positive mean score change in each test panel against both baselines, combined mean gain at least 8 and lower bound above zero against each baseline, combined merchant business floors versus deployed model",
+  "fallback": "if no selection finalist clears all gates, report best score on the blind test as diagnostic and prohibit promotion",
+  "score": "unchanged economic development objective in harbor_trials.py",
+  "script_sha256": "c11111658ace3928235e507c33845abbe1954e35ecdbab66ae55c7ff836df39c"
+}

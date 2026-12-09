@@ -31,10 +31,11 @@ class Loan:
     remaining: int
     installments: int
     next_turn: int
+    market: int | None = None
 
     def __post_init__(self) -> None:
         if (min(self.borrower, self.lender, self.remaining, self.installments) < 1
-                or self.borrower == self.lender or self.next_turn < 0):
+                or self.borrower == self.lender or self.next_turn < 0 or (self.market is not None and self.market < 0)):
             raise ValueError('Invalid diplomatic loan')
 
     @property

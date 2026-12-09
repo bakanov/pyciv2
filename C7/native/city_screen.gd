@@ -240,6 +240,10 @@ func city_options(rows: VBoxContainer, panel_node: String, node_name: String) ->
 
 
 func add_economy(rows: VBoxContainer, data: Dictionary) -> void:
+    if shell.unit_data.get("harbor_trade", false):
+        var exchange: Button = menu.action(rows, "Harbor Exchange", interface.show_harbor_exchange.bind(int(data.id), "food", "city"))
+        exchange.name = "CityHarborExchange"
+        exchange.tooltip_text = "Compare food deliveries to this city"
     var food: Dictionary = data.food
     var production: Dictionary = data.production
     var commerce: Dictionary = data.commerce

@@ -77,11 +77,36 @@ def dumps(controller: TurnController) -> bytes:
     snapshot = Snapshot(game, cast(RandomState, controller.rng.getstate()),
                         controller.ai.plans, controller.ai.strategy_updates, turn, ai_aggressiveness)
     payload = encode(snapshot)
-    if version == VERSION:
-        saved_snapshot = _saved_members(payload, 'Snapshot')
+    saved_snapshot = _saved_members(payload, 'Snapshot')
+    saved_game = _saved_members(saved_snapshot['game'], 'GameState')
+    if game.harbor_trade is None:
+        saved_game.pop('harbor_trade')
+    elif (not game.harbor_trade.accounts and game.harbor_trade.accounts_since is None
+          and not any((game.harbor_trade.receipts, game.harbor_trade.margins, game.harbor_trade.leases,
+                       game.harbor_trade.entries))):
+        # Keep pristine scenario openings byte-compatible with the original trade saves.
+        book = _saved_members(saved_game['harbor_trade'], 'HarborTrade')
+        book.pop('accounts')
+        book.pop('accounts_since')
+        if not game.harbor_trade.wallets and not game.harbor_trade.vendor_leases and not game.harbor_trade.orders:
+            book.pop('wallets')
+            book.pop('vendor_leases')
+    if game.harbor_trade is not None:
+        ledger_fields = _saved_members(saved_game['harbor_trade'], 'HarborTrade')
+        for key, default in _NEW_MARKET_FIELDS:
+            if ledger_fields.get(key) == default:
+                ledger_fields.pop(key)
+        if not (game.harbor_trade.listings or game.harbor_trade.hosting_contracts or game.harbor_trade.market_events
+                or game.harbor_trade.hosting_income or game.harbor_trade.next_listing_id != 1
+                or game.harbor_trade.next_event_id != 1 or game.harbor_trade.last_listing_round != -1):
+            for key in ('listings', 'hosting_contracts', 'market_events', 'hosting_income', 'next_listing_id',
+                        'next_event_id', 'notice_read_id', 'last_listing_round'):
+                ledger_fields.pop(key)
+    if game.harbor_trade is not None and game.harbor_trade.orders:
+        _saved_members(saved_game['harbor_trade'], 'HarborTrade')['order_funding'] = 'personal-sale'
+    if version == VERSION and game.harbor_trade is None:
         saved_snapshot.pop('ai_aggressiveness')
-        diplomacy = _saved_members(_saved_members(saved_snapshot['game'], 'GameState')['diplomacy'],
-                                   'Diplomacy')
+        diplomacy = _saved_members(saved_game['diplomacy'], 'Diplomacy')
         for field in ('experimental', 'reputation', 'loans', 'war_memories'):
             diplomacy.pop(field)
     envelope: dict[str, object] = {'format': FORMAT, 'version': version, 'snapshot': payload}
@@ -171,17 +196,85 @@ def loads(raw: bytes, *, allow_experimental: bool = False) -> TurnController:
         saved_snapshot = _saved_members(envelope['snapshot'], 'Snapshot')
         saved_snapshot.setdefault('ai_aggressiveness', None)
         saved_game = _saved_members(saved_snapshot['game'], 'GameState')
+        legacy_food_orders = False
+        legacy_fee_orders = False
+        if (saved_book := saved_game.setdefault('harbor_trade', None)) is not None:
+            book = _saved_members(saved_book, 'HarborTrade')
+            legacy_cash = 'wallets' not in book
+            if 'order_funding' in book:
+                if book.pop('order_funding') != 'personal-sale' or legacy_cash or not book.get('orders'):
+                    raise ValueError('Invalid saved food order funding')
+            else:
+                legacy_fee_orders = not legacy_cash and bool(book.get('orders'))
+            book.setdefault('wallets', [])
+            book.setdefault('vendor_leases', [])
+            for key, default in (('listings', []), ('hosting_contracts', []), ('market_events', []),
+                                 ('hosting_income', []), ('next_listing_id', 1), ('next_event_id', 1),
+                                 ('notice_read_id', 0), ('last_listing_round', -1)):
+                book.setdefault(key, default)
+            for ledger_key, kind, field_name in (('wallets', 'TraderWallet', 'hosting_paid'),
+                                                 ('wallets', 'TraderWallet', 'loan_gold'),
+                                                 ('wallets', 'TraderWallet', 'refund_quarters'),
+                                                 ('accounts', 'MarketAccount', 'hosting_fees')):
+                records = book.get(ledger_key, [])
+                if not isinstance(records, list):
+                    raise ValueError('Invalid saved market account')
+                for pair in records:
+                    if not isinstance(pair, list) or len(pair) != 2:
+                        raise ValueError('Invalid saved market account entry')
+                    _saved_members(pair[1], kind).setdefault(field_name, 0)
+            _upgrade_market_terms(book)
+            # Old food orders drew from the national treasury and carried no local hold.
+            # No valid purchase authorization can be reconstructed for them.
+            if legacy_cash and (old_orders := book.get('orders')):
+                if not isinstance(old_orders, list):
+                    raise ValueError('Invalid saved food orders')
+                for old_order in old_orders:
+                    _saved_members(old_order, 'FoodOrder').setdefault('wholesale_limit', 0)
+                legacy_food_orders = True
+            if 'accounts' not in book and 'accounts_since' not in book:
+                # The previous format stored national revenue and a bounded journal.
+                # Neither can reconstruct individual market volumes or waived fees.
+                history = any(book.get(k) for k in ('receipts', 'margins', 'leases', 'entries'))
+                book['accounts'] = []
+                book['accounts_since'] = saved_game['turn'] if history else None
         saved_diplomacy = _saved_members(saved_game['diplomacy'], 'Diplomacy')
         saved_diplomacy.setdefault('experimental', experimental)
         saved_diplomacy.setdefault('reputation', [])
         saved_diplomacy.setdefault('loans', [])
+        _set_saved_defaults(saved_diplomacy, 'loans', 'Loan', (('market', None),))
         saved_diplomacy.setdefault('war_memories', [])
         snapshot = decode(envelope['snapshot'], Snapshot)
         assert isinstance(snapshot, Snapshot)
         game = snapshot.game
+        if legacy_food_orders and game.harbor_trade is not None:
+            sponsors = {o.sponsor for o in game.harbor_trade.orders}
+            if any(not 0 < owner < len(game.players) for owner in sponsors):
+                raise ValueError('Invalid saved food order sponsor')
+            game.harbor_trade.record(game.turn, sponsors, 'Earlier food orders had no market funds reserved. '
+                                     'Sell goods at a market and place a new order there.')
+            game.harbor_trade.orders.clear()
+        elif legacy_fee_orders and game.harbor_trade is not None:
+            ledger = game.harbor_trade
+            # Earlier wallets could reserve earned fees without a personal sale.
+            # Validate the original order and balance before migrating that one case.
+            ledger.validate(len(game.players), len(game.scenario.rules.resources), allow_legacy_fee_holds=True)
+            released = [o for o in ledger.orders
+                        if not ledger.opened(o.cargo.buyer, o.cargo.market) or
+                        (o.cargo.brokered and not ledger.opened(o.cargo.market_owner, o.cargo.market))]
+            if released:
+                released_set = set(released)
+                ledger.orders = [o for o in ledger.orders if o not in released_set]
+                for order in released:
+                    parties = {order.sponsor, order.cargo.buyer}
+                    if order.cargo.brokered:
+                        parties.add(order.cargo.market_owner)
+                    ledger.record(game.turn, parties, 'Earlier food order released. '
+                                  'The buyer and any broker must first sell goods at the selected market.')
         if (game.diplomacy.experimental != experimental
-                or (not experimental and (game.diplomacy.reputation or game.diplomacy.loans
-                                          or game.diplomacy.war_memories or snapshot.ai_aggressiveness is not None))):
+                or (not experimental and (game.diplomacy.war_memories or snapshot.ai_aggressiveness is not None
+                                          or (game.harbor_trade is None
+                                              and (game.diplomacy.reputation or game.diplomacy.loans))))):
             raise ValueError('Save has inconsistent experimental rules')
         for (owner, rival), memory in game.diplomacy.war_memories.items():
             reverse = game.diplomacy.war_memories.get((rival, owner))
@@ -226,6 +319,11 @@ def loads(raw: bytes, *, allow_experimental: bool = False) -> TurnController:
         game.validate()
         game.diplomacy, game.players = establish_alliance_contacts(game.diplomacy, game.players)
         restore_biq_wealth(game.cities, game.scenario.rules)
+        if game.harbor_trade is not None:
+            from .harbor_trade import HarborMarket
+            from .trade_infrastructure import install_trade_infrastructure
+            install_trade_infrastructure(game)
+            HarborMarket(game).refresh_leases()
         rng = Random()
         rng.setstate(snapshot.random_state)
         controller = TurnController(game, rng, CivilizationAI(snapshot.plans, snapshot.strategy_updates))
@@ -247,6 +345,7 @@ def loads(raw: bytes, *, allow_experimental: bool = False) -> TurnController:
                     raise ValueError('Invalid policy audit in save')
                 ai.policy_audit.state = audit
                 ai.policy_audit.enforce_capacity(game)
+                ai.bind_harbor_policies(game)
         return controller
     except (TypeError, KeyError, IndexError, AttributeError, RecursionError, UnicodeError, OverflowError) as error:
         raise ValueError('Malformed Python save') from error
@@ -396,6 +495,44 @@ def _saved_members(value: object, tag: str) -> dict[str, object]:
     if not isinstance(result, dict):
         raise ValueError(f'Invalid saved {tag} fields')
     return cast(dict[str, object], result)
+
+
+_NEW_MARKET_FIELDS: tuple[tuple[str, object], ...] = (
+    ('commission_turns', []), ('treasury_commissions', []), ('warehouse', []),
+    ('next_warehouse_id', 1), ('food_agreements', []),
+)
+
+
+def _set_saved_defaults(parent: dict[str, object], key: str, tag: str,
+                        defaults: tuple[tuple[str, object], ...]) -> list[dict[str, object]]:
+    entries = parent.get(key, [])
+    if not isinstance(entries, list):
+        raise ValueError(f'Invalid saved {tag} list')
+    records = [_saved_members(item, tag) for item in entries]
+    for fields in records:
+        for field, default in defaults:
+            fields.setdefault(field, default)
+    return records
+
+
+def _upgrade_market_terms(book: dict[str, object]) -> None:
+    for field, default in _NEW_MARKET_FIELDS:
+        book.setdefault(field, default)
+    _set_saved_defaults(book, 'listings', 'StandingListing',
+                        (('seek_hub', False), ('stock_authorized', False), ('funded_bid', True)))
+    _set_saved_defaults(book, 'vendor_leases', 'VendorLease', (('commission', None),))
+    cargo_records: tuple[tuple[str, str, tuple[tuple[str, object], ...]], ...] = (
+        ('leases', 'ResourceLease', (('commission', None),)),
+        ('orders', 'FoodOrder', ()),
+        ('hosting_contracts', 'HostingContract', ()),
+        ('food_agreements', 'FoodAgreement', ()),
+        ('warehouse', 'WarehouseLot', ()),
+    )
+    for key, tag, defaults in cargo_records:
+        for fields in _set_saved_defaults(book, key, tag, defaults):
+            cargo = _saved_members(fields['cargo'], 'Cargo')
+            cargo.setdefault('introduced', False)
+            cargo.setdefault('warehouse', None)
 
 
 def _upgrade_building_unit_progress(snapshot: object) -> None:

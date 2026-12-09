@@ -5,7 +5,7 @@ from collections.abc import Iterable
 from .cities import City
 from .players import Player
 from .rules import RuleCatalog
-from .world import Overlay, WorldMap
+from .world import LAND_ROUTES, Overlay, WorldMap
 
 
 def connect_city_roads(world: WorldMap, cities: Iterable[City], players: list[Player],
@@ -32,9 +32,12 @@ def connect_city_roads(world: WorldMap, cities: Iterable[City], players: list[Pl
         known = players[city.owner].known_technologies
         available = {improvement for improvement, tech in jobs if tech < 0 or tech in known}
         if Overlay.RAILROAD in available and any(t.overlays & Overlay.RAILROAD for t in neighbors):
-            overlays = (overlays & ~Overlay.ROAD) | Overlay.RAILROAD
-        elif (Overlay.ROAD in available and not overlays & (Overlay.ROAD | Overlay.RAILROAD)
-                and any(t.overlays & (Overlay.ROAD | Overlay.RAILROAD) for t in neighbors)):
+            overlays = (overlays & ~LAND_ROUTES) | Overlay.RAILROAD
+        elif (Overlay.COBBLESTONE_ROAD in available and not overlays & Overlay.RAILROAD
+              and any(t.overlays & Overlay.COBBLESTONE_ROAD for t in neighbors)):
+            overlays = (overlays & ~LAND_ROUTES) | Overlay.COBBLESTONE_ROAD
+        elif (Overlay.ROAD in available and not overlays & LAND_ROUTES
+                and any(t.overlays & LAND_ROUTES for t in neighbors)):
             overlays |= Overlay.ROAD
         if overlays != center.overlays:
             tiles[index] = replace(center, overlays=overlays)

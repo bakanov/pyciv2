@@ -14,8 +14,7 @@ func show_workers(interface: Control, report: Dictionary) -> void:
             var button: Button = menu.action(menu.body, caption, interface.request_unit_order.bind("work", int(job[0])))
             button.name = "WorkerJob_%d" % int(job[0])
             button.tooltip_text = caption
-            var spec: Dictionary = interface.shell.hud_art.get("ui", {}).get("unit_control", {}).get(job[4], {}).get("normal", {})
-            button.icon = interface.shell.hud_texture(spec)
+            button.icon = interface.shell.worker_order_texture(str(job[4]))
             button.add_theme_constant_override("icon_max_width", 26)
     escape_closes(menu.action(menu.footer, "Close", interface.hide))
 

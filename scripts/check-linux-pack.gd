@@ -41,6 +41,11 @@ func _initialize() -> void:
             printerr("The Linux resource pack is missing credits text: ", path)
             quit(1)
             return
+    var paving_atlas := "res://native/merchant_art/cobblestone.pcx"
+    if FileAccess.get_file_as_bytes(paving_atlas).is_empty():
+        printerr("The Linux resource pack is missing the Cobblestone Road atlas: ", paving_atlas)
+        quit(1)
+        return
     if DirAccess.dir_exists_absolute("res://Assets") or DirAccess.dir_exists_absolute("res://GameModes/standalone"):
         printerr("The Linux resource pack includes substitute game media")
         quit(1)

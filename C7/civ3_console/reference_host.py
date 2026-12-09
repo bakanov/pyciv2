@@ -31,11 +31,13 @@ class ReferenceHost:
         self.media: UnitMedia | None = None
         self.settings = Settings(Path("C7.ini"))
         self.experimental_ai = os.environ.get('OPENCIV3_EXPERIMENTAL_AI') == '1'
+        self.harbor_trade = os.environ.get('OPENCIV3_HARBOR_TRADE', '1') == '1'
         if media_root := os.environ.get("OPENCIV3_SELECTED_MEDIA_ROOT"):
             self.settings.set("locations", "civ3InstallDir", media_root)
         self.textures: dict[str, str] = {}
 
-    def configure_session(self, session: ConsoleSession) -> ConsoleSession:
+    def configure_session(self, session: ConsoleSession, *, new_game: bool = False,
+                          merchant_charter: bool = True) -> ConsoleSession:
         if self.experimental_ai:
             from civ3_ai.experimental_ai import enable_experimental_ai
             from civ3_ai.league_ai import LeagueCivilizationAI
@@ -47,6 +49,9 @@ class ReferenceHost:
                 except ValueError:
                     level = Aggressiveness.BALANCED
                 enable_experimental_ai(session.controller, aggressiveness=level)
+        if self.harbor_trade and new_game:
+            from openciv3.harbor_trade import enable_harbor_trade
+            enable_harbor_trade(session.game, human_merchant=merchant_charter)
         return session
 
     def ai_aggressiveness(self, session: ConsoleSession, requested: str) -> str:
@@ -126,7 +131,8 @@ class ReferenceHost:
         definition = self.scenario
         if definition is None:
             raise ValueError("Choose a scenario first")
-        session, message = api.advance(self.configure_session(api.create_scenario_session(definition, civilization, difficulty)))
+        session, message = api.advance(self.configure_session(
+            api.create_scenario_session(definition, civilization, difficulty), new_game=True))
         self.media = self.prepare_media(definition)
         self.textures.clear()
         self.session = session
@@ -167,14 +173,15 @@ class ReferenceHost:
                 plan["barbarians"], plan["opponents"], plan["domination"], plan["conquest"],
                 plan.get("classic_pacing", False),
             )
-            session, message = api.advance(self.configure_session(api.session_from_world(game)))
+            session, message = api.advance(self.configure_session(
+                api.session_from_world(game), new_game=True, merchant_charter=bool(plan.get('merchant_charter', True))))
             self.media = self.prepare_media(definition)
             self.textures.clear()
             self.session = session
             return f"{message}\n{api.status(session)}"
         if operation == "start":
             civilization, difficulty = args
-            session, _ = api.advance(self.configure_session(api.create_session(civilization, difficulty)))
+            session, _ = api.advance(self.configure_session(api.create_session(civilization, difficulty), new_game=True))
             session, _ = api.execute(session, "select 0")
             session, founded = api.execute(session, f"found {civilization}")
             session, research = api.execute(session, "research Pottery")
@@ -243,6 +250,15 @@ class ReferenceHost:
         if operation == "victory_interface":
             return api.victory_interface(session)
         if operation == "advisor_interface":
+            if args[0] == 'harbor-exchange':
+                from .harbor_exchange import exchange
+                try:
+                    options = json.loads(args[1])
+                    response = exchange(session, str(options.get('page', 'shop')), int(options.get('city', -1)),
+                                        str(options.get('accept', '')), int(options.get('venue', -1)), fields=options)
+                except (ValueError, TypeError, AttributeError, OverflowError) as error:
+                    response = {'error': str(error)}
+                return json.dumps(response)
             if self.experimental_ai and args[0] == 'experimental-aggressiveness':
                 return self.ai_aggressiveness(session, args[1])
             if self.experimental_ai and args[0] in ('experimental-treaties', 'experimental-quote'):

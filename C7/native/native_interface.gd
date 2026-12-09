@@ -4,6 +4,9 @@ const PRODUCTION_PICKER = preload("res://UIElements/production_picker.tscn")
 const MENU_FRAME = preload("res://native/menu_frame.gd")
 const CITY_SCREEN = preload("res://native/city_screen.gd")
 const TRADE_PANEL = preload("res://native/trade_panel.gd")
+const HARBOR_ORDERS = preload("res://native/harbor_order_board.gd")
+const HARBOR_MARKETPLACE = preload("res://native/harbor_marketplace.gd")
+const HARBOR_EXCHANGE = preload("res://native/harbor_exchange_panel.gd")
 const TREATY_PANEL = preload("res://native/treaty_panel.gd")
 const REPORTS_PANEL = preload("res://native/reports_panel.gd")
 const SCIENCE_PANEL = preload("res://native/science_panel.gd")
@@ -326,6 +329,8 @@ func show_game_menu() -> void:
     menu.action(menu.body, "Load Game", shell.open_load_dialog)
     menu.action(menu.body, "Map Options", func(): show_map_options(true))
     menu.action(menu.body, "Advisors", show_advisors)
+    if shell.unit_data.get("harbor_trade", false):
+        menu.action(menu.body, "Harbor Exchange", show_harbor_exchange)
     var report_caption := "Turn Report (New)" if shell.turn_report_unread else "Turn Report"
     var report: Button = menu.action(menu.body, report_caption, show_turn_report)
     report.disabled = shell.turn_report.is_empty()
@@ -356,6 +361,8 @@ func show_keyboard_shortcuts() -> void:
     menu.body.add_child(menu.label("Next Turn when no units need orders · Enter or Space"))
     menu.body.add_child(menu.label("Save · Ctrl+S    Load · Ctrl+L    Preferences · Ctrl+P"))
     menu.body.add_child(menu.label("Game Menu · Ctrl+M    Return to Main Menu · Ctrl+Q"))
+    if shell.unit_data.get("harbor_trade", false):
+        menu.body.add_child(menu.label("Harbor Exchange · Ctrl+T"))
     menu.body.add_child(menu.label("Map Grid · Ctrl+G    Unit Animations · Caps Lock"))
     menu.body.add_child(menu.label("City Screen · Left or Right to browse cities, Esc to close"))
     menu.action(menu.footer, "Back", show_game_menu)
@@ -399,10 +406,46 @@ func show_advisors() -> void:
     var actions: GridContainer = menu.action_grid()
     menu.action(actions, "Domestic", shell.show_economy)
     menu.action(actions, "Science", shell.show_research)
+    if shell.unit_data.get("harbor_trade", false):
+        menu.action(actions, "Harbor Exchange", show_harbor_exchange.bind(-1, "shop", "advisors"))
+        menu.action(actions, "Trade advisor", show_harbor_exchange.bind(-1, "advice", "advisors"))
     for page in ["trade", "military", "foreign", "culture", "wonders", "demographics"]:
         menu.action(actions, "Cultural" if page == "culture" else page.capitalize(),
             shell.show_civilization_report.bind(page))
     menu.action(menu.footer, "Back", show_game_menu)
+
+
+func show_harbor_exchange(city_id := -1, page := "shop", return_to := "menu", venue_id := -1, origin_city := -1) -> void:
+    var origin := city_id if origin_city < 0 else origin_city
+    var switch_desk := func(desk: String, destination: int, venue: int):
+        show_harbor_exchange(destination, desk, return_to, venue, origin)
+    var query := func(request: String): return shell.game.advisor_interface("harbor-exchange", request)
+    var changed := func(): shell.refresh_unit_hud()
+    var heading := "Market orders" if page == "orders" else ("Trade advisor" if page == "advice" else "Harbor Exchange")
+    var menu := menu_frame(heading, 820.0 if page in ["orders", "advice"] else 956.0)
+    var auxiliary := page in ["credit", "ledger", "markets", "warehouse"]
+    if page in ["orders", "advice"]:
+        var board := HARBOR_ORDERS.new()
+        menu.body.add_child(board)
+        board.build(menu, query, changed, switch_desk, city_id, venue_id, page, shell.acknowledge_trade_alert)
+    elif auxiliary:
+        var books := HARBOR_EXCHANGE.new()
+        menu.body.add_child(books)
+        books.build(menu, query, changed, city_id, page, switch_desk, venue_id)
+    else:
+        var panel := HARBOR_MARKETPLACE.new()
+        menu.body.add_child(panel)
+        panel.build(menu, self, query, changed, switch_desk, city_id, venue_id, page == "food")
+    var close: Button
+    if return_to == "city":
+        close = menu.action(menu.footer, "Back to city", shell.open_domestic_city.bind(origin))
+    elif return_to == "map":
+        close = menu.action(menu.footer, "Back to map", hide)
+    elif return_to == "advisors":
+        close = menu.action(menu.footer, "Back to advisors", show_advisors)
+    else:
+        close = menu.action(menu.footer, "Back", show_game_menu)
+    if not auxiliary and page not in ["orders", "advice"]: menu.bind_cancel(close)
 
 
 func show_civilization_report(page: String, tab: String, data: Dictionary) -> void:

@@ -637,7 +637,8 @@ class HumanUnits:
         if owner is not None and owner != unit.owner and not game.diplomacy.at_war(unit.owner, owner):
             return None
         for flag in (Overlay.AIRFIELD, Overlay.RADAR_TOWER, Overlay.OUTPOST, Overlay.BARRICADE,
-                     Overlay.FORTRESS, Overlay.MINE, Overlay.IRRIGATION, Overlay.RAILROAD, Overlay.ROAD):
+                     Overlay.FORTRESS, Overlay.MINE, Overlay.IRRIGATION, Overlay.RAILROAD,
+                     Overlay.COBBLESTONE_ROAD, Overlay.ROAD):
             if tile.overlays & flag:
                 if (flag in (Overlay.AIRFIELD, Overlay.RADAR_TOWER, Overlay.OUTPOST)
                         and tile.installation_owner not in (None, unit.owner)

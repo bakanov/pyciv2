@@ -88,6 +88,33 @@ The native launcher runs without Python. The reference launcher starts a Python
 3.13 gameplay subprocess. Set `OPENCIV3_REFERENCE_PYTHON` to choose its interpreter.
 Set `GODOT_BIN` to use a Godot executable outside `.tools/godot`.
 
+### Harbor Exchange
+
+New Python campaigns include city markets, venue accounts, merchant charters,
+and trade advice. Start the guided opening from **Play Merchant Coast**, or
+launch the Python game with experimental opponents.
+
+```bash
+scripts/run-merchant.sh
+```
+
+Open **Exchange** from the map toolbar or press **Ctrl+T**. In Ostia, sell a
+surplus Wines lease to fund the local account. You can compare delivered Iron
+prices, place bids or offers in your own market, arrange food deliveries, and
+follow orders in the trade advisor. Charter holders also have access to credit
+and warehouse resale. In a new world, **Start with a merchant charter** assigns
+one of the available charters to the player.
+
+Construction unlocks Cobblestone Roads. Workers can turn them into railroads
+with Steam Power and the required resources. Land freight needs active Right
+of Passage across third-party territory and can use up to two off-road steps
+per leg. Monarchy unlocks the Trade Harbor for charter holders.
+
+The merchant launcher mixes fitted and handwritten trade policies. Use
+`scripts/run-merchant.sh --standard-ai` for handwritten opponents.
+[Player guide](HARBOR_PLAYER_AUDIT.md) · [Trade rules](HARBOR_TRADE.md) ·
+[Policy evaluation](research/harbor-policy/README.md)
+
 ### Experimental AI
 
 At launch, choose **Yes** to use the experimental diplomacy agents and rules

@@ -20,7 +20,8 @@ def copy_shell(source: Path, stage: Path) -> None:
             ignore=shutil.ignore_patterns(".git", ".github", ".godot", "__pycache__", "*.py", "*.pyc"),
         )
 
-    pending = ["C7Theme.tres", "default_bus_layout.tres", "icon.png", "native/native_shell.tscn"]
+    pending = ["C7Theme.tres", "default_bus_layout.tres", "icon.png", "native/native_shell.tscn",
+               "native/merchant_art/cobblestone.pcx"]
     copied: set[str] = set()
     while pending:
         relative = pending.pop()
@@ -114,6 +115,23 @@ def import_shell(godot: str, stage: Path) -> None:
     check_godot(godot, stage, "--quit-after", "3")
 
 
+def generate_native_engine(compiler: str, source: Path, stage: Path) -> None:
+    # py2rust cannot lower the Exchange's Python order-reservation context
+    # managers. Compile the standard economy in a temporary Python source tree.
+    # The shared shell still uses the real C7 tree for Python campaigns.
+    patch = source.parent / "scripts/native-python-economy.patch"
+    with tempfile.TemporaryDirectory(prefix="native-python-", dir=stage.parent) as scratch:
+        work = Path(scratch)
+        projected = work / source.name
+        shutil.copytree(source, projected, symlinks=True, ignore=shutil.ignore_patterns(
+            ".git", ".godot", "__pycache__", "Assets", "target", "C7.ini", "log.txt", "Saves",
+            "harbor_*.py", "harbor_*.json", "trade_calculator.py", "trade_infrastructure.py", "merchant_coast.py",
+        ))
+        subprocess.run(["git", "apply", "--no-index", str(patch)], cwd=work,
+                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(work.parent)}, check=True)
+        subprocess.run([compiler, "-m", "py2rust.godot", str(projected), "--output", str(stage)], check=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true", help="Build with cached Cargo dependencies.")
@@ -153,7 +171,7 @@ def main() -> None:
     stage = Path(tempfile.mkdtemp(prefix="stage-", dir=stages))
     print(f"Building the Rust game in {stage}", flush=True)
     copy_shell(source, stage)
-    subprocess.run([compiler, "-m", "py2rust.godot", str(source), "--output", str(stage)], check=True)
+    generate_native_engine(compiler, source, stage)
     for patch in ("native-map-controls.patch", "native-world-pacing.patch"):
         subprocess.run(["git", "apply", "--no-index", str(root / "scripts" / patch)],
                        cwd=stage, env={**os.environ, "GIT_CEILING_DIRECTORIES": str(stage.parent)}, check=True)

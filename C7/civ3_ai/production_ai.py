@@ -567,6 +567,29 @@ def score_building(game: GameState, city: City, index: int, corruption: float, *
         growth_bonus += 70
     if growth_bonus and city_food(game, city, hydro).surplus > 0:
         score += growth_bonus
+    if game.harbor_trade is not None:
+        from openciv3.building_rules import is_trade_harbor
+        from openciv3.harbor_policy import policy_for
+        from openciv3.harbor_routes import active_trade_buildings, is_harbor, is_market
+        merchant = city.owner in game.harbor_trade.merchants
+        market, harbor = active_trade_buildings(game, city)
+        # Frequent customers and a complementary installation make a good
+        # venue. High local corruption and wartime defense reduce its priority.
+        peaceful = sum(not game.players[other].defeated and not game.diplomacy.at_war(city.owner, other)
+                       for other in player.contacts if other != city.owner)
+        hub = 4 * min(4, peaceful) + 2 * min(9, city.size) - 25 * corruption - 12 * at_war
+        bonus = 0.0
+        if is_market(building) and not market:
+            bonus += (35 if merchant else 12) + hub + 25 * harbor
+        if is_harbor(building) and not harbor:
+            bonus += (30 if merchant else 12) + hub + 22 * market
+        if merchant and is_trade_harbor(building):
+            bonus += 8 + 5 * min(4, peaceful) + 22 * market
+        if merchant and market and growth_bonus:
+            bonus += 22 + max(0, hub)
+        if merchant and market and flags & E.DOUBLES_CITY_GROWTH_RATE and harbor:
+            bonus += 12 + min(12, 3 * peaceful)
+        score += bonus * policy_for(game, city.owner).investment / 100
     if building.is_wall:
         score += 20 if at_war else 8
     if production is None:

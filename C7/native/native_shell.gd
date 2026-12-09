@@ -44,6 +44,12 @@ var native_interface: Control
 var map_context: Node
 var hud_status: Label
 var diplomacy_button: Button
+var exchange_button: Button
+var trade_advice_button: Button
+var trade_dispatch: Button
+var trade_dispatch_until := 0
+var latest_trade_alert := -1
+var acknowledged_trade_alert := -1
 var unit_status: Label
 var next_turn_button: Button
 var transport_panel: PanelContainer
@@ -58,6 +64,7 @@ var unit_data: Dictionary = {}
 var go_to_selection := Vector2i(-1, -1)
 var map_click_revision := 0
 var worker_buttons: Array[TextureButton] = []
+var cobblestone_order_icon: Texture2D
 var worker_jobs: Array = []
 var worker_order_revision := -1
 var save_dialog: FileDialog
@@ -198,6 +205,37 @@ func build_native_hud() -> void:
     hud_button(top, "Victory", show_victory)
     diplomacy_button = hud_button(top, "Diplomacy", show_diplomacy)
     hud_button(top, "Economy", show_economy)
+    exchange_button = hud_button(top, "Exchange", func(): native_interface.show_harbor_exchange(-1, "shop", "map"))
+    trade_advice_button = hud_button(top, "Trade advisor", func(): native_interface.show_harbor_exchange(-1, "advice", "map"))
+    trade_advice_button.name = "OpenTradeAdvice"
+    trade_advice_button.hide()
+    trade_dispatch = Button.new()
+    trade_dispatch.name = "MarketDispatchToast"
+    trade_dispatch.alignment = HORIZONTAL_ALIGNMENT_LEFT
+    trade_dispatch.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    trade_dispatch.add_theme_font_size_override("font_size", 14)
+    var card := StyleBoxFlat.new()
+    card.bg_color = Color("#264c46")
+    card.border_color = Color("#c4a06b")
+    card.set_border_width_all(2)
+    card.set_corner_radius_all(4)
+    card.set_content_margin_all(9)
+    for state in ["normal", "pressed", "hover"]:
+        trade_dispatch.add_theme_stylebox_override(state, card)
+    for color_name in ["font_color", "font_hover_color", "font_pressed_color"]:
+        trade_dispatch.add_theme_color_override(color_name, Color("#fff1d5"))
+    hud.add_child(trade_dispatch)
+    trade_dispatch.hide()
+    trade_dispatch.pressed.connect(func(): native_interface.show_harbor_exchange(-1, "advice", "map"))
+    var place_dispatch := func():
+        trade_dispatch.position = Vector2(12, toolbar_panel.position.y + toolbar_panel.size.y + 5)
+        trade_dispatch.size = Vector2(minf(440, maxf(150, get_viewport().get_visible_rect().size.x - 24)), 0)
+    toolbar_panel.resized.connect(place_dispatch, Object.CONNECT_DEFERRED)
+    hud.resized.connect(place_dispatch, Object.CONNECT_DEFERRED)
+    place_dispatch.call_deferred()
+    exchange_button.name = "OpenHarborExchange"
+    exchange_button.hide()
+    exchange_button.tooltip_text = "Harbor Exchange · Compare market prices, book shipments and review loans (Ctrl+T)"
     hud_button(top, "Save Game", open_save_dialog)
     hud_button(top, "Research", show_research)
     for button: Button in top.get_children().slice(1):
@@ -389,6 +427,17 @@ func worker_job_caption(job: Array) -> String:
     return "%s  ·  %s" % [job[1], duration]
 
 
+func worker_order_texture(action: String, state: String = "normal") -> Texture2D:
+    if action == "unit_build_cobblestone_road":
+        if cobblestone_order_icon == null:
+            var image := Image.load_from_file("res://native/merchant_art/cobblestone_order.png")
+            if image != null and not image.is_empty():
+                cobblestone_order_icon = ImageTexture.create_from_image(image)
+        return cobblestone_order_icon
+    var art: Dictionary = hud_art.get("ui", {}).get("unit_control", {}).get(action, {})
+    return hud_texture(art.get(state, {}))
+
+
 func refresh_worker_buttons(enabled: bool, can_work: bool) -> void:
     var revision: int = game.display_revision()
     if worker_order_revision != revision:
@@ -405,19 +454,18 @@ func refresh_worker_buttons(enabled: bool, can_work: bool) -> void:
                 row.remove_child(button)
                 button.queue_free()
             worker_buttons.clear()
-            var artwork: Dictionary = hud_art.get("ui", {}).get("unit_control", {})
             var position: int = unit_buttons.work.get_index()
             for job in jobs:
-                var art: Dictionary = artwork.get(job[4], {})
-                var normal := hud_texture(art.get("normal", {}))
+                var action := str(job[4])
+                var normal := worker_order_texture(action)
                 if normal == null:
                     continue
                 var button := TextureButton.new()
                 button.name = "WorkerShortcut_%d" % int(job[0])
                 button.focus_mode = Control.FOCUS_NONE
                 button.texture_normal = normal
-                button.texture_hover = hud_texture(art.get("hover", {}))
-                button.texture_pressed = hud_texture(art.get("pressed", {}))
+                button.texture_hover = worker_order_texture(action, "hover")
+                button.texture_pressed = worker_order_texture(action, "pressed")
                 button.tooltip_text = worker_job_caption(job)
                 button.pressed.connect(request_worker_shortcut.bind(int(job[0])))
                 row.add_child(button)
@@ -560,6 +608,9 @@ func refresh_unit_hud(snapshot: Variant = null) -> void:
         for button in unit_buttons.values():
             button.visible = not observing
     unit_data = data
+    if is_instance_valid(exchange_button):
+        exchange_button.visible = bool(data.get("harbor_trade", false))
+        update_trade_alert(data)
     var selected = int(data.get("selected", -1)) >= 0
     var available = int(data.get("available", 0))
     var active := bool(data.get("active", false))
@@ -1030,6 +1081,8 @@ func enter_campaign(result: String) -> void:
     hud_notice_until = 0
     map_order_notice = ""
     active_map_order_notice = null
+    latest_trade_alert = -1
+    acknowledged_trade_alert = -1
     for notice in get_tree().get_nodes_in_group("campaign_map_notices"):
         notice.hide()
         notice.queue_free()
@@ -1245,6 +1298,10 @@ func _unhandled_input(event: InputEvent) -> void:
         if event.ctrl_pressed:
             if not event.shift_pressed and not event.alt_pressed and not event.meta_pressed \
                     and $CanvasLayer/GameHUD.is_visible_in_tree():
+                if shortcut == KEY_T and unit_data.get("harbor_trade", false):
+                    native_interface.show_harbor_exchange(-1, "shop", "map")
+                    get_viewport().set_input_as_handled()
+                    return
                 if shortcut == KEY_M:
                     native_interface.show_game_menu()
                     get_viewport().set_input_as_handled()
@@ -1353,6 +1410,62 @@ func _unhandled_input(event: InputEvent) -> void:
         elif event is InputEventMagnifyGesture and event.factor > 0.0:
             map.zoom_at(map.map_zoom() * event.factor, event.position)
             get_viewport().set_input_as_handled()
+
+
+func update_trade_alert(data: Dictionary) -> void:
+    if not is_instance_valid(trade_advice_button): return
+    var advice: Dictionary = data.get("harbor_advice", {})
+    var count := int(advice.get("unread", 0))
+    var alert_id := int(advice.get("latest_id", -1))
+    trade_advice_button.visible = (count > 0 and alert_id > acknowledged_trade_alert
+        and bool(data.get("harbor_trade", false)) and not bool(data.get("observer", false)))
+    if not trade_advice_button.visible:
+        trade_dispatch.hide()
+        return
+    var deferred_dispatch := (is_instance_valid(native_interface) and native_interface.visible) or presenting_turn or campaign_dialog_visible()
+    if deferred_dispatch or Time.get_ticks_msec() >= trade_dispatch_until: trade_dispatch.hide()
+    if alert_id == latest_trade_alert: return
+    trade_advice_button.text = "Trade advice (%d)" % count
+    var summary := str(advice.get("summary", "Open the trade advisor to read the latest dispatch."))
+    var bulletin := summary if count == 1 else "%s  (+%d more)" % [summary, count - 1]
+    var messages: Array[String] = []
+    for item: Dictionary in advice.get("recent", []):
+        messages.append(str(item.get("summary", "")))
+    trade_advice_button.tooltip_text = "\n".join(messages) if not messages.is_empty() else bulletin
+    trade_advice_button.tooltip_text += "\nOpen trade advisor · %d unread" % count
+    if alert_id > latest_trade_alert and not deferred_dispatch:
+        # Keep the latest arrival and outcome visible together when turns bring multiple dispatches.
+        var excerpts: Array[String] = []
+        var recent: Array = advice.get("recent", []).duplicate()
+        recent.reverse()
+        if not recent.is_empty():
+            excerpts.append(str(recent[0].get("summary", summary)))
+            for row: Dictionary in recent.slice(1):
+                if str(row.get("kind", "")) != str(recent[0].get("kind", "")):
+                    excerpts.append(str(row.get("summary", "")))
+                    break
+        if excerpts.is_empty(): excerpts.append(summary)
+        var extra := maxi(0, count - excerpts.size())
+        trade_dispatch.text = "TRADE ADVISOR    ·    Open dispatches\n" + "\n".join(excerpts)
+        if extra: trade_dispatch.text += "\n+%d more in the advisor" % extra
+        trade_dispatch.tooltip_text = trade_advice_button.tooltip_text
+        trade_dispatch.show()
+        trade_dispatch.size.y = 0
+        trade_dispatch_until = Time.get_ticks_msec() + 12000
+        latest_trade_alert = alert_id
+        show_hud_notice(bulletin)
+
+
+func acknowledge_trade_alert(latest: int) -> void:
+    # The reference renderer keeps its last unit snapshot until the next map command.
+    # An acknowledged badge must stay closed while that snapshot is on screen.
+    acknowledged_trade_alert = maxi(acknowledged_trade_alert, latest)
+    if is_instance_valid(trade_advice_button):
+        var summary := str(unit_data.get("harbor_advice", {}).get("summary", ""))
+        if not summary.is_empty() and hud_notice.begins_with(summary):
+            hud_notice_until = 0
+            refresh_hud_notice()
+        update_trade_alert(unit_data)
 
 
 func show_hud_notice(message: String) -> void:
@@ -2069,7 +2182,7 @@ func clear_playback() -> void:
 
 func show_ai_launch_error(message: String) -> void:
     var error := AcceptDialog.new()
-    error.title = "Experimental AI"
+    error.title = "Python Campaign"
     error.dialog_text = message
     add_child(error)
     error.confirmed.connect(error.queue_free)
@@ -2077,7 +2190,7 @@ func show_ai_launch_error(message: String) -> void:
     error.popup_centered()
 
 
-func enable_experimental_ai() -> void:
+func enable_python_gameplay() -> bool:
     var reference_root := OS.get_environment("OPENCIV3_REFERENCE_ROOT")
     if reference_root.is_empty():
         reference_root = OS.get_environment("OPENCIV3_CONFIG_ROOT")
@@ -2085,24 +2198,32 @@ func enable_experimental_ai() -> void:
         reference_root = OS.get_executable_path().get_base_dir().path_join("reference")
     if not FileAccess.file_exists(reference_root.path_join("civ3_console/reference_host.py")):
         show_ai_launch_error("Use an OpenCiv3 installation with the reference engine to play in this mode.")
-        return
+        return false
     var interpreter := OS.get_environment("OPENCIV3_REFERENCE_PYTHON")
     if interpreter.is_empty():
         var repository_python := reference_root.get_base_dir().path_join(".venv/bin/python")
         interpreter = repository_python if FileAccess.file_exists(repository_python) else "python3"
     if OS.execute(interpreter, ["-c", "import sys\nraise SystemExit(sys.version_info < (3, 13))"]) != 0:
-        show_ai_launch_error("Experimental AI needs Python 3.13 or newer. Set OPENCIV3_REFERENCE_PYTHON to its executable.")
-        return
+        show_ai_launch_error("Python campaigns need Python 3.13 or newer. Set OPENCIV3_REFERENCE_PYTHON to its executable.")
+        return false
     OS.set_environment("OPENCIV3_REFERENCE_PYTHON", interpreter)
     OS.set_environment("OPENCIV3_REFERENCE_ROOT", reference_root)
-    OS.set_environment("OPENCIV3_EXPERIMENTAL_AI", "1")
-    OS.set_environment("OPENCIV3_AI_AGGRESSIVENESS", default_ai_aggressiveness())
-    OS.set_environment("OPENCIV3_AI_MODE_CHOSEN", "1")
-    experimental_ai = true
+    if not OS.has_environment("OPENCIV3_HARBOR_TRADE"):
+        OS.set_environment("OPENCIV3_HARBOR_TRADE", "1")
     if is_instance_valid(save_dialog):
         save_dialog.filters = PackedStringArray(["*.c7py ; OpenCiv3 saves"])
     if is_instance_valid(load_dialog):
         load_dialog.filters = PackedStringArray(["*.c7py ; OpenCiv3 saves"])
+    return true
+
+
+func enable_experimental_ai() -> void:
+    if not enable_python_gameplay():
+        return
+    OS.set_environment("OPENCIV3_EXPERIMENTAL_AI", "1")
+    OS.set_environment("OPENCIV3_AI_AGGRESSIVENESS", default_ai_aggressiveness())
+    OS.set_environment("OPENCIV3_AI_MODE_CHOSEN", "1")
+    experimental_ai = true
 
 
 func show_ai_mode_picker() -> void:

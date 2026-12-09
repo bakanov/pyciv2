@@ -1,0 +1,24 @@
+{
+  "handwritten": {
+    "selected": 10,
+    "completed": 38,
+    "final_size": 3,
+    "account": {
+      "shipments": 1,
+      "foreign_buyers": 0,
+      "delivered_gold": 8,
+      "foreign_fees": 0,
+      "waived_fees": 1,
+      "resales": 0,
+      "resale_margin": 0,
+      "leases": 0,
+      "food": 2
+    }
+  },
+  "learned": {
+    "selected": 10,
+    "completed": 38,
+    "final_size": 3,
+    "account": null
+  }
+}

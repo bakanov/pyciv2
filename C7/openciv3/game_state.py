@@ -7,6 +7,7 @@ from .cities import City, built_great_wonders, initialize_cities
 from .citizen_allocation import allocate_citizens_result
 from .city_roads import connect_city_roads
 from .diplomacy import Diplomacy, initialize_diplomacy_state
+from .harbor_trade_state import HarborTrade
 from .players import Player, initialize_players
 from .scenario_model import ScenarioDefinition
 from .trade_network import TradeRouteCache
@@ -47,6 +48,9 @@ class GameState:
     game_over: bool = False
     winner: VictoryResult | None = None
     player_order: tuple[int, ...] = ()
+    harbor_trade: HarborTrade | None = None
+    # Runtime seats are restored from the experimental roster when loading a save.
+    harbor_learned_owners: frozenset[int] = field(default=frozenset(), init=False, repr=False, compare=False)
     # Turn notifications describe current play and are not part of a saved position.
     civilization_defeats: list[CivilizationDefeat] = field(default_factory=list, init=False, repr=False, compare=False)
     unit_sound_cues: list[tuple[Unit, str]] | None = field(default=None, init=False, repr=False, compare=False)
@@ -136,6 +140,9 @@ class GameState:
 
     def validate(self) -> None:
         from .treasure import is_treasure
+
+        if self.harbor_trade is not None:
+            self.harbor_trade.validate(len(self.players), len(self.scenario.rules.resources))
 
         if len(set(self.player_order)) != len(self.player_order) or any(
                 not 0 <= owner < len(self.players) for owner in self.player_order):

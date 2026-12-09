@@ -116,7 +116,9 @@ def advance_city_growth_result(game: GameState, city: City, hydro: Hydrology | N
     """
     hydro = hydro if hydro is not None else Hydrology.from_world(game.world)
     food = city_food(game, city, hydro)
-    city.food_stored = min(city.food_stored + food.surplus, food.food_box)
+    trade = game.harbor_trade
+    shipped = trade.food_delta(city.id, city.owner, game.turn) if trade is not None else 0
+    city.food_stored = min(city.food_stored + food.surplus + shipped, food.food_box)
     if city.food_stored < 0:
         city.food_stored = 0
         if city.size == 0:

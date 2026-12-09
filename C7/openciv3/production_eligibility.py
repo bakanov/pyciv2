@@ -3,6 +3,7 @@ from .building_effects import (
     SPACE_RACE_VICTORY, effective_buildings, spaceship_parts_built, spaceship_requirements,
 )
 from .building_rules import BuildingEffect as E
+from .building_rules import is_regular_harbor, is_trade_harbor
 from .cities import City
 from .game_state import GameState
 from .world_grid import within_rank
@@ -21,7 +22,7 @@ def _available_for_production(game: GameState, owner: int, unit: UnitPrototype) 
 
 
 def can_train(game: GameState, city: City, index: int, *, allow_lesser_units: bool | None = None,
-              network: TradeNetwork | None = None) -> bool:
+              network: TradeNetwork | None = None, extra_resources: frozenset[int] = frozenset()) -> bool:
     units = game.scenario.rules.units
     if not 0 <= index < len(units):
         raise ValueError('Invalid unit index')
@@ -34,7 +35,7 @@ def can_train(game: GameState, city: City, index: int, *, allow_lesser_units: bo
     water = any(is_water(tile) for tile in game.world.neighbors(center))
     known = game.players[city.owner].known_technologies
     network = network if network is not None else TradeNetwork(game, owner=city.owner)
-    resources = network.resources_available(city)
+    resources = network.resources_available(city).keys() | extra_resources
 
     def meets_requirements(target: int) -> bool:
         candidate = units[target]
@@ -91,12 +92,14 @@ def select_unit(game: GameState, city: City, index: int, *, allow_lesser_units: 
 
 
 def can_build(game: GameState, city: City, index: int, *, network: TradeNetwork | None = None,
-              hydro: Hydrology | None = None) -> bool:
+              hydro: Hydrology | None = None, extra_resources: frozenset[int] = frozenset()) -> bool:
     rules = game.scenario.rules
     if not 0 <= index < len(rules.buildings):
         raise ValueError('Invalid building index')
     building = rules.buildings[index]
     if building.is_wealth_placeholder:
+        return False
+    if is_trade_harbor(building) and (game.harbor_trade is None or city.owner not in game.harbor_trade.merchants):
         return False
     player = game.players[city.owner]
     known = player.known_technologies
@@ -107,6 +110,8 @@ def can_build(game: GameState, city: City, index: int, *, network: TradeNetwork 
     owned_cities = [other for other in game.cities if other.owner == city.owner]
     local = effective_buildings(city, game.cities, game.players, game.world, rules)
     if building.spaceship_part < 0 and any(item.building == index for item in local):
+        return False
+    if is_regular_harbor(building) and any(is_trade_harbor(rules.buildings[item.building]) for item in local):
         return False
     competing = any(other.id != city.id and other.producing_building == index for other in owned_cities)
     flags = building.effects
@@ -134,14 +139,17 @@ def can_build(game: GameState, city: City, index: int, *, network: TradeNetwork 
     if flags & E.CENTER_OF_EMPIRE and city.capital:
         return False
     if building.required_building >= 0:
+        prerequisites = {building.required_building}
+        if is_regular_harbor(rules.buildings[building.required_building]):
+            prerequisites.update(i for i, candidate in enumerate(rules.buildings) if is_trade_harbor(candidate))
         if building.number_of_required_buildings > 1:
             eligible_cities = sum(
-                any(item.building == building.required_building for item in
+                any(item.building in prerequisites for item in
                     effective_buildings(other, game.cities, game.players, game.world, rules))
                 for other in owned_cities)
             if eligible_cities < building.number_of_required_buildings:
                 return False
-        elif not any(item.building == building.required_building for item in local):
+        elif not any(item.building in prerequisites for item in local):
             return False
     if building.required_government >= 0 and building.required_government != player.government:
         return False
@@ -163,7 +171,7 @@ def can_build(game: GameState, city: City, index: int, *, network: TradeNetwork 
     if flags & E.GOODS_MUST_BE_IN_CITY_RADIUS and not resources.issubset({tile.resource for tile in [center, *workable]}):
         return False
     network = network if network is not None else TradeNetwork(game, owner=city.owner)
-    if not resources.issubset(network.resources_available(city)):
+    if not resources.issubset(network.resources_available(city).keys() | extra_resources):
         return False
     requirements = building.production_requirements
     if requirements is None:

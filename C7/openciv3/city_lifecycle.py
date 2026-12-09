@@ -2,7 +2,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from .building_rules import BuildingEffect
+from .building_rules import BuildingEffect, is_regular_harbor, is_trade_harbor
 from .cities import City, CityBuilding
 from .citizen_moods import recalculate_all_moods_state
 from .city_culture import refresh_ownership_state
@@ -84,6 +84,13 @@ def transfer_city_state(game: GameState, city: City, new_owner: int, *, conquere
     rules = game.scenario.rules.buildings
     buildings = [item for item in city.buildings if not (rules[item.building].effects & BuildingEffect.CENTER_OF_EMPIRE)
                  and (not conquered or rules[item.building].spaceship_part < 0)]
+    trade = game.harbor_trade
+    upgraded_harbor = next((item for item in buildings if is_trade_harbor(rules[item.building])), None)
+    if upgraded_harbor is not None and (trade is None or new_owner not in trade.merchants):
+        harbor = next(i for i, building in enumerate(rules) if is_regular_harbor(building))
+        buildings.remove(upgraded_harbor)
+        if all(item.building != harbor for item in buildings):
+            buildings.append(replace(upgraded_harbor, building=harbor))
     index = next(index for index, other in enumerate(game.cities) if other.id == city.id)
     game.cities[index] = replace(city, owner=new_owner, capital=False, buildings=buildings, shields_stored=0,
                                  producing_unit=None, producing_building=None, producing_inflow=None,

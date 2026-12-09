@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "model_id": "harbor-paired-v1-52b34a5253e3",
+  "weights": {
+    "reserve": 127,
+    "growth": 90,
+    "industry": 46,
+    "credit": 123,
+    "investment": 189,
+    "markup": 124
+  },
+  "training": {
+    "method": "paired search and disjoint finalist selection",
+    "turns": 22,
+    "candidates": 37,
+    "selection_boards": 32
+  }
+}
