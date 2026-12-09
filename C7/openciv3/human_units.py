@@ -27,7 +27,7 @@ from .unit_upgrade import UpgradeQuote, upgrade_quote
 from .units import Unit
 from .victory import check_victory_point_limit_state
 from .visibility import update_visibility
-from civ3_ai.worker_ai import WorkerPlan, advance_worker_plan, plan_worker
+from .worker_automation import AutomatedWorkPlan, can_automate_worker, keep_automated_job, plan_automated_work
 from .worker_jobs import JobCompletion, assign_worker_job_state, cancel_worker_job, turns_to_finish
 from .worker_rules import can_work, replaced_improvements
 from .world import Overlay, Tile
@@ -893,7 +893,7 @@ class HumanUnits:
             controller.game = store_moved_unit(controller.game, unit)
             self.controller = controller
             return self, "Worker automation stopped", ContinuedOrder(unit.id, ())
-        if (unit.transported_by is not None or not prototype.orders & UnitOrder.AUTOMATE
+        if (unit.transported_by is not None or not can_automate_worker(prototype)
                 or (unit.worker_job is None and unit.movement_remaining <= EPSILON)):
             raise ValueError("This unit cannot start automation now")
         controller, unit = self._clear_mission_state(game, unit)
@@ -903,7 +903,9 @@ class HumanUnits:
         self.controller = controller
         controls, order = self.continue_automated_work_state(unit)
         current = controls.current()
-        message = "Worker automated" if current is not None and current.automating else "No reachable improvements"
+        message = "Worker automated"
+        if current is not None and current.fortified:
+            message = "Worker fortified in the capital"
         return controls, message, order
 
     def _finish_automation(self, game: GameState, unit: Unit) -> "HumanUnits":
@@ -987,53 +989,60 @@ class HumanUnits:
 
     def continue_automated_work_state(self, unit: Unit) -> tuple["HumanUnits", ContinuedOrder]:
         game = self.controller.game
-        moves: list[MoveResult] = []
-        completion: JobCompletion | None = None
-        if unit.worker_job is not None or unit.movement_remaining <= EPSILON:
+        if unit.transported_by is not None or unit.movement_remaining <= EPSILON:
             return self, ContinuedOrder(unit.id, ())
         plans = self.controller.ai.plans
-        plan: WorkerPlan | None = None
+        previous: AutomatedWorkPlan | None = None
         if unit.id in plans:
-            stored = plans[unit.id]
-            if isinstance(stored, WorkerPlan):
-                work: WorkerPlan = stored
-                tile = game.world.tile_at(*work.path.destination)
-                claim = game.ownership.get(work.path.destination)
-                owned = any(city.id == claim and city.owner == unit.owner for city in game.cities)
-                if tile is not None and owned and can_work(game, unit, work.job, tile):
-                    path = find_path(game, unit, tile)
-                    if path.reachable:
-                        plan = WorkerPlan(path, work.job)
-        if plan is None:
-            plan = plan_worker(game, unit)
-        if plan is None:
+            existing = plans[unit.id]
+            if isinstance(existing, AutomatedWorkPlan):
+                remembered: AutomatedWorkPlan = existing
+                previous = remembered
+        if unit.worker_job is not None:
+            if (previous is None or previous.job != unit.worker_job or previous.path.destination != (unit.x, unit.y)
+                    or keep_automated_job(game, unit, previous)):
+                return self, ContinuedOrder(unit.id, ())
+            cancel_worker_job(unit)
+            game = store_moved_unit(game, unit)
+            previous = None
+
+        reserved: set[tuple[int, int]] = set()
+        for other in game.units:
+            if other.id == unit.id or other.owner != unit.owner or other.hit_points <= 0:
+                continue
+            if other.worker_job is not None:
+                reserved.add((other.x, other.y))
+            if other.automating and other.id in plans:
+                assignment = plans[other.id]
+                if isinstance(assignment, AutomatedWorkPlan):
+                    reserved.add(assignment.path.destination)
+        plan, home = plan_automated_work(game, unit, reserved, previous)
+        path = home if plan is None else plan.path
+        if path is None or not path.reachable:
+            self._clear_plan(unit.id)
+            return self, ContinuedOrder(unit.id, ())
+
+        game, unit, progress = follow_path_state(game, unit, path, rng=None)
+        self.controller.game = game
+        if progress.cancelled or not unit.automating or unit.transported_by is not None:
             controls = self._finish_automation(game, unit)
-            return controls, ContinuedOrder(unit.id, ())
-        while unit.movement_remaining > EPSILON:
-            step = advance_worker_plan(game, unit, plan, rng=None)
-            if step.game is not None:
-                game = step.game
-            if step.unit is not None:
-                unit = step.unit
-            movement = step.movement
-            if movement is not None:
-                moves.append(movement)
-            completion = step.completion
-            next_plan = step.plan
-            if next_plan is None or not unit.automating or unit.transported_by is not None or (
-                    movement is not None and movement.camp_cleared):
-                controls = self._finish_automation(game, unit)
-                return controls, ContinuedOrder(unit.id, tuple(moves), job=completion)
-            plan = next_plan
-            controller = self.controller
-            ai = controller.ai
-            ai.plans[unit.id] = plan
-            controller.ai = ai
-            controller.game = game
-            self.controller = controller
-            if movement is None or movement.status is MoveStatus.EXHAUSTED:
-                break
-        return self, ContinuedOrder(unit.id, tuple(moves), job=completion)
+            return controls, ContinuedOrder(unit.id, progress.moves)
+        arrived = (unit.x, unit.y) == path.destination
+        completion: JobCompletion | None = None
+        if plan is not None:
+            if arrived and unit.movement_remaining > EPSILON and can_work(game, unit, plan.job):
+                game, unit, completion = assign_worker_job_state(game, unit, plan.job)
+            ai = self.controller.ai
+            ai.plans[unit.id] = AutomatedWorkPlan(progress.remaining, plan.job, plan.followup)
+            self.controller.ai = ai
+        else:
+            self._clear_plan(unit.id)
+            if arrived:
+                controller, unit = self._clear_mission_state(game, unit)
+                game, unit = fortify_on_map_state(controller.game, unit)
+                self.controller = controller
+        self.controller.game = store_moved_unit(game, unit)
+        return self, ContinuedOrder(unit.id, progress.moves, job=completion)
 
     def continue_routes(
         self, *, report_automated_move: Callable[[MoveResult], None] = _ignore_move,

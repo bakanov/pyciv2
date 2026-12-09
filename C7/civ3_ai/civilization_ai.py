@@ -40,6 +40,7 @@ from openciv3.unit_turns import skip_unit_turn
 from openciv3.units import Unit
 from .worker_ai import WorkerPlan, advance_worker_plan, plan_worker
 from .war_strategy import WarStrategy
+from openciv3.worker_automation import AutomatedWorkPlan
 from openciv3.worker_rules import can_work, is_worker_prototype
 from openciv3.world import Tile
 from openciv3.worker_jobs import JobCompletion
@@ -50,7 +51,7 @@ class MissionTask(Enum):
     ESCORT = 'escort'
 
 
-UnitPlan = CombatPlan | DefensePlan | ExplorationPlan | WorkerPlan | MissionTask
+UnitPlan = CombatPlan | DefensePlan | ExplorationPlan | WorkerPlan | AutomatedWorkPlan | MissionTask
 
 
 def _store_unit(game: GameState, unit: Unit) -> GameState:
@@ -393,6 +394,8 @@ class CivilizationAI:
             if worker.game is not None:
                 game = worker.game
             return game, worker.plan, () if worker.movement is None else (worker.movement,)
+        if isinstance(plan, AutomatedWorkPlan):
+            return game, None, ()
         if plan == MissionTask.SETTLER:
             settler = advance_settler(game, unit, rng=rng, recovery=self.uses_robust_policy(game, unit.owner))
             self.last_step = settler.status.name

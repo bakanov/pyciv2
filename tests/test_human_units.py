@@ -4,7 +4,6 @@ import unittest
 from unittest.mock import patch
 
 from civ3_ai.explorer_ai import ExplorationPlan
-from civ3_ai.worker_ai import WorkerPlan
 from openciv3.human_units import HumanUnits
 from openciv3.city_culture import refresh_ownership
 from openciv3.pathfinding import UnitPath
@@ -14,6 +13,7 @@ from openciv3.turn_controller import TurnController
 from openciv3.unit_movement import MoveStatus, move_unit
 from openciv3.unit_rules import UnitAbility, UnitDomain, UnitOrder, UnitStrategy
 from openciv3.victory import VictoryKind
+from openciv3.worker_automation import AutomatedWorkPlan
 from openciv3.world import Overlay
 import test_combat_strength
 
@@ -455,7 +455,7 @@ class HumanUnitTests(unittest.TestCase):
                                return_value=(game, ExplorationPlan(path, 1))):
                         controls.toggle_exploration(report_move=moves.append)
                 else:
-                    with patch('openciv3.human_units.plan_worker', return_value=WorkerPlan(path, 0)):
+                    with patch('openciv3.human_units.plan_automated_work', return_value=(AutomatedWorkPlan(path, 0), None)):
                         controls.toggle_worker_automation(report_move=moves.append)
 
                 self.assertEqual(moves[0].contacts, (1,))

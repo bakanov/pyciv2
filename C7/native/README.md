@@ -518,10 +518,19 @@ movement check also saves the resumed step with the suffix `-resumed.png`.
 ### Shared worker automation and exploration check
 
 **Automate** and **Explore** play the unit's committed movement when the order
-starts and when it runs on later turns. An automated worker keeps its assigned
-tile improvement if the player chooses **Stop Automation**. Press **E** to
-toggle exploration on a selected unit that can explore. With no unit selected,
-**E** activates **Next Turn**.
+starts and when it runs on later turns. Press **A** or choose **Automate** on a
+worker to start. Workers first connect cities by road, starting with the cities
+nearest the capital. They then pair roads with irrigation on workable plots,
+prioritizing plots that add the most food, and pair roads with mines. Finally,
+they pave and then rail city connections as those jobs become available.
+Workers finish both jobs of a pair on the same plot on consecutive work
+assignments. When eligible work is complete, they return to the capital and
+fortify. A worker without a land route home stays under automation and checks
+again on later turns.
+
+**Stop Automation** leaves the worker's current improvement in progress. Press
+**E** to toggle exploration on a selected unit that can explore. With no unit
+selected, **E** activates **Next Turn**.
 
 Visible workers loop their assigned job's original animation. When unit
 animations are disabled, the map shows a still frame from the same job. Starting

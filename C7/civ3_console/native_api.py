@@ -87,6 +87,7 @@ from openciv3.unit_turns import max_hit_points
 from openciv3.visibility import revealed_knowledge, unit_sight, update_visibility
 from openciv3.victory import VictoryResult, can_launch_spaceship, victory_alliance, victory_name
 from openciv3.victory_report import spaceship_progress, victory_report
+from openciv3.worker_automation import can_automate_worker
 from openciv3.worker_jobs import JobCompletion
 from openciv3.worker_rules import WORKER_BUTTONS, WORKER_ORDERS, order_key, worker_job_cost, worker_speed
 from openciv3.world import (
@@ -2610,7 +2611,7 @@ def unit_interface_data(session: ConsoleSession) -> str:
         "can_wait": unit in controls.available_units(),
         "can_fortify": bool(prototype.orders & UnitOrder.FORTIFY),
         "can_disband": bool(prototype.orders & UnitOrder.DISBAND),
-        "can_automate": bool(prototype.orders & UnitOrder.AUTOMATE),
+        "can_automate": can_automate_worker(prototype),
         "can_explore": bool(prototype.orders & UnitOrder.EXPLORE),
     }
     return json.dumps(data)

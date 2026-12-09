@@ -125,7 +125,6 @@ def generate_native_engine(compiler: str, source: Path, stage: Path) -> None:
         projected = work / source.name
         shutil.copytree(source, projected, symlinks=True, ignore=shutil.ignore_patterns(
             ".git", ".godot", "__pycache__", "Assets", "target", "C7.ini", "log.txt", "Saves",
-            "harbor_*.py", "harbor_*.json", "trade_calculator.py", "trade_infrastructure.py", "merchant_coast.py",
         ))
         subprocess.run(["git", "apply", "--no-index", str(patch)], cwd=work,
                        env={**os.environ, "GIT_CEILING_DIRECTORIES": str(work.parent)}, check=True)
@@ -172,7 +171,7 @@ def main() -> None:
     print(f"Building the Rust game in {stage}", flush=True)
     copy_shell(source, stage)
     generate_native_engine(compiler, source, stage)
-    for patch in ("native-map-controls.patch", "native-world-pacing.patch"):
+    for patch in ("native-map-controls.patch", "native-world-pacing.patch", "native-worker-save.patch"):
         subprocess.run(["git", "apply", "--no-index", str(root / "scripts" / patch)],
                        cwd=stage, env={**os.environ, "GIT_CEILING_DIRECTORIES": str(stage.parent)}, check=True)
     initialize_unsaved_engine_fields(stage)

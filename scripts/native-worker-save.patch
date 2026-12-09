@@ -1,0 +1,20 @@
+diff --git a/native/savegame.rs b/native/savegame.rs
+--- a/native/savegame.rs
++++ b/native/savegame.rs
+@@ -1119,6 +1119,16 @@
+                 },
+             ))
+         }
++        "AutomatedWorkPlan" => {
++            let fields = python_record(value, tag)?;
++            Ok(Box::new(
++                openciv3_engine::py__openciv3__worker_automation__AutomatedWorkPlan {
++                    path: python_path(python_field(fields, "path")?)?,
++                    job: python_int(fields, "job")?,
++                    followup: python_option_int(fields, "followup")?,
++                },
++            ))
++        }
+         "CombatPlan" => {
+             let fields = python_record(value, tag)?;
+             Ok(Box::new(

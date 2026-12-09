@@ -112,15 +112,15 @@ func run() -> void:
                 "The restored order did not continue on turn 1: " + str(continued)):
             return
         if worker:
-            if not check(Vector2i(int(moved.x), int(moved.y)) == Vector2i(52, 52)
-                    and Vector2i(int(continued.x), int(continued.y)) == Vector2i(53, 53),
+            if not check(Vector2i(int(moved.x), int(moved.y)) == Vector2i(52, 54)
+                    and Vector2i(int(continued.x), int(continued.y)) == Vector2i(54, 54),
                     "The worker did not follow its planned route after reload: " + str(continued)):
                 return
             shell.commit_end_turn()
             var working := selected(shell)
             if not check(int(working.turn) == 2 and working.worker_job == "Road"
-                    and Vector2i(int(working.x), int(working.y)) == Vector2i(53, 53),
-                    "The automated worker did not start the planned road: " + str(working)):
+                    and Vector2i(int(working.x), int(working.y)) == Vector2i(54, 54),
+                    "The automated worker did not start the planned city connection: " + str(working)):
                 return
             if OS.get_environment("OPENCIV3_EXPECT_WORKER_WAV") == "1":
                 for _frame in range(12):
@@ -132,6 +132,20 @@ func run() -> void:
             var stopped := selected(shell)
             if not check(not stopped.automating and stopped.worker_job == working.worker_job,
                     "Stopping automation also canceled the improvement: " + str(stopped)):
+                return
+            button.pressed.emit()
+            var finished := selected(shell)
+            for _turn in range(8):
+                if finished.fortified:
+                    break
+                shell.commit_end_turn()
+                var deadline := Time.get_ticks_msec() + 10000
+                while shell.presenting_turn and Time.get_ticks_msec() < deadline:
+                    await process_frame
+                finished = selected(shell)
+            if not check(finished.fortified and not finished.automating and finished.worker_job.is_empty()
+                    and Vector2i(int(finished.x), int(finished.y)) == Vector2i(54, 52),
+                    "The worker did not finish the road and fortify in the capital: " + str(finished)):
                 return
         else:
             button.pressed.emit()
