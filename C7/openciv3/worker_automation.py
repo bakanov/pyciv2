@@ -50,6 +50,24 @@ def _workable_in_any_city(game: GameState, unit: Unit, tile: Tile) -> bool:
     return any(city.owner == unit.owner and city.size and tile in workable_tiles(game, city) for city in game.cities)
 
 
+def _can_finish_after_road(game: GameState, unit: Unit, job: int, tile: Tile, *,
+                           network: TradeNetwork | None = None, hydro: Hydrology | None = None) -> bool:
+    """Check whether the new road would deliver materials for the second job."""
+    if can_work(game, unit, job, tile, network=network, hydro=hydro):
+        return True
+    if not game.scenario.rules.worker_jobs[job].required_resources:
+        return False
+    routes = network if network is not None else TradeNetwork(game, owner=unit.owner)
+    neighbors = {_point(neighbor) for neighbor in game.world.neighbors(tile) if not is_water(neighbor)}
+    if not any(not segment.tiles.isdisjoint(neighbors) for segment in routes.segments.get(unit.owner, {}).values()):
+        return False
+    road = replace(tile, overlays=tile.overlays | Overlay.ROAD)
+    point = _point(tile)
+    world = replace(game.world, tiles=tuple(road if _point(other) == point else other for other in game.world.tiles))
+    preview = replace(game, world=world)
+    return can_work(preview, unit, job, road, hydro=hydro)
+
+
 def keep_automated_job(game: GameState, unit: Unit, plan: AutomatedWorkPlan) -> bool:
     """Revalidate an in-progress project when territory or its plot changes."""
     point = unit.x, unit.y
@@ -63,7 +81,7 @@ def keep_automated_job(game: GameState, unit: Unit, plan: AutomatedWorkPlan) -> 
         return False
     if plan.followup is not None:
         return (not tile.overlays & (Overlay.IRRIGATION | Overlay.MINE)
-                and _workable_in_any_city(game, unit, tile) and can_work(game, unit, plan.followup, tile))
+                and _workable_in_any_city(game, unit, tile) and _can_finish_after_road(game, unit, plan.followup, tile))
     improvement = improvement_for(game.scenario.rules.worker_jobs[plan.job])
     if improvement in (Overlay.IRRIGATION, Overlay.MINE):
         return bool(tile.overlays & LAND_ROUTES and not tile.overlays & (Overlay.IRRIGATION | Overlay.MINE)
@@ -155,10 +173,11 @@ class WorkerSchedule:
         hydro = Hydrology.from_world(world) if Overlay.IRRIGATION in jobs else None
         return cls(game, unit, capital, cities, frozenset(blocked), territory, centers, jobs, network, hydro)
 
-    def job_at(self, tile: Tile, improvement: Overlay) -> int | None:
+    def job_at(self, tile: Tile, improvement: Overlay, *, after_road: bool = False) -> int | None:
         game, unit = self.game, self.unit
         return min((job for job in self.jobs.get(improvement, [])
-                    if can_work(game, unit, job, tile, network=self.network, hydro=self.hydro)),
+                    if (_can_finish_after_road(game, unit, job, tile, network=self.network, hydro=self.hydro)
+                        if after_road else can_work(game, unit, job, tile, network=self.network, hydro=self.hydro))),
                    key=lambda job: game.scenario.rules.worker_jobs[job].turns_to_complete, default=None)
 
     def connections(self, surface: Overlay) -> list[list[WorkerProject]]:
@@ -212,13 +231,7 @@ class WorkerSchedule:
                 point = _point(tile)
                 if point in self.blocked or tile.overlays & (Overlay.IRRIGATION | Overlay.MINE):
                     continue
-                job = self.job_at(tile, improvement)
-                if job is None:
-                    continue
                 developed_road = bool(tile.overlays & LAND_ROUTES)
-                first = job if developed_road else self.job_at(tile, Overlay.ROAD)
-                if first is None:
-                    continue
                 base = tile if developed_road else replace(tile, overlays=tile.overlays | Overlay.ROAD)
                 improved = replace(base, overlays=base.overlays | improvement)
                 river = bool(river_edges(game.world, tile))
@@ -226,6 +239,12 @@ class WorkerSchedule:
                 after = tile_yield(improved, player, civilization, rules, river=river)
                 gain = after.food - before.food if improvement == Overlay.IRRIGATION else after.shields - before.shields
                 if gain <= 0:
+                    continue
+                job = self.job_at(tile, improvement, after_road=not developed_road)
+                if job is None:
+                    continue
+                first = job if developed_road else self.job_at(tile, Overlay.ROAD)
+                if first is None:
                     continue
                 rank = (-gain, -int(point in worked), surplus, distance(game.world, origin, tile), city.id)
                 best = ranked.get(point)

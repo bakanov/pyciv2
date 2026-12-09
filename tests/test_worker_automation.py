@@ -11,6 +11,7 @@ from openciv3.unit_turns import begin_unit_turn
 from openciv3.visibility import update_visibility
 from openciv3.worker_automation import plan_automated_work
 from openciv3.worker_jobs import advance_worker
+from openciv3.worker_rules import can_work
 from openciv3.world import Overlay
 
 import test_worker_ai
@@ -138,6 +139,40 @@ class WorkerAutomationTests(unittest.TestCase):
         self.assertEqual(worker.worker_progress, 0)
         self.assertEqual(game.world.tile_at(*STRONG_FARM).overlays, Overlay(0))
         self.assertNotEqual(controls.controller.ai.plans[worker.id].path.destination, STRONG_FARM)
+
+    def test_paired_road_can_connect_materials_required_for_the_followup(self):
+        for job, point, supply in ((IRRIGATION, STRONG_FARM, NEAR), (MINING, MINE, CAPITAL)):
+            with self.subTest(job=job):
+                game, worker, controls = corridor_fixture()
+                surface_at(game, (NEAR_ROAD, *FAR_ROADS), Overlay.ROAD)
+                if job == MINING:
+                    surface_at(game, (STRONG_FARM, WEAK_FARM), Overlay.IRRIGATION)
+                else:
+                    surface_at(game, (WEAK_FARM, MINE), Overlay.MINE)
+                rules = game.scenario.rules
+                jobs = tuple(replace(definition, required_resources=(0,)) if index == job else definition
+                             for index, definition in enumerate(rules.worker_jobs[:3]))
+                game.scenario.rules = replace(rules, worker_jobs=jobs,
+                                              resources=(replace(rules.resources[0], prerequisite=-1),))
+                worker.x, worker.y = point
+                plan, home = plan_automated_work(game, worker, set(), None)
+                self.assertIsNone(plan)
+                self.assertTrue(home.reachable)
+
+                game.world = replace(game.world, tiles=tuple(
+                    replace(tile, resource=0) if (tile.x, tile.y) == supply else tile for tile in game.world.tiles))
+                game.scenario.world = game.world
+                self.assertFalse(can_work(game, worker, job))
+                controls.toggle_worker_automation()
+                self.assertEqual(worker.worker_job, ROAD)
+                self.assertEqual(controls.controller.ai.plans[worker.id].followup, job)
+                self.assertEqual(game.world.tile_at(*point).overlays, Overlay(0))
+                for _ in range(3):
+                    advance_worker(game, worker)
+                    begin_unit_turn(game, worker)
+                    controls.continue_automated_work(worker)
+                self.assertTrue(game.world.tile_at(*point).overlays & Overlay.ROAD)
+                self.assertEqual((worker.x, worker.y, worker.worker_job), (*point, job))
 
     def test_other_workers_wait_for_the_first_connection_instead_of_starting_lower_priorities(self):
         game, worker, controls = corridor_fixture()
