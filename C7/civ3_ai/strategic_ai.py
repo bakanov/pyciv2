@@ -96,8 +96,9 @@ def reevaluate_priorities_state(game: GameState, player: Player, *, rng: Random,
         return game, player, None
     own_cities = [city for city in game.cities if city.owner == player.civilization]
     percent = game.turn * 100 // 540
-    land = available_land_score(game, player) if len(own_cities) >= 2 else 0.0
-    expansion = 1000.0 if len(own_cities) < 2 else land * ((25 - percent) / 5 if percent < 25 else 1)
+    founding_colony = len(own_cities) < 2 and not game.plans_village(player.civilization)
+    land = 0.0 if founding_colony else available_land_score(game, player)
+    expansion = 1000.0 if founding_colony else land * ((25 - percent) / 5 if percent < 25 else 1)
     war = 0.0
     declaration = None
     if len(own_cities) >= 2:

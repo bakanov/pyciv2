@@ -3,9 +3,10 @@ from random import Random
 import unittest
 from unittest.mock import patch
 
-from civ3_ai.campaign_planner import CampaignPlanner, Plan, StrategicOffer, unit_step
+from civ3_ai.campaign_planner import CampaignPlanner, Commitment, Plan, Step, StrategicOffer, expansion_plans, unit_step
 from civ3_ai.campaign_projection import Survey, point, project_campaign
 from civ3_ai.experimental_ai import enable_experimental_ai
+from openciv3.cities import CITY_FOUNDING_LIMIT
 from openciv3.diplomacy_actions import establish_contact
 from openciv3.extended_deals import ExtendedDeal
 from openciv3.inflows import Inflow
@@ -31,6 +32,23 @@ class CampaignPlannerTests(unittest.TestCase):
         find_worker.assert_called_once_with('custom-campaign-plan')
         self.assertIsNotNone(planner)
         self.assertEqual(planner.executable, 'resolved-campaign-plan')
+
+    def test_a_village_does_not_inherit_a_forecasted_full_city_plan(self):
+        game, city = self.fixture()
+        owner = city.owner
+        game.city_foundings[owner] = CITY_FOUNDING_LIMIT
+        destination = (city.x + 4, city.y)
+        plan = Plan('found a supported colony', (Step('settle', destination=destination),), city.id, destination)
+        forecast = CampaignPlanner('unused')
+        old = Commitment(plan, game.turn + 4, frozenset())
+        forecast.commitments[owner] = old
+
+        self.assertEqual(expansion_plans(Survey(game, owner), city, [0], 0, 0, 30), [])
+        with (patch('civ3_ai.campaign_planner.domestic_plans', return_value=[]),
+              patch.object(forecast, 'run') as worker):
+            forecast.select(game, owner, [], None, 0.0)
+        worker.assert_not_called()
+        self.assertTrue(old.failed)
 
     def test_forecast_selection_reaches_city_production_and_completes_the_step(self):
         from openciv3.turn_controller import TurnController

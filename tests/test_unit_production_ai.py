@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from civ3_ai.production_ai import UNAVAILABLE_SCORE, choose_naval_reinforcement, choose_production, score_unit
+from openciv3.cities import CITY_FOUNDING_LIMIT
 from openciv3.city_production import create_city_unit
 from openciv3.unit_rules import UnitAbility, UnitOrder, UnitDomain, UnitStrategy
 from openciv3.hydrology import Hydrology
@@ -129,6 +130,13 @@ class UnitProductionAITests(unittest.TestCase):
             choice = choose_production(game, city, 0, rng=Random(1), worker_types=frozenset())
 
         self.assertEqual((choice.kind, choice.index), ('unit', 1))
+
+        # A civilization can be down to one city after using all five slots.
+        # A village no longer gets the first-colony override in that position.
+        game.city_foundings[city.owner] = CITY_FOUNDING_LIMIT
+        with patch('civ3_ai.production_ai.count_open_sites', return_value=4):
+            choice = choose_production(game, city, 0, rng=Random(1), worker_types=frozenset())
+        self.assertEqual((choice.kind, choice.index), ('unit', 0))
 
     def test_completed_settler_counts_once_before_it_has_a_destination(self):
         for sites, next_unit in ((1, None), (2, 0)):

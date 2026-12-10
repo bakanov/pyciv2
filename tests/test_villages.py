@@ -6,6 +6,7 @@ from random import Random
 from unittest import TestCase
 from unittest.mock import patch
 
+from civ3_ai.civilization_ai import CivilizationAI
 from civ3_ai.production_ai import choose_production, worker_production_types
 from civ3_console.harbor_exchange import exchange
 from civ3_console.native_api import city_interface_data, city_plot_data, confirm_unit_order, execute, unit_order_quote
@@ -29,6 +30,8 @@ from openciv3.player_economy import player_commerce
 from openciv3.production_eligibility import can_build, can_train
 from openciv3.savegame import dumps, load, loads
 from openciv3.turn_controller import HumanTurn, TurnController
+from openciv3.turn_phases import advance_economic_round_state
+from openciv3.unit_missions import SettlerMission
 from openciv3.unit_rules import UnitOrder
 from openciv3.visibility import update_visibility
 from openciv3.world_grid import within_rank
@@ -135,6 +138,35 @@ class VillageTests(TestCase):
         self.assertEqual(self.game.city_foundings[foreign], 1)
         self.assertEqual(self.game.city_foundings[self.owner], 5)
         self.assertTrue(self.settle('Next Village').is_village)
+
+    def test_ai_founds_and_runs_a_village_after_using_its_city_slots(self):
+        self.fill_city_quota()
+        game = self.game
+        rival = next(c.owner for c in game.cities if c.owner != self.owner)
+        game.human_player = rival
+        game.players[self.owner].human = False
+        game.players[rival].human = True
+        game.players[self.owner].has_played_current_turn = False
+        settler = add_settler(game, self.home)
+        settler.settler_mission = SettlerMission('build_city', (settler.x, settler.y))
+
+        rng = Random(1)
+        engine = CivilizationAI()
+        self.assertIsInstance(engine.play_turn(game, self.owner, rng=rng), tuple)
+        game = engine.last_game
+        assert game is not None
+        village = next(c for c in game.cities if c.owner == self.owner and c.is_village)
+        self.assertNotIn(settler.id, [unit.id for unit in game.units])
+        self.assertEqual((village.border_level, village.producing_inflow), (2, Inflow.WEALTH))
+        self.assertEqual(game.city_foundings[self.owner], CITY_FOUNDING_LIMIT)
+        for player in game.players:
+            player.has_played_current_turn = True
+        game, _ = advance_economic_round_state(game, rng=rng)
+        village = next(c for c in game.cities if c.id == village.id)
+        self.assertEqual(city_production(game, village, 0).gross, 0)
+        commerce = city_commerce(game, village, 0)
+        self.assertEqual((commerce.beakers, commerce.wealth), (0, 1))
+        game.validate()
 
     def test_villages_cannot_be_ceded_and_keep_their_type_when_captured(self):
         self.fill_city_quota()

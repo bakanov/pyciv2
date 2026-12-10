@@ -1,6 +1,7 @@
 """Known-continent settlement candidates and terrain-yield scoring."""
 from dataclasses import dataclass
 
+from openciv3.cities import VILLAGE_POPULATION_LIMIT, VILLAGE_STARTING_BORDER_LEVEL
 from openciv3.game_state import GameState
 from strategy.grid_geometry import distance
 from openciv3.world_grid import tiles_with_rank
@@ -53,25 +54,33 @@ def settlement_scores(game: GameState, player: Player, start: Point, *,
         for tile in first:
             blocked.add((tile.x, tile.y))
             blocked.update((other.x, other.y) for other in world.neighbors(tile) if not land_only or not is_water(other))
-    memo: dict[Point, float] = {}
-    civilization = game.scenario.civilizations[player.civilization]
-    known = game.visibility[player.civilization].known
+    memo: dict[Point, tuple[float, float]] = {}
+    owner = player.civilization
+    civilization = game.scenario.civilizations[owner]
+    known = game.visibility[owner].known
     rank_weights = [(workable_rank - rank + 1) / workable_rank for rank in range(workable_rank + 1)]
+    village = game.plans_village(owner) and not game.legacy_village_yields
+    claim_rank = 1 if game.legacy_village_borders else VILLAGE_STARTING_BORDER_LEVEL
+    own_cities = {city.id for city in game.cities if city.owner == owner} if village else set()
+    occupied = {(city.x, city.y) for city in game.cities} if village else set()
+    worked = {resident.tile_worked for city in game.cities if city.owner == owner
+              for resident in city.residents if resident.tile_worked is not None} if village else set()
 
-    def yield_score(tile: Tile) -> float:
+    def yield_score(tile: Tile) -> tuple[float, float]:
         point = (tile.x, tile.y)
         if point not in memo:
             value = tile_yield(tile, player, civilization, rules,
-                               river=bool(river_edges(world, tile)))
+                               river=bool(river_edges(world, tile)), for_village=village)
             score = value.food * weights.food + value.shields * weights.shields + value.commerce * weights.commerce
+            deposit = 0.0
             if tile.resource >= 0:
                 resource = rules.resources[tile.resource]
                 if resource.prerequisite < 0 or resource.prerequisite in player.known_technologies:
                     if resource.kind == ResourceKind.LUXURY:
-                        score += weights.luxury
+                        deposit = weights.luxury
                     elif resource.kind == ResourceKind.STRATEGIC:
-                        score += weights.strategic
-            memo[point] = score
+                        deposit = weights.strategic
+            memo[point] = score, deposit
         return memo[point]
 
     scores: dict[Point, float] = {}
@@ -80,10 +89,31 @@ def settlement_scores(game: GameState, player: Player, start: Point, *,
         if (point not in known or point in blocked or tile.continent != origin.continent
                 or not rules.terrains[tile.overlay_terrain].allow_cities or tile.overlays & Overlay.BARBARIAN_CAMP):
             continue
-        score = yield_score(tile)
-        for other, rank in tiles_with_rank(world, tile, workable_rank):
-            if rank > 0:
-                score += yield_score(other) * rank_weights[rank]
+        score, deposit = yield_score(tile)
+        if village:
+            if point not in game.ownership:
+                score += deposit
+            plots: list[float] = []
+            for other, rank in tiles_with_rank(world, tile, max(claim_rank, workable_rank)):
+                if rank == 0:
+                    continue
+                plot = (other.x, other.y)
+                claim = game.ownership.get(plot)
+                if plot in occupied or (claim is not None and claim not in own_cities):
+                    continue
+                value, deposit = yield_score(other)
+                if rank <= claim_rank and claim is None:
+                    score += deposit
+                if rank <= workable_rank and plot not in worked and (rank <= claim_rank or claim is not None):
+                    plots.append(value)
+            # A village can work at most three plots besides its center tile.
+            score += sum(sorted(plots, key=lambda value: value, reverse=True)[:VILLAGE_POPULATION_LIMIT])
+        else:
+            score += deposit
+            for other, rank in tiles_with_rank(world, tile, workable_rank):
+                if rank > 0:
+                    value, deposit = yield_score(other)
+                    score += (value + deposit) * rank_weights[rank]
         if tile.base_terrain == 5:
             score += weights.hills
         if any(is_water(other) for other in world.neighbors(tile)):

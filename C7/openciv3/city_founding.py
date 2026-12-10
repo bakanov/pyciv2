@@ -3,7 +3,7 @@ from dataclasses import replace
 from random import Random
 
 from .building_rules import BuildingEffect
-from .cities import CITY_FOUNDING_LIMIT, City, CityBuilding, Resident
+from .cities import CITY_FOUNDING_LIMIT, VILLAGE_STARTING_BORDER_LEVEL, City, CityBuilding, Resident
 from .citizen_moods import recalculate_moods_state
 from .city_culture import refresh_ownership_state
 from .city_roads import connect_city_roads
@@ -49,7 +49,7 @@ def found_city_state(game: GameState, settler: Unit, name: str, *, rng: Random, 
     assert tile is not None
     first = not any(city.owner == settler.owner for city in game.cities)
     is_village = game.will_found_village(settler.owner)
-    border_level = 2 if is_village and not game.legacy_village_borders else 1
+    border_level = VILLAGE_STARTING_BORDER_LEVEL if is_village and not game.legacy_village_borders else 1
     city = City(game.allocate_city_id(), settler.owner, name, tile.x, tile.y,
                 first, False, 1, border_level, False, None, culture={settler.owner: 0},
                 producing_inflow=Inflow.WEALTH if is_village else None, is_village=is_village)

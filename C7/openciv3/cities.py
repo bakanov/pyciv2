@@ -11,6 +11,7 @@ from .inflows import Inflow, WealthRule
 
 CITY_FOUNDING_LIMIT = 5
 VILLAGE_POPULATION_LIMIT = 3
+VILLAGE_STARTING_BORDER_LEVEL = 2
 
 
 class CitizenMood(IntEnum):

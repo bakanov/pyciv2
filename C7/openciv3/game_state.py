@@ -64,6 +64,7 @@ class GameState:
     legacy_city_founding: bool = field(default=False, init=False, repr=False, compare=False)
     legacy_village_yields: bool = field(default=False, init=False, repr=False, compare=False)
     legacy_village_borders: bool = field(default=False, init=False, repr=False, compare=False)
+    legacy_village_planning: bool = field(default=False, init=False, repr=False, compare=False)
 
     @property
     def automating_player(self) -> bool:
@@ -90,6 +91,9 @@ class GameState:
 
     def will_found_village(self, owner: int) -> bool:
         return not self.legacy_city_founding and self.city_foundings.get(owner, 0) >= CITY_FOUNDING_LIMIT
+
+    def plans_village(self, owner: int) -> bool:
+        return not self.legacy_village_planning and self.will_found_village(owner)
 
     def uses_village_economy(self, city: City) -> bool:
         return city.is_village and not self.legacy_village_yields

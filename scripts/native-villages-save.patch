@@ -43,7 +43,7 @@ diff --git a/native/savegame.rs b/native/savegame.rs
      let mut game = openciv3_engine::py__openciv3__game_state__GameState(std::sync::Arc::new(
          openciv3_engine::GameStateStorage {
              scenario,
-@@ -2071,6 +2098,10 @@
+@@ -2071,6 +2098,11 @@
              turn,
              next_unit_id: python_int(game_fields, "next_unit_id")?,
              next_city_id: python_int(game_fields, "next_city_id")?,
@@ -51,10 +51,11 @@ diff --git a/native/savegame.rs b/native/savegame.rs
 +            legacy_city_founding: false,
 +            legacy_village_yields: false,
 +            legacy_village_borders: false,
++            legacy_village_planning: false,
              cleared_forests: python_points(python_field(game_fields, "cleared_forests")?)?,
              barbarian_activity: python_int(game_fields, "barbarian_activity")?,
              history,
-@@ -2165,7 +2196,7 @@
+@@ -2165,7 +2197,7 @@
              }
          }
      }
@@ -66,7 +67,7 @@ diff --git a/native/savegame.rs b/native/savegame.rs
 diff --git a/native/game_node.rs b/native/game_node.rs
 --- a/native/game_node.rs
 +++ b/native/game_node.rs
-@@ -47,6 +47,10 @@
+@@ -47,6 +47,11 @@
  use std::cell::RefCell;
  use std::io::{BufRead, BufReader, Write};
  use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -74,10 +75,11 @@ diff --git a/native/game_node.rs b/native/game_node.rs
 +const VILLAGE_RULES_MARKER: &str = "@settlements:1";
 +const VILLAGE_ECONOMY_MARKER: &str = "@settlements:2";
 +const VILLAGE_BORDERS_MARKER: &str = "@settlements:3";
++const VILLAGE_PLANNING_MARKER: &str = "@settlements:4";
 
  #[derive(Clone)]
  struct AuthoredCampaign {
-@@ -2477,7 +2481,7 @@
+@@ -2477,7 +2482,7 @@
          game: &GameState,
          media: ScenarioMedia,
      ) -> Result<NativeCampaignStart, String> {
@@ -86,21 +88,22 @@ diff --git a/native/game_node.rs b/native/game_node.rs
              .map_err(|error| error.to_string())?;
          Self::prepare_classic_start(session, media)
      }
-@@ -2697,6 +2701,13 @@
+@@ -2697,6 +2702,14 @@
                  format!("@biq:{}\n", self.scenario_path)
              };
              let mut commands = self.history.join("\n");
 +            let command_count = self.history.iter()
 +                .filter(|command| !matches!(command.as_str(),
-+                    VILLAGE_RULES_MARKER | VILLAGE_ECONOMY_MARKER | VILLAGE_BORDERS_MARKER))
++                    VILLAGE_RULES_MARKER | VILLAGE_ECONOMY_MARKER | VILLAGE_BORDERS_MARKER
++                    | VILLAGE_PLANNING_MARKER))
 +                .count();
 +            if command_count == self.history.len() {
-+                commands = format!("{VILLAGE_BORDERS_MARKER}\n{commands}");
++                commands = format!("{VILLAGE_PLANNING_MARKER}\n{commands}");
 +            }
              if self
                  .session
                  .as_ref()
-@@ -2721,8 +2732,8 @@
+@@ -2721,8 +2734,8 @@
                  .map_err(|error| error.to_string())?;
              let message = format!(
                  "Saved native checkpoint with {} command{}",
@@ -111,44 +114,48 @@ diff --git a/native/game_node.rs b/native/game_node.rs
              );
              Ok(self.remember(message))
          })();
-@@ -2737,7 +2748,18 @@
+@@ -2737,7 +2750,21 @@
          commands: &[String],
      ) -> Result<ConsoleSession, String> {
          let mut trade_pending = false;
 +        session.controller.game.legacy_city_founding = true;
 +        session.controller.game.legacy_village_yields = true;
 +        session.controller.game.legacy_village_borders = true;
++        session.controller.game.legacy_village_planning = true;
          for command in commands {
 +            if matches!(command.as_str(),
-+                VILLAGE_RULES_MARKER | VILLAGE_ECONOMY_MARKER | VILLAGE_BORDERS_MARKER)
++                VILLAGE_RULES_MARKER | VILLAGE_ECONOMY_MARKER | VILLAGE_BORDERS_MARKER | VILLAGE_PLANNING_MARKER)
 +            {
 +                session.controller.game.legacy_city_founding = false;
 +                session.controller.game.legacy_village_yields = command == VILLAGE_RULES_MARKER;
-+                session.controller.game.legacy_village_borders = command != VILLAGE_BORDERS_MARKER;
++                session.controller.game.legacy_village_borders =
++                    matches!(command.as_str(), VILLAGE_RULES_MARKER | VILLAGE_ECONOMY_MARKER);
++                session.controller.game.legacy_village_planning = command != VILLAGE_PLANNING_MARKER;
 +                continue;
 +            }
              if trade_pending && (command == "auto" || command.starts_with("auto ")) {
                  continue;
              }
-@@ -2745,7 +2767,17 @@
+@@ -2745,7 +2772,18 @@
              trade_pending = output.contains(" proposed a trade; respond");
              session = next;
          }
 +        session.controller.game.legacy_city_founding = false;
 +        session.controller.game.legacy_village_yields = false;
 +        session.controller.game.legacy_village_borders = false;
++        session.controller.game.legacy_village_planning = false;
          Ok(session)
 +    }
 +
 +    fn retain_checkpoint_commands(&mut self, commands: Vec<String>) {
 +        self.history = commands;
-+        if !self.history.iter().any(|command| command == VILLAGE_BORDERS_MARKER) {
-+            self.history.push(VILLAGE_BORDERS_MARKER.into());
++        if !self.history.iter().any(|command| command == VILLAGE_PLANNING_MARKER) {
++            self.history.push(VILLAGE_PLANNING_MARKER.into());
 +        }
      }
 
      fn load_imported_checkpoint(
-@@ -2775,7 +2807,7 @@
+@@ -2775,7 +2813,7 @@
          self.scenario_path.clear();
          self.world_plan = None;
          self.imported_snapshot = Some(snapshot);
@@ -157,7 +164,7 @@ diff --git a/native/game_node.rs b/native/game_node.rs
          Ok(self.remember(format!("{message}\n{status}")))
      }
 
-@@ -2900,7 +2932,7 @@
+@@ -2900,7 +2938,7 @@
              start.message = format!("Loaded native checkpoint\n{status}\n{cities}");
              let message =
                  self.display_native_start(start, scenario_path.unwrap_or_default(), world_plan)?;

@@ -142,6 +142,9 @@ class CampaignPlanner:
             self.commitments.pop(owner, None)
             return preferred
         previous = self.commitments.get(owner)
+        if previous is not None and previous.plan.destination is not None and game.plans_village(owner):
+            if not any(point(city) == previous.plan.destination and not city.is_village for city in own):
+                previous.failed = True
         wars = frozenset(other for other in game.players[owner].contacts if game.diplomacy.at_war(owner, other))
         if previous is not None and (previous.review_turn > game.turn and not previous.failed and previous.wars == wars):
             return preferred if previous.plan.goal == 'ordinary policy' else self.act(game, owner, previous, recovery=recovery)
@@ -473,6 +476,9 @@ def domestic_plans(survey: Survey, wars: frozenset[int], *, recovery: bool = Fal
 def expansion_plans(survey: Survey, city: City, options: list[int], defender: int | None,
                     escort: int | None, reserve: int, *, recovery: bool = False) -> list[Plan]:
     game, owner = survey.game, survey.owner
+    if game.plans_village(owner):
+        # The colony forecast assumes a city that can build and research.
+        return []
     rules = game.scenario.rules
     candidates = survey.destinations(city, reserved=reserved_settlements(game, owner))
     if not candidates or escort is None:

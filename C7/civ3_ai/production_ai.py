@@ -7,7 +7,7 @@ planning rather than assumptions; the returned choice is applied by city rules.
 """
 from openciv3.building_effects import building_culture_rate, effective_buildings
 from openciv3.building_rules import BuildingEffect as E
-from openciv3.cities import City, CitizenMood
+from openciv3.cities import CITY_FOUNDING_LIMIT, City, CitizenMood
 from openciv3.city_economy import CityProduction, city_commerce, city_food, city_production, production_turns
 from openciv3.city_growth import forecast_growth
 from openciv3.corruption import corruption_levels
@@ -196,6 +196,7 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
     rules = game.scenario.rules
     player = game.players[city.owner]
     automated = not game.is_human_controlled(player) and not player.barbarian
+    founding_village = game.plans_village(city.owner)
     if reserved_settlements is None:
         reserved_settlements = mission_reservations(game, city.owner)
     unescorted = unescorted_settler or _waiting_for_escort(game, city)
@@ -207,10 +208,11 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
     cities = sum(other.owner == city.owner for other in game.cities)
     open_sites = 0
     # Small empires already count as expanding. Only a settler can use the site count then.
-    if cities >= 5 or any(rules.units[index].orders & UnitOrder.BUILD_CITY for index in units):
+    if ((not founding_village and cities >= CITY_FOUNDING_LIMIT)
+            or any(rules.units[index].orders & UnitOrder.BUILD_CITY for index in units)):
         sites = settlement_scores(game, player, (city.x, city.y), reserved=reserved_settlements)
         open_sites = count_open_sites(game, sites)
-    expanding = cities < 5 or open_sites > cities * 2
+    expanding = not founding_village and (cities < CITY_FOUNDING_LIMIT or open_sites > cities * 2)
     production = city_production(game, city, corruption, hydro) if units or buildings else None
     shields = production.useful if production is not None else 0
     if reviewing and shields == 0:
@@ -230,7 +232,8 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
     commerce = city_commerce(game, city, corruption, hydro) if recovery else None
     defenders = _defenders(game, city) if automated and shields > 0 else []
     spare_escort = _has_spare_escort(game, defenders)
-    preparing_colony = (recovery and cities == 1 and city.size >= 2 and food_surplus > 0 and open_sites > 0
+    preparing_colony = (recovery and not founding_village and cities == 1 and city.size >= 2
+                        and food_surplus > 0 and open_sites > 0
                         and any(rules.units[index].orders & UnitOrder.BUILD_CITY for index in units)
                         and not any(other.owner == city.owner and rules.units[other.prototype].orders & UnitOrder.BUILD_CITY
                                     and other.id != founding_settler for other in game.units))
@@ -305,7 +308,7 @@ def choose_production(game: GameState, city: City, corruption: float, *, rng: Ra
             if reinforcements:
                 return max(reinforcements, key=lambda choice: choice.score)
         # A first colony is worth taking longer to build than another scout.
-        if cities == 1 and not at_civilization_war(game, city.owner) and not any(
+        if cities == 1 and not founding_village and not at_civilization_war(game, city.owner) and not any(
                 other.owner == city.owner and rules.units[other.prototype].orders & UnitOrder.BUILD_CITY
                 and other.id != founding_settler for other in game.units):
             settlers = [choice for choice in choices if choice.kind == 'unit' and choice.index is not None
