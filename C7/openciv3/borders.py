@@ -14,7 +14,8 @@ def expansion_level(city: City) -> int:
     while culture >= 10:
         culture //= 10
         level += 1
-    return level
+    # A village's founding radius is a minimum even if its owner has no culture yet.
+    return max(level, city.border_level) if city.is_village else level
 
 
 def city_tile(world: WorldMap, city: City) -> Tile:

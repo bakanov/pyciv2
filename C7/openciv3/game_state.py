@@ -60,9 +60,10 @@ class GameState:
     # Saved games resume with their designated human player in control.
     observer_mode: bool = field(default=False, init=False, repr=False, compare=False)
     autopilot_mode: bool = field(default=False, init=False, repr=False, compare=False)
-    # Older native checkpoints replay their original founding rules before resuming.
+    # Older native checkpoints replay their original settlement rules before resuming.
     legacy_city_founding: bool = field(default=False, init=False, repr=False, compare=False)
     legacy_village_yields: bool = field(default=False, init=False, repr=False, compare=False)
+    legacy_village_borders: bool = field(default=False, init=False, repr=False, compare=False)
 
     @property
     def automating_player(self) -> bool:

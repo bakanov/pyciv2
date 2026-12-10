@@ -95,6 +95,12 @@ class BorderTests(unittest.TestCase):
         far = city(2, 10, 4, 1000)  # rank 4, within expansion+1
         self.assertIs(resolve_claim(world, near, far, disputed, {1: 0, 2: 0}), far)
 
+    def test_village_starting_radius_is_a_floor_for_cultural_expansion(self) -> None:
+        village = replace(city(1, 10, 10), is_village=True, border_level=2)
+        for culture, level in ((0, 2), (10, 2), (99, 2), (100, 3)):
+            village.culture[village.owner] = culture
+            self.assertEqual(expansion_level(village), level)
+
 
 class OwnershipTests(unittest.TestCase):
     def test_initial_claims_ignore_destroyed_cities_and_include_centers(self) -> None:
@@ -124,6 +130,19 @@ class OwnershipTests(unittest.TestCase):
         owners = calculate_ownership(world, [first], 13, {1: 0})
         center = world.tile_at(first.x, first.y)
         self.assertTrue(all(rank_distance(world, center, world.tile_at(*point)) <= 2 for point in owners))
+
+    def test_village_outer_ring_yields_to_a_closer_rival_claim(self) -> None:
+        from openciv3.borders import calculate_ownership
+        from openciv3.cities import Resident
+        world = world_map()
+        village = replace(city(1, 10, 10), is_village=True, border_level=2)
+        rival = city(2, 14, 12)
+        for item in (village, rival):
+            item.residents = [Resident(0, item.owner, item.id)]
+        owners = calculate_ownership(world, [village, rival], 13, {1: 0, 2: 0})
+        self.assertEqual(owners[(9, 13)], village.id)
+        self.assertEqual(owners[(12, 12)], rival.id)
+        self.assertEqual(owners[(14, 12)], rival.id)
 
     def test_opposing_edges_fill_same_owner_gap_only(self) -> None:
         from openciv3.borders import calculate_ownership

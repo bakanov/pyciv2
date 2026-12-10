@@ -49,8 +49,9 @@ def found_city_state(game: GameState, settler: Unit, name: str, *, rng: Random, 
     assert tile is not None
     first = not any(city.owner == settler.owner for city in game.cities)
     is_village = game.will_found_village(settler.owner)
+    border_level = 2 if is_village and not game.legacy_village_borders else 1
     city = City(game.allocate_city_id(), settler.owner, name, tile.x, tile.y,
-                first, False, 1, 1, False, None, culture={settler.owner: 0},
+                first, False, 1, border_level, False, None, culture={settler.owner: 0},
                 producing_inflow=Inflow.WEALTH if is_village else None, is_village=is_village)
     city.residents.append(Resident(citizen, settler.owner, city.id))
     if first:

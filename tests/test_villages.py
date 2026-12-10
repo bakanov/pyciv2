@@ -13,6 +13,7 @@ from civ3_console.session import ConsoleSession
 from openciv3.cities import CITY_FOUNDING_LIMIT, VILLAGE_POPULATION_LIMIT, CitizenMood
 from openciv3.citizen_moods import first_unhappy_city, recalculate_moods_state
 from openciv3.citizen_orders import known_specialists
+from openciv3.city_culture import refresh_ownership
 from openciv3.city_economy import CityFood, city_commerce, city_food, city_production, worked_tile_yields
 from openciv3.city_founding import can_found_city, found_city
 from openciv3.city_governor import first_ungovernable_city, plan_city_happiness
@@ -30,6 +31,7 @@ from openciv3.savegame import dumps, load, loads
 from openciv3.turn_controller import HumanTurn, TurnController
 from openciv3.unit_rules import UnitOrder
 from openciv3.visibility import update_visibility
+from openciv3.world_grid import within_rank
 
 from harbor_shop_play import BOARD
 from test_harbor_trade import city_chart
@@ -65,6 +67,26 @@ class VillageTests(TestCase):
         while self.game.city_foundings[self.owner] < CITY_FOUNDING_LIMIT:
             city = self.settle(f'Colony {self.game.city_foundings[self.owner]}')
             self.assertFalse(city.is_village)
+
+    def test_sixth_foundation_claims_a_second_ring_immediately(self):
+        self.settle('Third')
+        self.settle('Fourth')
+        for name, point, rank, tile_count in (
+            ('Fifth City', (21, 3), 1, 9),
+            ('First Village', (31, 3), 2, 21),
+        ):
+            with self.subTest(settlement=name):
+                settler = add_settler(self.game, self.home)
+                settler.x, settler.y = point
+                city = found_city(self.game, settler, name, rng=Random(72))
+                center = self.game.world.tile_at(*point)
+                assert center is not None
+                expected = {(tile.x, tile.y) for tile in within_rank(self.game.world, center, rank)}
+                owned = {plot for plot, city_id in self.game.ownership.items() if city_id == city.id}
+                self.assertEqual(len(owned), tile_count)
+                self.assertEqual(owned, expected)
+                self.assertEqual(city.culture[self.owner], 0)
+                self.assertLessEqual(owned, self.game.visibility[self.owner].visible)
 
     def test_player_quote_and_production_options_change_at_the_sixth_foundation(self):
         self.assertEqual(self.game.city_foundings[self.owner], 2)
@@ -224,6 +246,9 @@ class VillageTests(TestCase):
         restored = loads(dumps(self.controller))
         restored_village = next(c for c in restored.game.cities if c.id == village.id)
         self.assertTrue(restored_village.is_village)
+        self.assertEqual(restored_village.border_level, 2)
+        refresh_ownership(restored.game)
+        self.assertEqual(restored.game.ownership, self.game.ownership)
         self.assertEqual(restored_village.producing_inflow, Inflow.WEALTH)
         self.assertEqual(restored.game.city_foundings[self.owner], 5)
         self.assertEqual(sum(c.owner == self.owner and not c.is_village for c in restored.game.cities), 4)

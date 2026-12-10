@@ -1,4 +1,4 @@
-"""Seed the shared desktop village smoke test and a pre-village native checkpoint."""
+"""Seed the shared desktop village smoke test and older native checkpoints."""
 
 from argparse import ArgumentParser
 import gzip
@@ -61,6 +61,8 @@ def make_fixture(output: Path) -> None:
     village = (f'@settlements:1\nselect {first.id}\nfound Legacy Village\n'
                f'citizen {game.next_city_id} 0 2\n').encode()
     (output / 'legacy-village-economy.c7s').write_bytes(header + village)
+    village = f'@settlements:2\nselect {first.id}\nfound Legacy Borders\n'.encode()
+    (output / 'legacy-village-borders.c7s').write_bytes(header + village)
     print(json.dumps({'first': first.id, 'second': second.id, 'city_id': game.next_city_id}))
 
 

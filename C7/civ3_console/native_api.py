@@ -17,6 +17,7 @@ from openciv3.atlas import crop_region
 from openciv3.binary import Record
 from openciv3.barbarian_spawning import select_spawn_tile, spawn_barbarians
 from openciv3.border_render import border_draws, player_colors
+from openciv3.borders import expansion_level
 from openciv3.bombardment import BombardResult, bombard_target, can_bombard
 from openciv3.building_effects import building_culture_rate, effective_buildings
 from openciv3.building_rules import BuildingEffect
@@ -2719,7 +2720,7 @@ def city_interface_with_art(session: ConsoleSession, city_id: int, pedia: PediaI
         "is_village": city.is_village,
         "culture": city.culture.get(city.owner, 0),
         "culture_per_turn": culture,
-        "culture_target": 10 ** max(1, city.border_level),
+        "culture_target": 10 ** expansion_level(city),
         "buildings": inventory,
         "resources": [
             {"name": rules.resources[index].name, "icon": rules.resources[index].icon,
