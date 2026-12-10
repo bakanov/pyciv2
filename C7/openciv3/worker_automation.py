@@ -225,6 +225,8 @@ class WorkerSchedule:
         rules = game.scenario.rules
         ranked: dict[Point, tuple[tuple[int, int, int, int, int], WorkerProject]] = {}
         for city in self.cities:
+            if improvement == Overlay.MINE and game.uses_village_economy(city):
+                continue
             worked = {resident.tile_worked for resident in city.residents}
             surplus = city_food(game, city, self.hydro).surplus if improvement == Overlay.IRRIGATION else 0
             for tile in workable_tiles(game, city):

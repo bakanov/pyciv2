@@ -47,7 +47,7 @@ def _assign_early_scientist(game: GameState, player: Player, city_indices: list[
     best: tuple[tuple[int, int, int], int, City] | None = None
     for index in city_indices:
         city = game.cities[index]
-        if city.size <= 1 or city.disorder:
+        if city.size <= 1 or city.disorder or game.uses_village_economy(city):
             continue
         spoiled = corruption[city.id]
         food = city_food(game, city, hydro)

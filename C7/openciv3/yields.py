@@ -41,7 +41,7 @@ def apply_government_yield(value: Yield, *, tile_penalty: bool, trade_bonus: boo
 def tile_yield(tile: Tile, player: Player, civilization: Civilization | None, rules: RuleCatalog,
                *, center: City | None = None, freshwater: bool = False, coastal: bool = False,
                city_buildings: Sequence[Building] = (), river: bool | None = None,
-               base_only: bool = False, apply_tile_penalty: bool = True) -> Yield:
+               base_only: bool = False, apply_tile_penalty: bool = True, for_village: bool = False) -> Yield:
     """Calculate terrain/improvements, then city effects, then government effects.
 
     The caller supplies freshwater/coastal classification and effective buildings
@@ -99,7 +99,7 @@ def tile_yield(tile: Tile, player: Player, civilization: Civilization | None, ru
                 shields += bonus_yield.shields
                 commerce += bonus_yield.commerce
     if base_only:
-        return Yield(food, shields, commerce)
+        return Yield(food, 0 if for_village else shields, commerce)
     # Modifiers use the base value before railroad/building/government bonuses.
     base_food, base_commerce = food, commerce
     water = tile.base_terrain in (11, 12, 13)
@@ -125,7 +125,7 @@ def tile_yield(tile: Tile, player: Player, civilization: Civilization | None, ru
         shields += shields > 0
         commerce += commerce > 0
     government = rules.governments[player.government]
-    return apply_government_yield(Yield(food, shields, commerce),
+    return apply_government_yield(Yield(food, 0 if for_village else shields, commerce),
                                   tile_penalty=government.tile_penalty and apply_tile_penalty,
                                   trade_bonus=government.trade_bonus, base_commerce=base_commerce,
                                   food_exempt=center is not None and agricultural and freshwater)

@@ -76,7 +76,8 @@ def tile_information(game: GameState, x: int, y: int, *, observer: bool = False)
     coastal = (city is not None and 'Seafaring' in civilization.traits
                and Hydrology.from_world(game.world).coastal(game.world, tile))
     value = tile_yield(tile, player, civilization, rules, center=city, coastal=coastal,
-                       river=bool(river_edges(game.world, tile)), base_only=True)
+                       river=bool(river_edges(game.world, tile)), base_only=True,
+                       for_village=city is not None and game.uses_village_economy(city))
     if observer:
         if city is not None:
             lines.append(f'{city.name} ({civilizations[city.owner].name})')

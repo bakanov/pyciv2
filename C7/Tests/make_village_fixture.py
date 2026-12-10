@@ -55,7 +55,12 @@ def make_fixture(output: Path) -> None:
         row['fields'].pop('is_village')
     snapshot = gzip.compress(json.dumps(prior).encode(), mtime=0)
     commands = f'select {first.id}\nfound Legacy Colony\n'.encode()
-    (output / 'legacy-sixth-city.c7s').write_bytes(b'OPENCV3\0' + pack('<II', 2, len(snapshot)) + snapshot + commands)
+    header = b'OPENCV3\0' + pack('<II', 2, len(snapshot)) + snapshot
+    (output / 'legacy-sixth-city.c7s').write_bytes(header + commands)
+    # The third specialist choice in these rules was Scientist under the first village economy.
+    village = (f'@settlements:1\nselect {first.id}\nfound Legacy Village\n'
+               f'citizen {game.next_city_id} 0 2\n').encode()
+    (output / 'legacy-village-economy.c7s').write_bytes(header + village)
     print(json.dumps({'first': first.id, 'second': second.id, 'city_id': game.next_city_id}))
 
 

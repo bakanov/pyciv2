@@ -96,7 +96,8 @@ def join_city_state(game: GameState, unit: Unit, city: City) -> tuple[GameState,
     count = max(1, rules.units[unit.prototype].population_cost)
     city.residents.extend(Resident(citizen, unit.nationality, city.id) for _ in range(count))
     game.cities[city_index] = city
-    game.cities = allocate_citizens_result(game.scenario, game.cities, game.players, game.ownership, only_city=city.id)
+    game.cities = allocate_citizens_result(game.scenario, game.cities, game.players, game.ownership, only_city=city.id,
+                                          legacy_village_yields=game.legacy_village_yields)
     game, _ = remove_unit_state(game, unit)
     city = game.cities[city_index]
     city, _ = recalculate_moods_state(game, city, corruption_levels(game)[city.id], enter_disorder=None)
@@ -142,7 +143,7 @@ def advance_city_growth_result(game: GameState, city: City, hydro: Hydrology | N
     city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
     game.cities[city_index] = city
     game.cities = allocate_citizens_result(game.scenario, game.cities, game.players, game.ownership,
-                                          only_city=city.id, hydro=hydro)
+                                          only_city=city.id, hydro=hydro, legacy_village_yields=game.legacy_village_yields)
     city = game.cities[city_index]
     if corruption is None:
         corruption = corruption_levels(game, owner=city.owner)[city.id]

@@ -79,9 +79,11 @@ def worked_tile_yields(game: GameState, city: City, hydro: Hydrology | None = No
     center = world.tile_at(city.x, city.y)
     if center is None:
         raise ValueError('City is outside the map')
+    village = game.uses_village_economy(city)
     center_yield = tile_yield(center, player, civilization, rules, center=city,
         freshwater=hydro.fresh_access(world, center), coastal=hydro.coastal(world, center),
-        city_buildings=buildings, river=bool(river_edges(world, center)), apply_tile_penalty=apply_tile_penalty)
+        city_buildings=buildings, river=bool(river_edges(world, center)),
+        apply_tile_penalty=apply_tile_penalty, for_village=village)
     values = [(center, center_yield)]
     for resident in city.residents:
         if resident.tile_worked is None:
@@ -90,7 +92,7 @@ def worked_tile_yields(game: GameState, city: City, hydro: Hydrology | None = No
         if tile is None:
             raise ValueError('Citizen works an invalid tile')
         value = tile_yield(tile, player, civilization, rules, city_buildings=buildings,
-                           river=bool(river_edges(world, tile)), apply_tile_penalty=apply_tile_penalty)
+                           river=bool(river_edges(world, tile)), apply_tile_penalty=apply_tile_penalty, for_village=village)
         values.append((tile, value))
     return values
 
@@ -135,6 +137,8 @@ def city_production(game: GameState, city: City, corruption: float,
     from .production_cost import city_building_cost, city_unit_cost
     rules = game.scenario.rules
     city.validate_production(len(rules.units), len(rules.buildings))
+    if game.uses_village_economy(city):
+        return CityProduction(0, 0, 0, None, None)
     player = game.players[city.owner]
     total = city_tile_yields(game, city, hydro)
     yield_ = after_corruption(total.shields, corruption,
@@ -194,8 +198,9 @@ def city_commerce(game: GameState, city: City, corruption: float,
     gross = city_tile_yields(game, city, hydro).commerce + tourism
     adjusted = after_corruption(gross, corruption, disabled=rules.governments[player.government].transition_type
                                 or ((city.disorder if disorder is None else disorder) and respect_disorder))
+    village = game.uses_village_economy(city)
     rate = player.science_rate if science_rate is None else science_rate
-    taxes, science, luxury = split_commerce(adjusted.useful, rate, player.luxury_rate)
+    taxes, science, luxury = (adjusted.useful, 0, 0) if village else split_commerce(adjusted.useful, rate, player.luxury_rate)
     # Only locally constructed, nonobsolete buildings supply these bonuses.
     tax_bonus = 0.0
     science_bonus = 0.0
@@ -218,17 +223,21 @@ def city_commerce(game: GameState, city: City, corruption: float,
     for resident in city.residents:
         specialist = rules.citizens[resident.citizen_type]
         taxes += specialist.taxes
-        science += specialist.research
+        if not village:
+            science += specialist.research
         luxury += specialist.luxuries
     wealth = 0
     if city.producing_inflow == Inflow.WEALTH and rules.global_rules[0].wealth is WealthRule.COMMERCE:
-        shields = city_production(game, city, corruption, hydro, disorder=disorder).useful
-        doubled = any(technology.effects & TechnologyEffect.DOUBLE_WEALTH
-                      for index, technology in enumerate(rules.technologies) if index in player.known_technologies)
-        ratio = rules.global_rules[0].shields_cost_per_gold
-        if city.is_village and ratio <= 0:
-            ratio = 4  # Older scenarios may omit a ratio because Wealth was never queued there.
-        wealth = wealth_commerce(shields, ratio, doubled)
+        if village:
+            wealth = 1  # Retain the minimum Wealth income without consuming shields.
+        else:
+            shields = city_production(game, city, corruption, hydro, disorder=disorder).useful
+            doubled = any(technology.effects & TechnologyEffect.DOUBLE_WEALTH
+                          for index, technology in enumerate(rules.technologies) if index in player.known_technologies)
+            ratio = rules.global_rules[0].shields_cost_per_gold
+            if city.is_village and ratio <= 0:
+                ratio = 4  # Replaying a village in an older native checkpoint.
+            wealth = wealth_commerce(shields, ratio, doubled)
     taxable = adjusted.useful if game.diplomacy.experimental else 0
     return Commerce(adjusted.lost, taxes, science, luxury, wealth, tourism, taxable)
 

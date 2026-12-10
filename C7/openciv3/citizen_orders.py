@@ -22,9 +22,16 @@ class CitizenAssignment:
 
 def known_specialists(game: GameState, city: City) -> tuple[int, ...]:
     player = game.players[city.owner]
-    return tuple(index for index, kind in enumerate(game.scenario.rules.citizens)
-                 if not kind.default_citizen and
-                 (kind.prerequisite < 0 or kind.prerequisite in player.known_technologies))
+    kinds = game.scenario.rules.citizens
+    unlocked = tuple(index for index, kind in enumerate(kinds) if not kind.default_citizen
+                     and (kind.prerequisite < 0 or kind.prerequisite in player.known_technologies))
+    if not game.uses_village_economy(city):
+        return unlocked
+    available = tuple(index for index in unlocked if kinds[index].taxes > 0 or kinds[index].luxuries > 0
+                      or (kinds[index].research == 0 and kinds[index].construction == 0))
+    # Custom rules can have only science specialists. Keep a fallback when a
+    # citizen has no available tile, with their science yield still suppressed.
+    return available or unlocked
 
 
 def workable_tiles(game: GameState, city: City) -> tuple[Tile, ...]:
@@ -107,6 +114,7 @@ def assign_city_tile_state(game: GameState, city: City, point: tuple[int, int]) 
     rules = game.scenario.rules
     default = next(index for index, kind in enumerate(rules.citizens) if kind.default_citizen)
     player, world = game.players[city.owner], game.world
+    village = game.uses_village_economy(city)
     civilization = game.scenario.civilizations[city.owner]
     buildings = [rules.buildings[item.building]
                  for item in effective_buildings(city, game.cities, game.players, world, rules)]
@@ -116,7 +124,7 @@ def assign_city_tile_state(game: GameState, city: City, point: tuple[int, int]) 
         if worked is None:
             return 0
         value = tile_yield(worked, player, civilization, rules, city_buildings=buildings,
-                           river=bool(river_edges(world, worked)))
+                           river=bool(river_edges(world, worked)), for_village=village)
         return value.food + value.shields + value.commerce
 
     worst = min(range(len(city.residents)), key=lambda index: worked_yield(city.residents[index]))
@@ -133,6 +141,7 @@ def reassign_city_citizens(game: GameState, city: City, *, corruption: float,
     world, rules = game.world, game.scenario.rules
     player = game.players[city.owner]
     civilization = game.scenario.civilizations[city.owner]
+    village = game.uses_village_economy(city)
     default = next(index for index, kind in enumerate(rules.citizens) if kind.default_citizen)
     specialists = known_specialists(game, city)
     entertainer = max(specialists, key=lambda index: rules.citizens[index].luxuries, default=None)
@@ -140,7 +149,7 @@ def reassign_city_citizens(game: GameState, city: City, *, corruption: float,
     buildings = [rules.buildings[item.building]
                  for item in effective_buildings(city, game.cities, game.players, world, rules)]
     candidates = {(tile.x, tile.y): tile_yield(tile, player, civilization, rules, city_buildings=buildings,
-                                              river=bool(river_edges(world, tile)))
+                                              river=bool(river_edges(world, tile)), for_village=village)
                   for tile in workable_tiles(game, city) if (tile.x, tile.y) not in occupied}
     draft = replace(city, residents=[])
     for original in city.residents:
@@ -156,7 +165,7 @@ def reassign_city_citizens(game: GameState, city: City, *, corruption: float,
             raise ValueError('No workable tile or specialist is available in this city')
         draft.residents[-1] = resident
         unhappy = recalculate_moods(game, draft, corruption, luxury_count, hydro)
-        if unhappy and entertainer is not None:
+        if unhappy and entertainer is not None and not village:
             resident.citizen_type = entertainer
             resident.tile_worked = None
         if resident.tile_worked is not None:

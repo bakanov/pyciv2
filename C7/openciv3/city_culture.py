@@ -56,7 +56,8 @@ def refresh_ownership_state(game: GameState, *, allocate_unassigned: bool = Fals
                 displaced = True
         game.cities[city_index] = city
     if displaced or allocate_unassigned:
-        game.cities = allocate_citizens_result(game.scenario, game.cities, game.players, game.ownership)
+        game.cities = allocate_citizens_result(game.scenario, game.cities, game.players, game.ownership,
+                                              legacy_village_yields=game.legacy_village_yields)
     game.visibility = update_visibility(game.world, game.cities, game.units, game.scenario.rules,
                                         game.ownership, game.visibility)
     return game

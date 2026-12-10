@@ -149,10 +149,9 @@ diff --git b/C7/civ3_ai/production_ai.py a/C7/civ3_ai/production_ai.py
          score += 20 if at_war else 8
      if production is None:
 diff --git b/C7/civ3_ai/worker_ai.py a/C7/civ3_ai/worker_ai.py
-index fa899ef..7133b3b 100644
 --- b/C7/civ3_ai/worker_ai.py
 +++ a/C7/civ3_ai/worker_ai.py
-@@ -29,7 +29,6 @@ DEFAULT_SCORES = {
+@@ -29,7 +29,6 @@
      'Irrigate': WorkerScore.YIELD_IMPROVEMENT,
      'BuildMine': WorkerScore.YIELD_IMPROVEMENT,
      'BuildRoad': WorkerScore.ROAD,
@@ -160,7 +159,7 @@ index fa899ef..7133b3b 100644
  }
  
  
-@@ -77,12 +76,6 @@ def improvement_score(game: GameState, owner: int, tile: Tile, job: int) -> int:
+@@ -77,12 +76,6 @@
          return 0
      value = improvement_yield(terrain, improvement)
      resource_bonus = 20 if score is WorkerScore.ROAD and important_resource(game, owner, tile) else 0
@@ -170,25 +169,21 @@ index fa899ef..7133b3b 100644
 -                        for t in game.world.neighbors(tile))
 -        return (3 if merchant else 1) + min(3, neighbors) + resource_bonus + (
 -            0 if tile.overlays & Overlay.ROAD else value.commerce)
-     return value.food * 5 + value.shields * 3 + value.commerce + resource_bonus
+     return value.food * 5 + (0 if for_village else value.shields * 3) + value.commerce + resource_bonus
  
  
-@@ -94,12 +87,10 @@ def choose_improvement(game: GameState, unit: Unit, tile: Tile, *,
-     available = [index for index in range(len(rules.worker_jobs)) if can_work(game, unit, index, tile, network=network, hydro=hydro)]
+@@ -95,9 +88,7 @@
      claim = game.ownership.get((tile.x, tile.y))
-     if not any(city.id == claim and city.owner == unit.owner for city in game.cities):
+     city = next((candidate for candidate in game.cities if candidate.id == claim and candidate.owner == unit.owner), None)
+     if city is None:
 -        route_jobs = [index for index in available
 -                      if improvement_for(rules.worker_jobs[index]) in (Overlay.ROAD, Overlay.COBBLESTONE_ROAD)]
 -        return min(route_jobs, key=lambda index: rules.worker_jobs[index].turns_to_complete) if route_jobs else None
 +        return next((index for index in available if improvement_for(rules.worker_jobs[index]) == Overlay.ROAD), None)
-     positive = [index for index in available if improvement_score(game, unit.owner, tile, index) > 0]
-     return max(positive, key=lambda index: (improvement_score(game, unit.owner, tile, index),
--               -rules.worker_jobs[index].turns_to_complete)) if positive else None
-+        -rules.worker_jobs[index].turns_to_complete), default=None)
- 
- 
- def plan_worker(game: GameState, unit: Unit) -> WorkerPlan | None:
-@@ -122,27 +113,6 @@ def plan_worker(game: GameState, unit: Unit) -> WorkerPlan | None:
+     village = game.uses_village_economy(city)
+     scored = [(improvement_score(game, unit.owner, tile, index, for_village=village), index) for index in available]
+     positive = [(score, index) for score, index in scored if score > 0]
+@@ -124,27 +115,6 @@
              low.add(point)
      network, hydro = TradeNetwork(game, owner=unit.owner), Hydrology.from_world(game.world)
      player = game.players[unit.owner]
@@ -1464,7 +1459,7 @@ diff --git b/C7/civ3_console/native_api.py a/C7/civ3_console/native_api.py
          "selected": unit.id,
          "available": len(controls.available_units()),
          "name": unit.name,
-@@ -2668,11 +2670,6 @@
+@@ -2669,11 +2671,6 @@
          production_icon = building.icon_row if building.icon_row >= 0 else pedia.building_row(
              building.civilopedia_entry, city.producing_building)
          production_index = city.producing_building
@@ -1476,7 +1471,7 @@ diff --git b/C7/civ3_console/native_api.py a/C7/civ3_console/native_api.py
      request = CityRequest(city.id, game.turn)
      options = session.cities.options(request)
      labels = session.cities.production_labels(request, options)
-@@ -2729,8 +2726,7 @@
+@@ -2730,8 +2727,7 @@
              "name": production_name, "kind": production_kind, "icon": production_icon,
              "index": production_index, "art": production_art,
              "gross": production.gross, "useful": production.useful, "lost": production.lost,
@@ -1486,7 +1481,7 @@ diff --git b/C7/civ3_console/native_api.py a/C7/civ3_console/native_api.py
              "population_needed": production.population_needed,
          },
          "production_choices": choices,
-@@ -2881,11 +2877,9 @@
+@@ -2882,11 +2878,9 @@
                                           ruins=frozenset(knowledge.known_ruins), show_installations=True,
                                           draw_order=game.scenario.rules.global_rules[0].improvement_draw_order):
          source = improvement.source
@@ -1759,7 +1754,7 @@ diff --git b/C7/openciv3/city_governor.py a/C7/openciv3/city_governor.py
 diff --git b/C7/openciv3/city_growth.py a/C7/openciv3/city_growth.py
 --- b/C7/openciv3/city_growth.py
 +++ a/C7/openciv3/city_growth.py
-@@ -118,9 +118,7 @@
+@@ -119,9 +119,7 @@
      """
      hydro = hydro if hydro is not None else Hydrology.from_world(game.world)
      food = city_food(game, city, hydro)
@@ -1992,7 +1987,7 @@ diff --git b/C7/openciv3/game_state.py a/C7/openciv3/game_state.py
      # Turn notifications describe current play and are not part of a saved position.
      civilization_defeats: list[CivilizationDefeat] = field(default_factory=list, init=False, repr=False, compare=False)
      unit_sound_cues: list[tuple[Unit, str]] | None = field(default=None, init=False, repr=False, compare=False)
-@@ -148,9 +144,6 @@
+@@ -152,9 +148,6 @@
  
      def validate(self) -> None:
          from .treasure import is_treasure
@@ -5393,10 +5388,9 @@ diff --git b/C7/openciv3/savegame.py a/C7/openciv3/savegame.py
  
  def _upgrade_building_unit_progress(snapshot: object) -> None:
 diff --git b/C7/openciv3/tile_info.py a/C7/openciv3/tile_info.py
-index 42edd03..b93fd8b 100644
 --- b/C7/openciv3/tile_info.py
 +++ a/C7/openciv3/tile_info.py
-@@ -9,8 +9,7 @@ from .world import Overlay
+@@ -9,8 +9,7 @@
  from .yields import tile_yield
  
  _IMPROVEMENT_LABELS = (
@@ -6028,10 +6022,9 @@ index b4b2a7f..a113672 100644
          return (allowed[improvement] and not bool(flags & blocked)
                  and (improvement != Overlay.AIRFIELD or tile.colony < 0)
 diff --git b/C7/openciv3/yields.py a/C7/openciv3/yields.py
-index 885c317..acb21c6 100644
 --- b/C7/openciv3/yields.py
 +++ a/C7/openciv3/yields.py
-@@ -7,7 +7,7 @@ from .cities import City
+@@ -7,7 +7,7 @@
  from .players import Player
  from .rules import RuleCatalog, Yield
  from .scenario_model import Civilization
@@ -6040,7 +6033,7 @@ index 885c317..acb21c6 100644
  
  
  _NO_YIELD = Yield(0, 0, 0)
-@@ -63,7 +63,7 @@ def tile_yield(tile: Tile, player: Player, civilization: Civilization | None, ru
+@@ -63,7 +63,7 @@
      overlays = int(tile.overlays)
      irrigated = bool(overlays & Overlay.IRRIGATION.value)
      mined = bool(overlays & Overlay.MINE.value)

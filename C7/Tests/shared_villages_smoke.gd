@@ -40,8 +40,10 @@ func found_village(settler: int, city_id: int, village_name: String) -> bool:
     var details := city(city_id)
     return check(details.name == village_name and details.is_village and int(details.population) == 1
         and int(details.food.village_limit) == 3 and details.production.name == "Wealth"
+        and int(details.production.gross) == 0 and int(details.commerce.beakers) == 0
+        and int(details.commerce.wealth) == 1
         and details.production_choices.size() == 1 and details.production_choices[0].kind == "wealth",
-        "The village did not appear with Wealth and a three-citizen limit")
+        "The village did not appear with gold, zero shields and science, and a three-citizen limit")
 
 
 func save_and_reload() -> bool:
@@ -84,5 +86,14 @@ func run() -> void:
         if not await found_village(second, city_id + 1, "After the Upgrade"): return
         if not save_and_reload() or not check(not city(city_id).is_village and city(city_id + 1).is_village,
                 "The replay changed one of the settlement types after the upgrade"): return
-    print("Village founding, Wealth-only production and saved settlement types verified.")
+    var old_economy := OS.get_environment("OPENCIV3_TEST_LEGACY_VILLAGE_ECONOMY")
+    if not old_economy.is_empty():
+        var old_open: String = shell.open_campaign(old_economy)
+        if not check(old_open.is_empty(), old_open): return
+        var existing := city(city_id)
+        if not check(existing.residents[0].name == "Scientist" and int(existing.commerce.beakers) == 0,
+                "The older assignment must replay before the new economy takes effect"): return
+        if not save_and_reload() or not check(city(city_id).residents[0].name == "Scientist"
+                and int(city(city_id).commerce.beakers) == 0, "The old assignment changed on resave"): return
+    print("Village food and gold, zero shields and science, and saved settlement types verified.")
     quit()

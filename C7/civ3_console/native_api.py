@@ -2636,6 +2636,7 @@ def city_interface_with_art(session: ConsoleSession, city_id: int, pedia: PediaI
         raise ValueError(f"Unknown city: {city_id}")
     rules = game.scenario.rules
     player = game.players[city.owner]
+    village = game.uses_village_economy(city)
     hydro = Hydrology.from_world(game.world)
     corruption = corruption_levels(game)[city.id]
     food = city_food(game, city, hydro)
@@ -2744,7 +2745,7 @@ def city_interface_with_art(session: ConsoleSession, city_id: int, pedia: PediaI
             "taxes": commerce.taxes, "beakers": commerce.beakers, "happiness": commerce.happiness,
             "corrupted": commerce.corrupted, "wealth": commerce.wealth,
             "maintenance": city_maintenance(game, city), "tourism": commerce.tourism,
-            "science_rate": player.science_rate, "luxury_rate": player.luxury_rate,
+            "science_rate": 0 if village else player.science_rate, "luxury_rate": 0 if village else player.luxury_rate,
         },
         "residents": [
             {"name": rules.citizens[resident.citizen_type].singular_name,
@@ -2753,9 +2754,9 @@ def city_interface_with_art(session: ConsoleSession, city_id: int, pedia: PediaI
              "effects": [
                  rules.citizens[resident.citizen_type].luxuries,
                  rules.citizens[resident.citizen_type].taxes,
-                 rules.citizens[resident.citizen_type].research,
+                 0 if village else rules.citizens[resident.citizen_type].research,
                  rules.citizens[resident.citizen_type].corruption,
-                 rules.citizens[resident.citizen_type].construction,
+                 0 if village else rules.citizens[resident.citizen_type].construction,
              ]}
             for resident in city.residents
         ],

@@ -8,11 +8,12 @@ from unittest.mock import patch
 
 from civ3_ai.production_ai import choose_production, worker_production_types
 from civ3_console.harbor_exchange import exchange
-from civ3_console.native_api import city_interface_data, confirm_unit_order, execute, unit_order_quote
+from civ3_console.native_api import city_interface_data, city_plot_data, confirm_unit_order, execute, unit_order_quote
 from civ3_console.session import ConsoleSession
 from openciv3.cities import CITY_FOUNDING_LIMIT, VILLAGE_POPULATION_LIMIT, CitizenMood
 from openciv3.citizen_moods import first_unhappy_city, recalculate_moods_state
-from openciv3.city_economy import CityFood, city_commerce, city_food
+from openciv3.citizen_orders import known_specialists
+from openciv3.city_economy import CityFood, city_commerce, city_food, city_production, worked_tile_yields
 from openciv3.city_founding import can_found_city, found_city
 from openciv3.city_governor import first_ungovernable_city, plan_city_happiness
 from openciv3.city_growth import advance_city_growth_result, can_grow, can_join_city
@@ -23,6 +24,7 @@ from openciv3.harbor_trade import HarborMarket, clear_harbor_markets
 from openciv3.human_cities import CityRequest, ProductionOption
 from openciv3.hydrology import Hydrology
 from openciv3.inflows import Inflow
+from openciv3.player_economy import player_commerce
 from openciv3.production_eligibility import can_build, can_train
 from openciv3.savegame import dumps, load, loads
 from openciv3.turn_controller import HumanTurn, TurnController
@@ -145,6 +147,51 @@ class VillageTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'only produce Wealth'):
             village.select_building(0)
         self.assertEqual(village.size, VILLAGE_POPULATION_LIMIT)
+
+    def test_village_tiles_keep_food_and_turn_all_commerce_into_gold_at_full_science(self):
+        self.fill_city_quota()
+        village = self.settle('Market Garden')
+        player = self.game.players[self.owner]
+        player.science_rate, player.luxury_rate = 10, 0
+        self.game.legacy_village_yields = True
+        old_yields = worked_tile_yields(self.game, village)
+        old_budget = player_commerce(self.game, player).beakers
+        self.assertTrue(any(value.shields > 0 for _, value in old_yields))
+        gross_commerce = sum(value.commerce for _, value in old_yields)
+        self.assertGreater(gross_commerce, 0)
+        self.game.legacy_village_yields = False
+
+        table = worked_tile_yields(self.game, village)
+        self.assertEqual([(t, y.food, y.commerce) for t, y in table],
+                         [(t, y.food, y.commerce) for t, y in old_yields])
+        self.assertTrue(all(value.shields == 0 for _, value in table))
+        production = city_production(self.game, village, 0)
+        self.assertEqual((production.gross, production.useful, production.lost), (0, 0, 0))
+        commerce = city_commerce(self.game, village, 0)
+        self.assertEqual((commerce.taxes, commerce.beakers, commerce.wealth), (gross_commerce, 0, 1))
+        self.assertLess(player_commerce(self.game, player).beakers, old_budget)
+        session = ConsoleSession(self.controller)
+        _, _, _, _, plots = json.loads(city_plot_data(session, village.id))
+        self.assertTrue(all(values[1] == values[4] == 0 for *_, values in plots if values))
+
+    def test_existing_village_scientists_and_engineers_contribute_no_research_or_shields(self):
+        self.fill_city_quota()
+        village = self.settle('Old Assignment')
+        rules = self.game.scenario.rules
+        specialist = next(kind for kind in rules.citizens if not kind.default_citizen)
+        self.game.scenario.rules = replace(rules, citizens=(*rules.citizens,
+            replace(specialist, prerequisite=-1, taxes=0, luxuries=0, research=8, construction=24)))
+        index = len(rules.citizens)
+        resident = village.residents[0]
+        resident.citizen_type, resident.tile_worked = index, None
+        session = ConsoleSession(loads(dumps(self.controller)))
+        game = session.game
+        restored = next(city for city in game.cities if city.id == village.id)
+        self.assertNotIn(index, known_specialists(game, restored))
+        self.assertEqual(city_commerce(game, restored, 0).beakers, 0)
+        data = json.loads(city_interface_data(session, village.id))
+        self.assertEqual(data['production']['stored'], 0)
+        self.assertEqual(data['residents'][0]['effects'][2::2], [0, 0])
 
     def test_unhappy_villagers_keep_working_without_riot_warnings(self):
         self.fill_city_quota()

@@ -57,7 +57,7 @@ def important_resource(game: GameState, owner: int, tile: Tile) -> bool:
         resource.prerequisite < 0 or resource.prerequisite in game.players[owner].known_technologies)
 
 
-def improvement_score(game: GameState, owner: int, tile: Tile, job: int) -> int:
+def improvement_score(game: GameState, owner: int, tile: Tile, job: int, *, for_village: bool = False) -> int:
     rules = game.scenario.rules
     worker_job = rules.worker_jobs[job]
     key = order_key(worker_job)
@@ -83,7 +83,7 @@ def improvement_score(game: GameState, owner: int, tile: Tile, job: int) -> int:
                         for t in game.world.neighbors(tile))
         return (3 if merchant else 1) + min(3, neighbors) + resource_bonus + (
             0 if tile.overlays & Overlay.ROAD else value.commerce)
-    return value.food * 5 + value.shields * 3 + value.commerce + resource_bonus
+    return value.food * 5 + (0 if for_village else value.shields * 3) + value.commerce + resource_bonus
 
 
 def choose_improvement(game: GameState, unit: Unit, tile: Tile, *,
@@ -93,13 +93,15 @@ def choose_improvement(game: GameState, unit: Unit, tile: Tile, *,
     rules = game.scenario.rules
     available = [index for index in range(len(rules.worker_jobs)) if can_work(game, unit, index, tile, network=network, hydro=hydro)]
     claim = game.ownership.get((tile.x, tile.y))
-    if not any(city.id == claim and city.owner == unit.owner for city in game.cities):
+    city = next((candidate for candidate in game.cities if candidate.id == claim and candidate.owner == unit.owner), None)
+    if city is None:
         route_jobs = [index for index in available
                       if improvement_for(rules.worker_jobs[index]) in (Overlay.ROAD, Overlay.COBBLESTONE_ROAD)]
         return min(route_jobs, key=lambda index: rules.worker_jobs[index].turns_to_complete) if route_jobs else None
-    positive = [index for index in available if improvement_score(game, unit.owner, tile, index) > 0]
-    return max(positive, key=lambda index: (improvement_score(game, unit.owner, tile, index),
-               -rules.worker_jobs[index].turns_to_complete)) if positive else None
+    village = game.uses_village_economy(city)
+    scored = [(improvement_score(game, unit.owner, tile, index, for_village=village), index) for index in available]
+    positive = [(score, index) for score, index in scored if score > 0]
+    return max(positive, key=lambda choice: (choice[0], -rules.worker_jobs[choice[1]].turns_to_complete))[1] if positive else None
 
 
 def plan_worker(game: GameState, unit: Unit) -> WorkerPlan | None:

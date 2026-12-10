@@ -20,7 +20,8 @@ def allocate_citizens(definition: ScenarioDefinition, cities: list[City], player
 
 def allocate_citizens_result(definition: ScenarioDefinition, cities: list[City], players: list[Player],
                              ownership: Mapping[tuple[int, int], int], *, workable_rank: int | None = None,
-                             only_city: int | None = None, hydro: Hydrology | None = None) -> list[City]:
+                             only_city: int | None = None, hydro: Hydrology | None = None,
+                             legacy_village_yields: bool = False) -> list[City]:
     """Assign unplaced workers, reserving worked tiles and centers across all cities."""
     world = definition.world
     if world is None:
@@ -50,6 +51,7 @@ def allocate_citizens_result(definition: ScenarioDefinition, cities: list[City],
             center = world.tile_at(city.x, city.y)
             if center is None:
                 raise ValueError("City is outside the map")
+            village = city.is_village and not legacy_village_yields
             buildings = [rules.buildings[item.building] for item in effective_buildings(city, cities, players, world, rules)]
             food = tile_yield(center, player, civilization, rules, center=city,
                               freshwater=hydro.fresh_access(world, center), coastal=hydro.coastal(world, center),
@@ -76,7 +78,7 @@ def allocate_citizens_result(definition: ScenarioDefinition, cities: list[City],
                     if (tile.x, tile.y) in occupied:
                         continue
                     value = tile_yield(tile, player, civilization, rules, city_buildings=buildings,
-                                       river=bool(river_edges(world, tile)))
+                                       river=bool(river_edges(world, tile)), for_village=village)
                     score = tile_assignment_score(value, target_food)
                     if score > best_score:
                         best, best_score = tile, score

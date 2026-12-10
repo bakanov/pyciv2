@@ -252,11 +252,14 @@ func add_economy(rows: VBoxContainer, data: Dictionary) -> void:
     var commerce: Dictionary = data.commerce
     rows.add_child(menu.label("Food %d produced  •  %d eaten  (%+d)" %
         [int(food.produced), int(food.consumed), int(food.surplus)], 13))
-    rows.add_child(menu.label("Shields %d useful  •  %d waste" % [int(production.useful), int(production.lost)], 13))
-    rows.add_child(menu.label("%d tax  •  %d science  •  %d luxury" %
-        [int(commerce.taxes), int(commerce.beakers), int(commerce.happiness)], 13))
-    rows.add_child(menu.label("Rates %d%% science  •  %d%% luxury" %
-        [int(commerce.science_rate) * 10, int(commerce.luxury_rate) * 10], 13))
+    if data.get("is_village", false):
+        rows.add_child(menu.label("Taxes %d gold" % int(commerce.taxes), 13))
+    else:
+        rows.add_child(menu.label("Shields %d useful  •  %d waste" % [int(production.useful), int(production.lost)], 13))
+        rows.add_child(menu.label("%d tax  •  %d science  •  %d luxury" %
+            [int(commerce.taxes), int(commerce.beakers), int(commerce.happiness)], 13))
+        rows.add_child(menu.label("Rates %d%% science  •  %d%% luxury" %
+            [int(commerce.science_rate) * 10, int(commerce.luxury_rate) * 10], 13))
     rows.add_child(menu.label("Corruption %d  •  Wealth %+d gold" % [int(commerce.corrupted), int(commerce.wealth)], 13))
     var upkeep := "Maintenance %d gold" % int(commerce.maintenance)
     if int(commerce.tourism) > 0:
@@ -395,7 +398,9 @@ func add_production(rows: VBoxContainer, data: Dictionary) -> void:
     description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     current.add_child(description)
     description.add_child(menu.label(str(production.name), 15))
-    var complete := "Converts to gold" if production.kind == "wealth" else "Production stalled"
+    var complete := "Production stalled"
+    if production.kind == "wealth":
+        complete = "Earns gold" if data.get("is_village", false) else "Converts to gold"
     var missing: Array = production.get("missing_resources", [])
     if not missing.is_empty():
         complete = "Needs " + ", ".join(missing)

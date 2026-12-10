@@ -2200,19 +2200,19 @@ class PythonGame(Node):
             if citizen.default_citizen:
                 button.tooltip_text = f'{resident.mood.name.title()} {citizen.singular_name} · Tile {resident.tile_worked}'
             else:
-                self.show_specialist_effects(button, citizen, spacing)
+                self.show_specialist_effects(button, citizen, spacing, game.uses_village_economy(city))
             container.add_child(button)
             button.set_position(Vector2.new3(x, (48 - spacing) / 2))
             button.set_size(Vector2.new3(spacing, spacing))
             button.pressed.connect(Callable.create(self, 'click_city_portrait').bind(index))
 
-    def show_specialist_effects(self, button: TextureButton, citizen: CitizenType, spacing: float) -> None:
+    def show_specialist_effects(self, button: TextureButton, citizen: CitizenType, spacing: float, village: bool) -> None:
         effects = (
             ('Luxury', citizen.luxuries, 'effect_smiley_face'),
             ('Gold', citizen.taxes, 'effect_good_gold'),
-            ('Science', citizen.research, 'effect_beaker'),
+            ('Science', 0 if village else citizen.research, 'effect_beaker'),
             ('Corruption', citizen.corruption, 'effect_wasted_gold'),
-            ('Construction', citizen.construction, 'effect_shield'),
+            ('Construction', 0 if village else citizen.construction, 'effect_shield'),
         )
         yields = [f'{name} {value:+d}' for name, value, _ in effects if value]
         button.tooltip_text = ' · '.join([citizen.singular_name, *yields]) + '\nClick to cycle available specialties'
@@ -2338,6 +2338,9 @@ class PythonGame(Node):
         culture = city.culture.get(city.owner, 0)
         threshold = 10 ** expansion_level(city)
         contents = self.get_node('City/Contents')
+        village = game.uses_village_economy(city)
+        for field in ('ShieldDetail', 'ShieldYield', 'ShieldBox', 'ShieldBoxLabel', 'Science'):
+            cast(Control, contents.get_node(field)).visible = not village
         government = rules.governments[game.players[city.owner].government].name
         people = 'citizen' if city.size == 1 else 'citizens'
         details = f'{city.size} {people} · {government}'
@@ -2364,7 +2367,8 @@ class PythonGame(Node):
             cast(Label, contents.get_node(field)).text = f'{field} {amount}'
         tourism = f' · Tourism +{commerce.tourism}' if commerce.tourism else ''
         maintenance = city_maintenance(game, city)
-        cast(Label, contents.get_node('CommerceDetail')).text = f'Maintenance {maintenance} gold{tourism}'
+        wealth = f'Wealth {commerce.wealth:+d} gold · ' if village else ''
+        cast(Label, contents.get_node('CommerceDetail')).text = f'{wealth}Maintenance {maintenance} gold{tourism}'
         if production.population_needed is not None:
             eta = f'Needs {production.population_needed} population'
         elif production.turns is not None:
@@ -2424,6 +2428,7 @@ class PythonGame(Node):
             return
         try:
             self._assignments = self._cities.citizen_choices(self._city_request, self._residents[index])
+            village = self._controller.game.uses_village_economy(self._cities.city(self._city_request))
             choices = cast(OptionButton, self.get_node('City/Contents/Assignment'))
             choices.clear()
             for item, choice in enumerate(self._assignments):
@@ -2431,8 +2436,8 @@ class PythonGame(Node):
                 name = f'Work tile {choice.tile}' if choice.tile is not None else kind.singular_name
                 choices.add_item(name, item)
                 if choice.tile is None:
-                    effects = (('Science', kind.research), ('Tax', kind.taxes), ('Luxury', kind.luxuries),
-                               ('Corruption', kind.corruption), ('Construction', kind.construction))
+                    effects = (('Science', 0 if village else kind.research), ('Tax', kind.taxes), ('Luxury', kind.luxuries),
+                               ('Corruption', kind.corruption), ('Construction', 0 if village else kind.construction))
                     description = ' · '.join(f'{label} {amount:+d}' for label, amount in effects if amount)
                     choices.get_popup().set_item_tooltip(item, description)
                 resident = self._residents[index]

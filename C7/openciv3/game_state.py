@@ -62,6 +62,7 @@ class GameState:
     autopilot_mode: bool = field(default=False, init=False, repr=False, compare=False)
     # Older native checkpoints replay their original founding rules before resuming.
     legacy_city_founding: bool = field(default=False, init=False, repr=False, compare=False)
+    legacy_village_yields: bool = field(default=False, init=False, repr=False, compare=False)
 
     @property
     def automating_player(self) -> bool:
@@ -88,6 +89,9 @@ class GameState:
 
     def will_found_village(self, owner: int) -> bool:
         return not self.legacy_city_founding and self.city_foundings.get(owner, 0) >= CITY_FOUNDING_LIMIT
+
+    def uses_village_economy(self, city: City) -> bool:
+        return city.is_village and not self.legacy_village_yields
 
     def allocate_city_id(self) -> int:
         self.next_city_id = max(self.next_city_id, max((city.id for city in self.cities), default=-1) + 1)
