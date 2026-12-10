@@ -16,6 +16,7 @@ from openciv3.trade_calculator import AGREEMENT_TURNS, SellingCosts, automatic_c
 from openciv3.trade_network import TradeNetwork
 from openciv3.turn_controller import HumanTurn, TurnController
 
+from harbor_shop_play import charter_market
 from test_harbor_trade import city_chart
 
 
@@ -55,6 +56,10 @@ class MarketAgreementTests(unittest.TestCase):
         self.assertEqual([automatic_commission(gold, 1, -3) for gold in (100, 18, 1)], [1, 2, 3])
 
     def test_local_first_then_larger_market_for_bids_and_offers(self):
+        charter_market(self.game, self.buyer)
+        charter_market(self.game, self.seller)
+        self.buyer.residents.pop()
+        self.seller.residents.pop()
         ask, bid = self.ask(self.seller), self.bid(site=self.buyer)
         self.assertEqual({r.market for r in self.book.listings}, {self.seller.id, self.buyer.id})
         for _ in range(4):
@@ -122,7 +127,8 @@ class MarketAgreementTests(unittest.TestCase):
         self.assertEqual(self.book.balance(self.buyer.owner, self.host.id), old_balance + 4)
 
     def test_charter_holders_trade_at_home_without_freight_or_commission(self):
-        self.book.merchants = frozenset({self.buyer.owner, self.seller.owner, self.host.owner})
+        charter_market(self.game, self.buyer)
+        charter_market(self.game, self.seller)
         market = HarborMarket(self.game)
         at_home = next(q for q in market.options(self.buyer, 0, 100, venue=self.buyer.id)
                        if q.cargo.seller == self.seller.owner)
@@ -164,6 +170,7 @@ class MarketAgreementTests(unittest.TestCase):
         self.assertLess(self.game.players[borrower].gold, cash[borrower])
 
     def test_merchant_fills_a_bid_using_a_real_wholesale_purchase_at_another_market(self):
+        charter_market(self.game, self.seller)
         ask = self.ask(self.seller)
         self.bid(80)
         with patch('openciv3.harbor_order_book._ai_take', return_value=None):
@@ -184,6 +191,7 @@ class MarketAgreementTests(unittest.TestCase):
         self.assertEqual(self.book.treasury_commissions[self.host.owner], 1)
 
     def test_stock_survives_reload_and_delays_the_full_resource_term_until_resale(self):
+        charter_market(self.game, self.seller)
         m = HarborMarket(self.game)
         offer = next(o for o in procure_options(m, self.host.owner, self.host.id) if o.shipment.cargo.resource == 0)
         self.assertEqual(procure_options(m, self.buyer.owner, self.buyer.id), [])

@@ -61,6 +61,7 @@ def draw_market_credit(market: HarborMarket, deal: MarketCredit, *, issued_by: i
     if deal not in market_credit_options(market, deal.borrower, venue=deal.venue, lender=issued_by):
         raise ValueError('That local credit offer has changed.')
     game = market.game
+    market.begin_trading(deal.venue)
     game.players[deal.lender].gold -= deal.principal
     market.book.lend(deal.borrower, deal.venue, deal.principal)
     game.diplomacy.loans.append(Loan(deal.borrower, deal.lender, deal.repayment, CUSTOMER_TERM, game.turn + 1, deal.venue))
@@ -131,6 +132,7 @@ def fund_credit(market: HarborMarket, deal: CreditDeal) -> None:
     if lender in market.book.merchants or deal.venue not in loan_markets(market, customer, merchant):
         raise ValueError('The funding loan cannot be routed to this trading account.')
     # Pass the principal straight to the customer's restricted trading account.
+    market.begin_trading(deal.venue)
     game.players[lender].gold -= quote.principal
     market.book.lend(customer, deal.venue, quote.principal)
     game.diplomacy.loans.extend((funding, onward))

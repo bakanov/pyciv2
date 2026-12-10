@@ -5,22 +5,31 @@ import json
 
 from civ3_console.reference_host import ReferenceHost
 from civ3_console.session import ConsoleSession
+from openciv3.harbor_trade import HarborMarket
 from openciv3.savegame import load
 
 BOARD = Path(__file__).resolve().parents[1] / 'scenarios/Merchant-Coast.c7py'
 
 
-def port_session():
-    return ConsoleSession(load(BOARD))
+def charter_market(game, city):
+    game.harbor_trade.merchants |= {city.owner}
+    HarborMarket(game).designate(city.owner, city.id)
 
 
-def advisor(session, *, page='shop', city=-1, venue=-1, accept=''):
+def port_session(*, foreign=()):
+    session = ConsoleSession(load(BOARD))
+    for name in ('Ostia', *foreign):
+        charter_market(session.game, next(city for city in session.game.cities if city.name == name))
+    return session
+
+
+def advisor(session, *, page='shop', city=-1, venue=-1, accept='', **fields):
     host = ReferenceHost()
     host.session = session
     return json.loads(
         host.request(
             'advisor_interface',
-            ['harbor-exchange', json.dumps(dict(page=page, city=city, venue=venue, accept=accept))],
+            ['harbor-exchange', json.dumps(dict(page=page, city=city, venue=venue, accept=accept, **fields))],
         )
     )
 

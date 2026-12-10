@@ -65,6 +65,7 @@ def _store(m: HarborMarket, quote: Procurement) -> WarehouseLot:
     c = q.cargo
     if not m.funded(q):
         raise ValueError(f'You need {q.price.buyer_cost} gold in your account at {m.markets[c.market].name}.')
+    m.begin_trading(c.destination)
     if quote.listing is not None:
         ask = next(row for row in book.listings if row.id == quote.listing)
         book.listings.remove(ask)

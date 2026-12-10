@@ -29,9 +29,10 @@ from openciv3.world import Overlay
 
 import test_game_state
 import test_production_eligibility
+from harbor_shop_play import charter_market
 
 
-def city_chart(*, funded: bool = True) -> GameState:
+def city_chart(*, funded: bool = True, home_market: bool = False) -> GameState:
     definition = test_game_state.GameStateTests().definition()
     assert definition.world is not None
     original = definition.world.cities[0]
@@ -68,6 +69,8 @@ def city_chart(*, funded: bool = True) -> GameState:
         for tile in game.world.tiles))
     game.scenario.world = game.world
     game.harbor_trade = HarborTrade(frozenset({3}))
+    if home_market:
+        charter_market(game, game.cities[0])
     if funded:
         # A mature market test position with recorded prior sales. New games start at zero.
         for city in game.cities:
@@ -128,14 +131,17 @@ class HarborTradeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Harbor Exchange'):
             validate_deal(game, TradeDeal(buyer.owner, seller.owner, TradeOffer(gold=20), TradeOffer(resources=(0,))))
         buyer.buildings.append(CityBuilding(0, buyer.owner))
+        charter_market(game, buyer)
         game.diplomacy.relationships[buyer.owner, host.owner] = Relationship(deals=[
             RecurringDeal(DealType.DIPLOMATIC_AGREEMENT, DealKind.TRADE_EMBARGO,
                           DealDirection.EXCHANGE, against=seller.owner, duration=20),
         ])
-        self.assertTrue(all(quote.cargo.seller is None for quote in HarborMarket(game).options(buyer, 0, 100)))
+        quotes = HarborMarket(game).options(buyer, 0, 100)
+        self.assertTrue(quotes)
+        self.assertTrue(all(quote.cargo.seller is None for quote in quotes))
 
     def test_land_trade_needs_the_carriers_passage_and_prices_short_gaps(self):
-        game = city_chart()
+        game = city_chart(home_market=True)
         buyer, seller, transit = game.cities
         game.ownership.update({point(tile): transit.id for tile in game.world.tiles if 11 <= tile.x <= 13})
         game.diplomacy.experimental = True
@@ -194,7 +200,7 @@ class HarborTradeTests(unittest.TestCase):
         game = city_chart()
         buyer, farm, host = game.cities
         buyer.food_stored = city_food(game, buyer).food_box - city_food(game, buyer).surplus - 2
-        game.harbor_trade.merchants = frozenset({buyer.owner, host.owner})
+        charter_market(game, buyer)
         supply = CityFood(produced=15, consumed=6, surplus=9, food_box=20, turns=None)
         with patch('openciv3.harbor_trade.city_food', side_effect=lambda state, city, hydro: (
                 supply if city.id == farm.id else city_food(state, city, hydro))):
@@ -215,6 +221,7 @@ class HarborTradeTests(unittest.TestCase):
         game = city_chart()
         merchant, lender, customer = 2, 1, 3
         game.harbor_trade.merchants = frozenset({merchant})
+        charter_market(game, game.cities[0])
         game.players[customer].gold = 10
         desk = HarborMarket(game)
         desk.book.pay(customer, game.cities[0].id, 150)
@@ -238,6 +245,7 @@ class HarborTradeTests(unittest.TestCase):
         game = city_chart()
         game.harbor_trade.merchants = frozenset({game.human_player})
         buyer = game.cities[0]
+        charter_market(game, buyer)
         buyer.food_stored = city_food(game, buyer).food_box - city_food(game, buyer).surplus - 3
         game.players[buyer.owner].has_played_current_turn = False
         controller = TurnController(game, Random(0))

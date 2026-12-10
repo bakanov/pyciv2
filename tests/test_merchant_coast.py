@@ -7,20 +7,18 @@ from tempfile import TemporaryDirectory
 from random import Random
 from dataclasses import replace
 
-from civ3_console.session import ConsoleSession
 from civ3_console.reference_host import ReferenceHost
 from openciv3.city_governor import first_ungovernable_city
 from openciv3.harbor_trade import HarborMarket
 from openciv3.harbor_policy import HANDWRITTEN, learned_model, policy_for
 from openciv3.production_eligibility import can_train
 from openciv3.diplomacy import Relationship
-from openciv3.savegame import load
 from openciv3.trade_network import TradeNetwork
 from openciv3.turn_controller import AITradePause, HumanTurn, RoundAdvanced
 from openciv3.treasury import settle_treasury
 from openciv3.world import Overlay
 
-from harbor_shop_play import BOARD, accept_row, advisor, select, sell_surplus
+from harbor_shop_play import BOARD, accept_row, advisor, charter_market, port_session, select, sell_surplus
 
 
 def buy_iron(session):
@@ -38,7 +36,7 @@ def next_turn(session):
     for _ in range(64):
         event = controller.advance()
         if isinstance(event, AITradePause):
-            controller.respond_to_trade(accept=False)
+            controller.respond_to_trade(accept=False, remember_decline=False)
         elif isinstance(event, RoundAdvanced):
             seen_rounds += 1
         elif isinstance(event, HumanTurn):
@@ -49,15 +47,15 @@ def next_turn(session):
 
 class MerchantCoastTests(TestCase):
     def setUp(self):
-        self.session = ConsoleSession(load(BOARD))
+        self.session = port_session()
         self.game = self.session.game
         self.city = self.game.cities[0]
         self.iron = next(i for i, g in enumerate(self.game.scenario.rules.resources) if g.name == 'Iron')
 
     def test_paired_first_harvest_and_queue_progress(self):
-        baseline = ConsoleSession(load(BOARD))
+        baseline = port_session()
         fed = self.session
-        supplied = ConsoleSession(load(BOARD))
+        supplied = port_session()
         v = advisor(fed, city=self.city.id, venue=self.city.id)
         food = select(v, 'buy_rows', enabled=None, good='Food', quantity=3, abstract=False, supplier='China')
         v = sell_surplus(fed, v, food['price'])
@@ -106,7 +104,7 @@ class MerchantCoastTests(TestCase):
     def test_live_rights_revalidated_without_reopening_exchange(self):
         for disruption in ('war', 'road', 'closing'):
             with self.subTest(disruption=disruption):
-                session = ConsoleSession(load(BOARD))
+                session = port_session()
                 game = session.game
                 buy, _, farm, *_ = game.cities
                 buy_iron(session)
@@ -129,6 +127,7 @@ class MerchantCoastTests(TestCase):
         host = ReferenceHost()
         host.harbor_trade = host.experimental_ai = True
         host.request('load', [str(BOARD)])
+        charter_market(host.session.game, host.session.game.cities[0])
         profile = learned_model()[1]
         wants = HarborMarket.resource_wanted
         seen = {}

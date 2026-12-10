@@ -11,7 +11,7 @@ from openciv3.city_labels import city_labels
 from openciv3.diplomacy import Relationship
 from openciv3.production_eligibility import can_build, can_train
 
-from harbor_shop_play import BOARD
+from harbor_shop_play import BOARD, charter_market
 from test_harbor_order_desk import badge, request
 
 
@@ -22,6 +22,8 @@ class PurchaseAdviceTests(TestCase):
         self.host.request('load', [str(BOARD)])
         self.game = self.host.session.game
         self.ostia, _, self.luoyang, *_ = self.game.cities
+        charter_market(self.game, self.ostia)
+        charter_market(self.game, self.luoyang)
         rules = self.game.scenario.rules
         self.iron_working = next(i for i, tech in enumerate(rules.technologies) if tech.name == 'Iron Working')
 

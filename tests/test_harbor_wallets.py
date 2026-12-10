@@ -1,17 +1,17 @@
 """Settlement invariants for the local market accounts."""
-from pathlib import Path
 import json
 import unittest
 
 from openciv3.harbor_trade import HarborMarket, clear_harbor_markets
-from openciv3.savegame import dumps, load, loads
+from openciv3.savegame import dumps, loads
 from openciv3.trade_network import TradeNetwork
 
 from test_harbor_trade import city_chart
+from harbor_shop_play import port_session
 
 
 def opening():
-    return load(Path(__file__).resolve().parents[1] / 'scenarios/Merchant-Coast.c7py')
+    return port_session(foreign=('Luoyang',)).controller
 
 
 class HarborWalletTests(unittest.TestCase):
@@ -53,7 +53,7 @@ class HarborWalletTests(unittest.TestCase):
         self.assertTrue(TradeNetwork(saved).resources_available(saved.cities[home.id]).get(trade_good))
 
     def test_fee_only_balance_unlocks_only_after_a_positive_personal_sale_at_that_venue(self):
-        game = city_chart(funded=False)
+        game = city_chart(funded=False, home_market=True)
         home, farm, other = game.cities
         desk = HarborMarket(game)
         book = desk.book
@@ -134,7 +134,7 @@ class HarborWalletTests(unittest.TestCase):
         self.assertEqual(before,[p.gold for p in g.players])
 
     def test_vendor_lease_keeps_last_copy_blocks_repeated_peer_and_vendor_sale_and_expires(self):
-        game = city_chart(funded=False)
+        game = city_chart(funded=False, home_market=True)
         dest, farm, host = game.cities
         first, stale = HarborMarket(game), HarborMarket(game)
         bid = next(b for b in first.vendor_bids(farm.owner,venue=dest.id) if b.order.resource == 0)
@@ -148,7 +148,7 @@ class HarborWalletTests(unittest.TestCase):
         self.assertEqual(first.book.balance(farm.owner,dest.id),bid.proceeds)
         self.assertEqual(first.book.balance(dest.owner,dest.id),bid.fee)
         # Closing/reopening the first venue cannot auction the same prepaid
-        # deposit again at another city inside the contract's ten turns.
+        # deposit again at another city inside the prepaid term.
         old = dest.buildings[:]
         dest.buildings.clear()
         closed = HarborMarket(game)
@@ -160,7 +160,7 @@ class HarborWalletTests(unittest.TestCase):
         game.turn = expiry
         self.assertEqual(TradeNetwork(game).resources_available(farm),{0:2})
         self.assertEqual(first.book.vendor_leases,[])
-        self.assertEqual(first.book.balance(farm.owner,dest.id),bid.proceeds)
+        self.assertEqual(first.book.balance(farm.owner,dest.id),bid.proceeds + bid.commission)
 
     def test_food_holds_cover_whole_price_and_cannot_be_spent_on_a_resource_before_harvest(self):
         controller = opening()

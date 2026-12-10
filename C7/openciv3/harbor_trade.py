@@ -1,5 +1,6 @@
 """Clear cargo at city markets and apply resource leases and fresh food."""
 
+from collections import Counter
 from dataclasses import dataclass, replace
 from itertools import chain
 from random import Random
@@ -14,7 +15,8 @@ from .harbor_policy import policy_for, project_value
 from .harbor_routes import HarborRoutes
 from .harbor_vendor import VendorBid as VendorBid, sell_to_vendor, vendor_bids
 from .harbor_trade_state import (
-    ASK_FEE, Cargo, FoodAgreement, FoodOrder, HarborTrade, MarketAccount, Point, ResourceLease, VendorLease, WarehouseLot,
+    ASK_FEE, Cargo, FoodAgreement, FoodOrder, HarborTrade, MarketAccount, MarketDesignation, Point,
+    ResourceLease, TraderWallet, VendorLease, WarehouseLot,
 )
 from .hydrology import Hydrology
 from .player_economy import loan_payment_due, player_commerce
@@ -77,13 +79,27 @@ class HarborMarket:
         self.during_round = during_round
         self.routes = HarborRoutes(game)
         self.cities = self.routes.cities
-        self.markets = {city.id: city for city in self.routes.markets}
-        self.hydro = Hydrology.from_world(game.world) if self.markets else None
-        self.corruption = corruption_levels(game) if self.markets else {}
+        self.market_buildings = {city.id: city for city in self.routes.markets}
+        self.hydro = Hydrology.from_world(game.world) if self.market_buildings else None
+        self.corruption = corruption_levels(game) if self.market_buildings else {}
         self.city_lists = {owner: [city for city in self.cities.values() if city.owner == owner]
                            for owner in sorted({city.owner for city in self.cities.values()})}
         self.ports = {owner: [city for city in cities if self.routes.ports.get(point(city)) == owner]
                       for owner, cities in self.city_lists.items()}
+        self.market_slots = {city.id: (city.owner, tile.continent) for city in self.market_buildings.values()
+                             if city.owner in self.book.merchants and (tile := game.world.tile_at(*point(city))) is not None}
+        selected = {key: site.city for key, site in self.book.designations.items()
+                    if self.market_slots.get(site.city) == key}
+        # AI operators pick one candidate on each landmass. Their choice is
+        # committed when they or a visitor first use the exchange.
+        for city in sorted(self.market_buildings.values(), key=lambda c: (
+                not self.routes.open_port(c), self.corruption.get(c.id, 0), -c.size, c.id)):
+            slot = self.market_slots.get(city.id)
+            if slot is not None and not game.is_human_controlled(game.players[city.owner]):
+                previous = self.designated_market(city.id)
+                if previous is None or not previous.locked:
+                    selected.setdefault(slot, city.id)
+        self.markets = {city_id: self.market_buildings[city_id] for city_id in selected.values()}
         self._networks: dict[int, TradeNetwork] = {}
         self._rations: dict[int, CityFood] = {}
         self._deposits: dict[int, dict[int, list[Deposit]]] = {}
@@ -93,7 +109,7 @@ class HarborMarket:
         self._supply_version: tuple[int, ...] | None = None
         self._income: dict[int, int] = {}
         self._claimed = {city.id: city.owner for city in game.cities}
-        self._colonies = game.scenario.colony_owners(game.world) if self.markets else {}
+        self._colonies = game.scenario.colony_owners(game.world) if self.market_buildings else {}
         rules = game.scenario.rules
         self.benchmarks: dict[int, int] = {}
         cheapest: dict[int, int] = {}
@@ -109,6 +125,78 @@ class HarborMarket:
             if index in cheapest or kind.kind in (ResourceKind.STRATEGIC, ResourceKind.LUXURY):
                 reference = 40 if kind.kind == ResourceKind.LUXURY else 20 if kind.kind == ResourceKind.STRATEGIC else 0
                 self.benchmarks[index] = resource_benchmark(reference, cheapest.get(index, 0))
+
+    def designated_market(self, city_id: int) -> MarketDesignation | None:
+        slot = self.market_slots.get(city_id)
+        choice = self.book.designations.get(slot) if slot is not None else None
+        former = self.cities.get(choice.city) if choice is not None else None
+        tile = self.game.world.tile_at(*point(former)) if former is not None else None
+        return choice if former is not None and tile is not None and (former.owner, tile.continent) == slot else None
+
+    def designate(self, owner: int, city_id: int) -> None:
+        slot = self.market_slots.get(city_id)
+        if slot is None or slot[0] != owner:
+            raise ValueError('Choose a Marketplace in one of your merchant cities.')
+        current = self.designated_market(city_id)
+        if current is not None and current.city == city_id:
+            return
+        if current is not None and current.locked:
+            raise ValueError(f'Trade has already started at {self.cities[current.city].name}.')
+        for candidate in tuple(self.markets):
+            if self.market_slots[candidate] == slot:
+                self.markets.pop(candidate)
+        self.book.designations[slot] = MarketDesignation(city_id)
+        self.markets[city_id] = self.market_buildings[city_id]
+
+    def begin_trading(self, city_id: int) -> None:
+        if city_id not in self.markets:
+            raise ValueError('This city is not a designated trade market.')
+        current = self.designated_market(city_id)
+        if current is not None and current.city != city_id:
+            raise ValueError('This market designation changed.')
+        if current is None or not current.locked:
+            self.book.designations[self.market_slots[city_id]] = MarketDesignation(city_id, locked=True)
+
+    def market_reachable(self, owner: int, market: int) -> bool:
+        city = self.markets.get(market)
+        return (city is not None and self.routes.can_deal(owner, city.owner)
+                and (owner == city.owner or any(self.routes.delivery(owner, point(home), point(city)) is not None
+                                               for home in self.city_lists.get(owner, ()))))
+
+    def deposit(self, owner: int, market: int, gold: int) -> None:
+        if owner not in self.book.merchants or not self.market_reachable(owner, market):
+            raise ValueError('A treasury deposit requires a merchant charter and a reachable designated market.')
+        player = self.game.players[owner]
+        if type(gold) is not int or not 1 <= gold <= player.gold:
+            raise ValueError('Deposit a positive whole amount within your national treasury balance.')
+        self.begin_trading(market)
+        player.gold -= gold
+        wallet = self.book.wallets.setdefault((owner, market), TraderWallet())
+        wallet.treasury_gold += gold
+        self.invalidate_finance()
+        self.book.record(self.game.turn, {owner},
+                         f'Deposited {gold} treasury gold at {self.markets[market].name}.')
+
+    def restore_designations(self) -> None:
+        """Adopt a previously active venue on each landmass when opening an old save."""
+        book = self.book
+        ongoing = Counter(lease.cargo.market for lease in book.leases)
+        ongoing.update(lease.order.market for lease in book.vendor_leases)
+        ongoing.update(order.cargo.market for order in book.orders)
+        ongoing.update(row.market for row in book.listings)
+        ongoing.update(row.cargo.market for row in book.food_agreements)
+        ongoing.update(lot.cargo.destination for lot in book.warehouse)
+        ongoing.update(loan.market for loan in self.game.diplomacy.loans if loan.market is not None)
+        funded: Counter[int] = Counter()
+        for (_, site), wallet in book.wallets.items():
+            funded[site] += wallet.balance
+        activity = {site: account.shipments + account.hosting_fees for (site, owner), account in book.accounts.items()
+                    if self.market_slots.get(site, (-1, -1))[0] == owner}
+        ranked = sorted(self.market_slots, key=lambda site: (
+            -ongoing[site], -activity.get(site, 0), -funded[site], site))
+        for site in ranked:
+            if ongoing[site] or funded[site] or activity.get(site, 0):
+                book.designations.setdefault(self.market_slots[site], MarketDesignation(site, locked=True))
 
     def network(self, owner: int) -> TradeNetwork:
         if owner not in self._networks:
@@ -251,10 +339,11 @@ class HarborMarket:
         benchmark = self.benchmarks[deposit.resource]
         return (benchmark * (65 - 5 * min(4, self._remaining(deposit) - 2)) + 99) // 100
 
-    def legs(self, cargo: Cargo, *, introduced: bool = False,
-             wholesale: bool = False) -> tuple[Freight, Freight, Freight] | None:
+    def legs(self, cargo: Cargo, *, introduced: bool = False, wholesale: bool = False,
+             existing: bool = False) -> tuple[Freight, Freight, Freight] | None:
         buyer, seller = cargo.buyer, cargo.seller
-        market, destination = self.markets.get(cargo.market), self.cities.get(cargo.destination)
+        venues = self.market_buildings if existing or self._restoring_leases else self.markets
+        market, destination = venues.get(cargo.market), self.cities.get(cargo.destination)
         if market is None or destination is None or market.owner != cargo.market_owner or destination.owner != buyer:
             return None
         routes = self.routes
@@ -301,8 +390,8 @@ class HarborMarket:
         inward = routes.delivery(carrier, cargo.origin, point(market))
         return (inward, outward, border) if inward is not None else None
 
-    def _freight(self, cargo: Cargo, *, introduced: bool = False) -> Freight | None:
-        legs = self.legs(cargo, introduced=introduced)
+    def _freight(self, cargo: Cargo, *, introduced: bool = False, existing: bool = False) -> Freight | None:
+        legs = self.legs(cargo, introduced=introduced, existing=existing)
         return None if legs is None else legs[0] + legs[1]
 
     def import_premium(self, cargo: Cargo) -> int:
@@ -412,9 +501,9 @@ class HarborMarket:
                 continue
             if contract.commission is not None:
                 from .harbor_vendor import vendor_route
-                if vendor_route(self, order) is None:
+                if vendor_route(self, order, existing=True) is None:
                     harbor_commissions.release(self.game, contract.commission)
-                    continue
+                    contract = replace(contract, commission=None)
             # The merchants prepaid for this specific source. Closing its road
             # or market cannot release it for another paid lease before expiry.
             vendor_active.append(contract)
@@ -429,7 +518,7 @@ class HarborMarket:
         warehouses = []
         for lot in self.book.warehouse:
             c = lot.cargo
-            home = self.markets.get(c.destination)
+            home = self.market_buildings.get(c.destination)
             if (home is None or home.owner != c.buyer or c.buyer not in self.book.merchants
                     or (lot.sell_by < self.game.turn if lot.sold_until is None else lot.sold_until <= self.game.turn)
                     or self.legs(c, wholesale=True) is None):
@@ -680,7 +769,7 @@ class HarborMarket:
         self.book.warehouse[:] = [credit(lot) for lot in self.book.warehouse]
         for agreement in list(self.book.food_agreements):
             cargo = agreement.cargo
-            freight = self._freight(cargo)
+            freight = self._freight(cargo, existing=True)
             if agreement.expires <= self.game.turn or freight is None:
                 self.book.food_agreements.remove(agreement)
                 continue
@@ -689,7 +778,7 @@ class HarborMarket:
             q = Shipment(cargo, agreement.price, freight, self.game.turn)
             if (source is not None and self.exportable_food(source) >= cargo.quantity
                     and self.food_wanted(destination)[0] >= cargo.quantity and self.funded(q)):
-                self.settle(q)
+                self.settle(q, existing_food=True)
 
     def food_options(self, city: City, *, sponsor: int | None = None,
                      sell: bool = False, broker: bool = False, manual: bool = False,
@@ -735,7 +824,8 @@ class HarborMarket:
         fresh._ensure_stock()
         fresh._verify_quote(quote)
         if not self.funded(quote):
-            raise ValueError('Insufficient sale proceeds at this market for the food order.')
+            raise ValueError('Insufficient trading gold at this market for the food order.')
+        fresh.begin_trading(cargo.market)
         self.book.orders.append(FoodOrder(cargo, sponsor, quote.price.buyer_cost,
                                           quote.price.seller_price if cargo.brokered else 0))
 
@@ -761,7 +851,8 @@ class HarborMarket:
         if quote not in possible:
             raise ValueError('The price, source, or route has changed.')
 
-    def settle(self, shipment: Shipment, *, lease_starts_next_turn: bool = False, sign_food: bool = False) -> None:
+    def settle(self, shipment: Shipment, *, lease_starts_next_turn: bool = False, sign_food: bool = False,
+               existing_food: bool = False) -> None:
         cargo, price = shipment.cargo, shipment.price
         buyer, seller, market = cargo.buyer, cargo.seller, cargo.market_owner
         if shipment.quoted_turn != self.game.turn:
@@ -784,11 +875,11 @@ class HarborMarket:
         if cargo.resource is not None and seller is not None and deposit is None and lot is None:
             raise ValueError('That surplus deposit is no longer available.')
         if price.buyer_cost < 0 or not self.funded(shipment):
-            raise ValueError('Insufficient sale proceeds at this market to cover the delivered or wholesale price.')
+            raise ValueError('Insufficient trading gold at this market to cover the delivered or wholesale price.')
         if cargo.resource is None and seller is not None and lot is None and (cargo.source_city is None
                 or self.exportable_food(self.cities[cargo.source_city]) < cargo.quantity):
             raise ValueError('The food supply changed.')
-        self.pay_shipment(shipment)
+        self.pay_shipment(shipment, existing_food=existing_food)
         self.record_shipment(shipment)
         start = self.game.turn + int(lease_starts_next_turn)
         if cargo.resource is not None:
@@ -813,10 +904,16 @@ class HarborMarket:
                 renewal = replace(price, seller_gold=price.seller_gold + price.market_fee, market_fee=0)
                 self.book.food_agreements.append(FoodAgreement(cargo, renewal, self.game.turn + AGREEMENT_TURNS))
 
-    def pay_shipment(self, shipment: Shipment) -> None:
+    def pay_shipment(self, shipment: Shipment, *, existing_food: bool = False) -> None:
         c, p = shipment.cargo, shipment.price
         if not self.funded(shipment):
             raise ValueError('Insufficient trading gold at this market.')
+        if existing_food:
+            if not any(row.cargo == c and row.price == p and row.expires > self.game.turn
+                       for row in self.book.food_agreements):
+                raise ValueError('There is no active food agreement for this shipment.')
+        else:
+            self.begin_trading(c.market)
         # The broker buys at wholesale before reselling. No leg can use the
         # customer's future payment or another city's proceeds as funding.
         if c.brokered:
@@ -943,6 +1040,7 @@ def clear_harbor_markets(game: GameState, markets: HarborMarket | None = None) -
     else:
         # The governor can replace city records while keeping the route layout.
         markets.cities.update((city.id, city) for city in game.cities if city.id in markets.cities)
+        markets.market_buildings = {site: markets.cities[site] for site in markets.market_buildings}
         markets.markets = {site: markets.cities[site] for site in markets.markets}
         markets.city_lists = {owner: [markets.cities[city.id] for city in towns]
                               for owner, towns in markets.city_lists.items()}

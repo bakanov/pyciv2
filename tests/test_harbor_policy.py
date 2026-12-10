@@ -24,7 +24,7 @@ from test_harbor_trade import city_chart
 
 class HarborPolicyTests(unittest.TestCase):
     def test_pays_for_a_usable_lease_only_within_the_twenty_harvest_window(self):
-        game = city_chart()
+        game = city_chart(home_market=True)
         game.players[2].human = False
         city = game.cities[0]
         city.select_unit(0)
@@ -63,7 +63,7 @@ class HarborPolicyTests(unittest.TestCase):
         self.assertIsNone(leases[0].cargo.seller)
 
     def test_food_prefers_saving_a_harvest_and_never_buys_surplus_at_the_cap(self):
-        game = city_chart()
+        game = city_chart(home_market=True)
         city = game.cities[0]
         game.players[city.owner].human = False
         city.food_stored = 15

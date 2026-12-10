@@ -189,6 +189,9 @@ def execute_extended_deal(game: GameState, deal: ExtendedDeal, *, rng: Random) -
     a, b = deal.requester, deal.recipient
     if deal.kind == "loan":
         venue = loan_venue(game, a, b)
+        if venue is not None:
+            from .harbor_trade import HarborMarket
+            HarborMarket(game).begin_trading(venue)
         game.players[b].gold -= deal.gold
         if venue is None:
             game.players[a].gold += deal.gold

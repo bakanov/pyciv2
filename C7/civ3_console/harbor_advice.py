@@ -1,6 +1,9 @@
 """Present the player's own trade advisor dispatches without consuming them during HUD refreshes."""
+from typing import cast
+
 from openciv3.game_state import GameState
 from openciv3.harbor_trade_state import MarketNotice
+from openciv3.trade_offer_history import AutomaticDecline
 
 
 def _push(event: MarketNotice, human: int) -> bool:
@@ -34,7 +37,8 @@ def advice_summary(game: GameState) -> dict[str, object]:
         for row_id, message, kind, market in unread[-5:]]}
 
 
-def advice_history(game: GameState, *, mark_read: bool = False) -> dict[str, object]:
+def advice_history(game: GameState, *, mark_read: bool = False,
+                   automatic_declines: list[AutomaticDecline] | None = None) -> dict[str, object]:
     book = game.harbor_trade
     assert book is not None
     human = game.human_player
@@ -60,6 +64,12 @@ def advice_history(game: GameState, *, mark_read: bool = False) -> dict[str, obj
                          venue=event.market if event.market in reachable else -1, market_id=event.market,
                          city=-1, page='orders', amount=event.amount, unread=event.id > book.notice_read_id
                          and _push(event, human)))
+    for index, note in enumerate(automatic_declines or [], 1):
+        rows.append(dict(id=-index, kind='automatic_decline', label=note.message, message=note.message,
+                         detail=f'Turn {note.turn}\n{note.message}', turn=note.turn, venue=-1,
+                         market_id=-1, city=-1, page='advice', amount=0, unread=False))
+    if automatic_declines:
+        rows.sort(key=lambda row: -cast(int, row['turn']))
     if mark_read:
         book.notice_read_id = max(book.notice_read_id, max((row.id for row in book.purchase_advice), default=0),
                                   events[-1].id if events else 0)

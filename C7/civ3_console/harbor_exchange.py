@@ -13,7 +13,7 @@ from openciv3.trade_calculator import CUSTOMER_TERM, FUNDING_TERM, gold_rate, ma
 
 from .session import ConsoleSession
 from .harbor_quotes import _editable, _name, _token
-from .harbor_shop import storefront
+from .harbor_shop import _venues, storefront
 
 
 PAGES = ('shop', 'credit', 'ledger', 'markets', 'orders', 'advice', 'warehouse')
@@ -112,9 +112,28 @@ def _warehouse_rows(m: HarborMarket, owner: int, destination: int, venue: int,
             'sites': [dict(id=city.id, name=city.name) for city in homes]}
 
 
+def _designation_token(market: HarborMarket, city: City) -> str:
+    return f'designate:{market.game.turn}:{city.id}'
+
+
+def _deposit_terms(market: HarborMarket, owner: int) -> dict[str, tuple[City, int]]:
+    if owner not in market.book.merchants or (treasury := market.game.players[owner].gold) <= 0:
+        return {}
+    amounts = sorted({gold for gold in (1, 5, 10, 25, 50, 100, treasury) if gold <= treasury})
+    return {f'deposit:{market.game.turn}:{city.id}:{gold}:{treasury}': (city, gold)
+            for city in _venues(market, owner) for gold in amounts}
+
+
+def _deposit_row(token: str, market: HarborMarket, owner: int, city: City, gold: int) -> dict[str, object]:
+    return {'id': token, 'label': f'Deposit {gold} gold at {city.name}', 'group': f'Deposits · {city.name}',
+            'details': f'Transfer {gold} gold from your national treasury to your trading account at {city.name}. '
+                       f'Your available balance there will be {market.book.available(owner, city.id) + gold} gold.',
+            'action': 'Deposit treasury gold'}
+
+
 def _market_rows(market: HarborMarket, owner: int) -> list[dict[str, object]]:
     records = market.book.accounts
-    corruption = market.corruption if market.markets else corruption_levels(market.game, owner=owner)
+    corruption = market.corruption if market.market_buildings else corruption_levels(market.game, owner=owner)
     rows: list[dict[str, object]] = []
     cities = market.city_lists.get(owner, ())
     def order(city: City) -> tuple[bool, int, str, int]:
@@ -123,19 +142,29 @@ def _market_rows(market: HarborMarket, owner: int) -> list[dict[str, object]]:
 
     for city in sorted(cities, key=order):
         record = records.get((city.id, owner), MarketAccount())
-        has_market = city.id in market.markets
+        has_market = city.id in market.market_buildings
+        exchange_open = city.id in market.markets
+        designation = market.designated_market(city.id)
+        merchant = owner in market.book.merchants
+        selectable = has_market and merchant and not exchange_open and (designation is None or not designation.locked)
         port = (city.x, city.y) in market.routes.ports
         handling = market_handling(city.size)
-        if has_market:
+        if exchange_open:
             improvement = (f'Handling falls to {handling - 1} at size {3 * (city.size // 3 + 1)}.'
                            if handling else 'This market has reached the minimum handling charge.')
             route = (f'Trading capacity {market.venue_capacity(city)}. Handling {handling} gold for foreign sellers. {improvement} '
                      f'Local corruption {round(100 * corruption.get(city.id, 0))}%.')
+            route += (' The designation is locked by trade activity.' if designation is not None and designation.locked
+                      else ' You can choose a different market on this landmass until trade begins.')
+        elif has_market and not merchant:
+            route = 'This Marketplace provides standard city benefits. Merchant civilizations operate the exchanges.'
+        elif has_market and not selectable and designation is not None:
+            route = f'{market.cities[designation.city].name} is locked as the designated market on this landmass.'
+        elif selectable:
+            route = 'Designate this Marketplace to open trade on its landmass. The choice locks when trade or funding begins.'
         else:
-            link = ('A Marketplace here would also let this harbor order premium food.'
-                    if port and market.routes.open_port(city) else
-                    'Connect it by road or an open harbor to reach suppliers and buyers.')
-            route = f'Build a Marketplace here to host shipments. At its current size, handling would be {handling} gold. {link}'
+            route = ('Build a Marketplace to make this city eligible to host trade.' if merchant else
+                     'Build a Marketplace for standard city benefits.')
         revenue = record.foreign_fees + record.resale_margin + record.hosting_fees
         commission = sum(amount for (venue, operator, _), amount in market.book.commission_turns.items()
                          if (venue, operator) == (city.id, owner))
@@ -144,6 +173,8 @@ def _market_rows(market: HarborMarket, owner: int) -> list[dict[str, object]]:
         if (city.x, city.y) in market.routes.trade_ports:
             state = 'Market + Trade Harbor' if has_market else 'Trade Harbor · No market'
             route += ' Sea freight and visiting-merchant imports cost less at this port.'
+        if exchange_open:
+            state += ' · Designated exchange'
         place = f'{city.name} · Size {city.size} · {state}'
         results = (f'Foreign buyers paid {record.foreign_fees} gold in fees. Resale profit {record.resale_margin} gold. '
                    f'Own purchases saved {record.waived_fees} gold in waived fees. '
@@ -152,10 +183,13 @@ def _market_rows(market: HarborMarket, owner: int) -> list[dict[str, object]]:
         volume = (f'Shipments cleared {record.shipments} · Foreign purchases {record.foreign_buyers} · '
                   f'Delivered value {record.delivered_gold} gold. '
                   f'Leases {record.leases} · Food delivered {record.food} · Brokered resales {record.resales}.')
-        rows.append({'id': '', 'label': f'{place} · {revenue} local gold · {gold_rate(commission)} treasury gold',
-                     'details': f'{results}\n{volume}\n{route}',
-                     'desk': 'shop', 'city': city.id, 'venue': city.id if has_market else -1,
-                     'action': 'Visit this market' if has_market else 'Find a market'})
+        row: dict[str, object] = {'id': '', 'label': f'{place} · {revenue} local gold · {gold_rate(commission)} treasury gold',
+                                  'details': f'{results}\n{volume}\n{route}', 'city': city.id, 'action': ''}
+        if exchange_open:
+            row.update(desk='shop', city=city.id, venue=city.id, action='Visit this market')
+        elif selectable:
+            row.update(id=_designation_token(market, city), action='Designate for trade')
+        rows.append(row)
     return rows
 
 
@@ -177,13 +211,17 @@ def exchange(session: ConsoleSession, page: str, selected: int = -1, accept: str
             raise ValueError('Trade advice has no quote to accept.')
         if _editable(session):
             refresh_purchase_advice(game)
-        return advice_history(game, mark_read=request.get('mark_read') is True)
+        return advice_history(game, mark_read=request.get('mark_read') is True,
+                              automatic_declines=session.controller.offer_history.notes)
     market = HarborMarket(game)
     book = market.book
     if book.leases or book.vendor_leases or book.warehouse:
         market.refresh_leases()
     active = _editable(session)
-    if accept and not active:
+    deposit_gold = request.get('deposit_gold')
+    if deposit_gold is not None and (page != 'credit' or accept or type(deposit_gold) is not int):
+        raise ValueError('Enter whole treasury gold at the Credit desk.')
+    if (accept or deposit_gold is not None) and not active:
         raise ValueError('Clear market trades during your turn.')
 
     if page == 'orders':
@@ -200,7 +238,11 @@ def exchange(session: ConsoleSession, page: str, selected: int = -1, accept: str
         shop_data = storefront(market, owner, selected, venue, accept, active, page)
     elif page == 'markets':
         if accept:
-            raise ValueError('This market report has no transaction to confirm.')
+            city = next((city for city in market.city_lists.get(owner, ()) if _designation_token(market, city) == accept), None)
+            if city is None:
+                raise ValueError('Choose a current market designation.')
+            market.designate(owner, city.id)
+            notice = f'{city.name} is now your designated trade market on this landmass.'
         rows = _market_rows(market, owner)
     elif page == 'warehouse':
         warehouse_data = _warehouse_rows(market, owner, selected, venue, accept)
@@ -262,6 +304,19 @@ def exchange(session: ConsoleSession, page: str, selected: int = -1, accept: str
             if owner in entry.parties:
                 rows.append({'id': '', 'label': entry.message, 'details': f'Cleared on turn {entry.turn}', 'action': ''})
     elif page == 'credit':
+        deposits = _deposit_terms(market, owner)
+        deposit = deposits.get(accept)
+        if deposit_gold is not None:
+            site = market.markets.get(venue)
+            if site is None:
+                raise ValueError('Choose a designated market for the deposit.')
+            deposit = site, deposit_gold
+        if deposit is not None:
+            site, gold = deposit
+            market.deposit(owner, site.id, gold)
+            notice = f'Deposited {gold} treasury gold at {site.name}.'
+            deposits = _deposit_terms(market, owner)
+            accept = ''
         loans = credit_options(market, owner)
         borrowers = market_credit_options(market, owner)
         borrowers.extend(offer for other in market.city_lists if other != owner
@@ -280,7 +335,9 @@ def exchange(session: ConsoleSession, page: str, selected: int = -1, accept: str
             else:
                 raise ValueError('Credit terms changed. Select a current quote.')
             loans, borrowers = [], []
-        rows = [_credit_row(market, quote) for quote in loans] + [_borrow_row(market, quote, owner) for quote in borrowers]
+        rows = [_deposit_row(token, market, owner, city, gold) for token, (city, gold) in deposits.items()]
+        rows.extend(_credit_row(market, quote) for quote in loans)
+        rows.extend(_borrow_row(market, quote, owner) for quote in borrowers)
     own_markets = sum(city.owner == owner for city in market.markets.values())
     ports = len(market.ports.get(owner, ()))
     merchant = owner in book.merchants
@@ -297,10 +354,11 @@ def _desk_help(market: HarborMarket, owner: int, page: str, has_rows: bool) -> s
     if page == 'markets':
         if not market.city_lists.get(owner):
             return 'Found a city to see where you could open a Marketplace.'
+        guide = ('Designate one trade market per landmass. Trade activity locks its designation.'
+                 if owner in market.book.merchants else 'Your Marketplaces provide standard city benefits.')
         since = market.book.accounts_since
-        return ('Compare actual fee income, resale earnings and traffic under your government. '
-                + (f'City accounts began on turn {since}. Earlier national totals remain unassigned.'
-                   if since is not None else 'Choose a city to see how growth would change its handling charge.'))
+        return guide + (f' City accounts began on turn {since}. Earlier national totals remain unassigned.'
+                        if since is not None else '')
     if page == 'ledger':
         return 'Review receipts, leases and loan due dates. Cancel pending food before the harvest.'
     if page == 'warehouse':
@@ -308,12 +366,14 @@ def _desk_help(market: HarborMarket, owner: int, page: str, has_rows: bool) -> s
                 if owner in market.book.merchants else 'Cross-market stocking requires a merchant charter.')
     if any(loan.borrower == owner and loan.market is None for loan in game.diplomacy.loans):
         return 'You already owe a funding loan. Check the Ledger for its balance and due date.'
+    if has_rows and owner in market.book.merchants:
+        return 'Deposit treasury gold into a market account or choose a loan. Local balances can pay for trade at that market.'
     if has_rows:
         return 'Market loan principal stays at the lender’s market. Repay installments from national treasuries.'
     if owner not in market.book.merchants:
-        return 'This desk requires a merchant charter. You can still buy, sell and earn fees at your markets.'
+        return 'Merchant exchanges can offer local credit to visiting civilizations.'
     if not any(c.owner == owner for c in market.markets.values()):
-        return 'Build a Marketplace in one of your cities to operate the credit desk.'
+        return 'Designate a trade market in My markets to operate your own credit desk.'
     if any(loan.borrower == owner for loan in game.diplomacy.loans):
         return 'You already owe a funding loan. Check the Ledger for its remaining balance and repayment date.'
     if sum(market.routes.can_deal(owner, p) for p in market.city_lists if p != owner) < 2:

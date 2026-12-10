@@ -259,7 +259,7 @@ class ConsoleSession:
                                     f"{len(receives.technologies)} technologies, {len(receives.resources)} resources")
                     return "\n".join(messages), replays, notices
                 messages.append(f"{proposer} proposed a trade; declined in console mode")
-                event = self.controller.respond_to_trade(accept=False)
+                event = self.controller.respond_to_trade(accept=False, remember_decline=False)
             if collect_replays:
                 replays.extend(self._turn_battles(event))
                 if isinstance(event, (CivilizationMoved, BarbariansMoved)):

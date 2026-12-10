@@ -2032,7 +2032,7 @@ def debug_autoplay_human(session: ConsoleSession) -> str:
 def debug_advance_phase(session: ConsoleSession) -> str:
     event = session.controller.advance()
     if isinstance(event, AITradePause):
-        session.controller.respond_to_trade(accept=False)
+        session.controller.respond_to_trade(accept=False, remember_decline=False)
     return str(session.controller.rng.getstate()[1][-1])
 
 

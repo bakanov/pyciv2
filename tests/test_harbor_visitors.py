@@ -1,16 +1,15 @@
 """Public listings with one foreign visitor, and when all markets close."""
-from pathlib import Path
 import unittest
 
 from openciv3.harbor_order_book import clear_listings, post_listing
 from openciv3.harbor_trade import HarborMarket, clear_harbor_markets
-from openciv3.savegame import load
+from harbor_shop_play import port_session
 from test_harbor_trade import city_chart
 
 
 class VisitorTests(unittest.TestCase):
     def test_two_nations_can_post_without_the_human_trading_automatically(self):
-        game = load(Path(__file__).resolve().parents[1] / 'scenarios/Merchant-Coast.c7py').game
+        game = port_session().game
         host = game.human_player
         guest = next(c.owner for c in game.cities if c.name == 'Luoyang')
         game.cities = [c for c in game.cities if c.owner in (host, guest)]
@@ -32,7 +31,7 @@ class VisitorTests(unittest.TestCase):
                 self.assertEqual((wallet.sales, wallet.purchases), (0, 0))
 
     def test_closure_of_last_market_returns_the_whole_bid_without_a_service_charge(self):
-        game = city_chart()
+        game = city_chart(home_market=True)
         city = game.cities[0]
         book = game.harbor_trade
         post_listing(HarborMarket(game), city.owner, city.id, 'bid', city.id, 0, 1, 25)

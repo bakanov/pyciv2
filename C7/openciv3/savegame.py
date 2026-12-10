@@ -22,6 +22,7 @@ from .scenario_model import (
     WONDER_VICTORY, ScenarioOptions, biq_game_flags,
 )
 from .save_codec import decode, encode
+from .trade_offer_history import TradeOfferHistory
 from civ3_ai.strategic_ai import StrategyUpdate
 from .turn_controller import HumanTurn, TurnController
 from .unit_rules import UnitAbility, UnitPrototype, decode_biq_orders
@@ -110,6 +111,9 @@ def dumps(controller: TurnController) -> bytes:
         for field in ('experimental', 'reputation', 'loans', 'war_memories'):
             diplomacy.pop(field)
     envelope: dict[str, object] = {'format': FORMAT, 'version': version, 'snapshot': payload}
+    history = controller.offer_history
+    if history.declined or history.notes:
+        envelope['trade_offer_history'] = encode(history)
     if policy_audit is not None:
         envelope['policy_audit'] = policy_audit
     raw = json.dumps(envelope,
@@ -134,7 +138,8 @@ def loads(raw: bytes, *, allow_experimental: bool = False) -> TurnController:
     try:
         envelope: object = json.loads(raw, object_pairs_hook=_unique_object)
         names = {'format', 'version', 'snapshot'}
-        if not isinstance(envelope, dict) or not names <= set(envelope) or set(envelope) - names - {'policy_audit'}:
+        if (not isinstance(envelope, dict) or not names <= set(envelope)
+                or set(envelope) - names - {'policy_audit', 'trade_offer_history'}):
             raise ValueError('Not a Python save file')
         if (envelope['format'] != FORMAT or type(envelope['version']) is not int
                 or not 1 <= envelope['version'] <= EXPERIMENTAL_VERSION):
@@ -204,8 +209,10 @@ def loads(raw: bytes, *, allow_experimental: bool = False) -> TurnController:
             _saved_members(saved_city, 'City').setdefault('is_village', False)
         legacy_food_orders = False
         legacy_fee_orders = False
+        legacy_designations = False
         if (saved_book := saved_game.setdefault('harbor_trade', None)) is not None:
             book = _saved_members(saved_book, 'HarborTrade')
+            legacy_designations = 'designations' not in book
             legacy_cash = 'wallets' not in book
             if 'order_funding' in book:
                 if book.pop('order_funding') != 'personal-sale' or legacy_cash or not book.get('orders'):
@@ -221,6 +228,7 @@ def loads(raw: bytes, *, allow_experimental: bool = False) -> TurnController:
             for ledger_key, kind, field_name in (('wallets', 'TraderWallet', 'hosting_paid'),
                                                  ('wallets', 'TraderWallet', 'loan_gold'),
                                                  ('wallets', 'TraderWallet', 'refund_quarters'),
+                                                 ('wallets', 'TraderWallet', 'treasury_gold'),
                                                  ('accounts', 'MarketAccount', 'hosting_fees')):
                 records = book.get(ledger_key, [])
                 if not isinstance(records, list):
@@ -329,11 +337,18 @@ def loads(raw: bytes, *, allow_experimental: bool = False) -> TurnController:
             from .harbor_trade import HarborMarket
             from .trade_infrastructure import install_trade_infrastructure
             install_trade_infrastructure(game)
+            if legacy_designations:
+                HarborMarket(game).restore_designations()
             HarborMarket(game).refresh_leases()
         rng = Random()
         rng.setstate(snapshot.random_state)
         controller = TurnController(game, rng, CivilizationAI(snapshot.plans, snapshot.strategy_updates))
         controller._human_turn = turn
+        if 'trade_offer_history' in envelope:
+            offer_history = decode(envelope['trade_offer_history'], TradeOfferHistory)
+            assert isinstance(offer_history, TradeOfferHistory)
+            offer_history.validate(game)
+            controller.offer_history = offer_history
         if experimental:
             from civ3_ai.experimental_ai import enable_experimental_ai
             from civ3_ai.league_ai import LeagueCivilizationAI
@@ -505,7 +520,7 @@ def _saved_members(value: object, tag: str) -> dict[str, object]:
 
 _NEW_MARKET_FIELDS: tuple[tuple[str, object], ...] = (
     ('commission_turns', []), ('treasury_commissions', []), ('warehouse', []),
-    ('next_warehouse_id', 1), ('food_agreements', []), ('purchase_advice', []),
+    ('next_warehouse_id', 1), ('food_agreements', []), ('purchase_advice', []), ('designations', []),
 )
 
 

@@ -25,7 +25,7 @@ from openciv3.worker_rules import can_work, order_key, replaced_improvements
 from openciv3.world import Overlay
 from openciv3.yields import tile_yield
 
-from harbor_shop_play import BOARD
+from harbor_shop_play import BOARD, charter_market
 
 
 class TradeInfrastructureTests(unittest.TestCase):
@@ -34,6 +34,7 @@ class TradeInfrastructureTests(unittest.TestCase):
         self.game = self.controller.game
         self.rules = self.game.scenario.rules
         self.ostia = next(c for c in self.game.cities if c.name == 'Ostia')
+        charter_market(self.game, self.ostia)
         self.carthage = next(c for c in self.game.cities if c.name == 'Carthage')
         self.worker = next(u for u in self.game.units if self.rules.units[u.prototype].name == 'Worker')
         self.player = self.game.players[self.worker.owner]

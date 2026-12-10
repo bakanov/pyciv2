@@ -199,7 +199,7 @@ def post_listing(
     )
     if row.hold and (not book.opened(owner, venue) or book.available(owner, venue) < row.hold):
         if not allow_unfunded or m.game.is_human_controlled(m.game.players[owner]):
-            raise ValueError(f'Insufficient market funds. Sell or borrow here and keep {row.hold} gold available.')
+            raise ValueError(f'Insufficient market funds. Keep {row.hold} gold available in this account.')
         row = replace(row, funded_bid=False)
     venue_name = m.markets[venue].name
     home = host == m.game.human_player
@@ -211,6 +211,7 @@ def post_listing(
             for h in book.hosting_contracts
         )
     )
+    m.begin_trading(venue)
     book.listings.append(row)
     book.next_listing_id += 1
     trader = _name(m, owner)
@@ -301,7 +302,7 @@ def _fee(m: HarborMarket, venue: int, host: int, owner: int, amount: int, reason
         host,
         {owner},
         'hosting_fee',
-        f'{m.markets[venue].name} earned {amount} gold from ' f'{_name(m, owner)} for {reason}.',
+        f'{m.market_buildings[venue].name} earned {amount} gold from ' f'{_name(m, owner)} for {reason}.',
         amount,
         owner,
     )
@@ -606,13 +607,13 @@ def clear_listings(market: HarborMarket, *, ai_visits: bool = True) -> None:
     b.last_listing_round = m.game.turn
     for contract in list(b.hosting_contracts):
         c = contract.cargo
-        venue = m.markets.get(c.market)
+        venue = m.market_buildings.get(c.market)
         valid = (
             venue is not None
             and venue.owner == c.market_owner
             and contract.expires > m.game.turn
             and any(l.cargo == c and l.expires == contract.expires for l in b.leases)
-            and m._freight(c, introduced=True) is not None
+            and m._freight(c, introduced=True, existing=True) is not None
         )
         if valid and _fee(m, c.market, c.market_owner, contract.payer, MATCH_FEE, 'an active resource lease'):
             continue

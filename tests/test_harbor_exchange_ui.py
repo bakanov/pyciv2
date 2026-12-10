@@ -18,7 +18,7 @@ from harbor_shop_play import accept_row, advisor, port_session, select, sell_sur
 
 class ExchangePlayerTests(unittest.TestCase):
     def setUp(self):
-        self.session = port_session()
+        self.session = port_session(foreign=('Luoyang',))
         self.game = self.session.game
         self.human = self.game.human_player
         self.city = next(c for c in self.game.cities if c.name == 'Ostia')
@@ -206,7 +206,7 @@ class ExchangePlayerTests(unittest.TestCase):
 
     def test_credit_margin_is_conditional_and_displays_first_payments(self):
         view = exchange(self.session, 'credit')
-        quote = view['rows'][0]
+        quote = next(row for row in view['rows'] if row['action'] == 'Fund both loans')
         self.assertIn('if repaid', quote['label'])
         self.assertIn('defaults', quote['details'])
         self.assertIn('First customer payment', quote['breakdown'])

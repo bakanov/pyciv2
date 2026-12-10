@@ -179,15 +179,17 @@ class TraderWallet:
     hosting_paid: int = 0
     loan_gold: int = 0
     refund_quarters: int = 0
+    treasury_gold: int = 0
 
     @property
     def balance(self) -> int:
-        return (self.sales_gold + self.fee_gold + self.loan_gold + self.refund_quarters // COMMISSION_UNIT
+        return (self.sales_gold + self.fee_gold + self.loan_gold + self.treasury_gold + self.refund_quarters // COMMISSION_UNIT
                 - self.purchase_gold - self.hosting_paid)
 
     def valid(self) -> bool:
         return (min(self.balance, self.purchase_gold, self.sales_gold, self.fee_gold, self.sales, self.purchases,
-                    self.vendor_sales, self.vendor_purchases, self.hosting_paid, self.loan_gold, self.refund_quarters) >= 0
+                    self.vendor_sales, self.vendor_purchases, self.hosting_paid, self.loan_gold,
+                    self.refund_quarters, self.treasury_gold) >= 0
                 and self.vendor_sales <= self.sales and self.vendor_purchases <= self.purchases
                 and (self.sales_gold > 0) == (self.sales > 0))
 
@@ -220,6 +222,12 @@ class MarketAccount:
                 and self.shipments - self.leases <= self.food <= 6 * (self.shipments - self.leases))
 
 
+@dataclass(frozen=True)
+class MarketDesignation:
+    city: int
+    locked: bool = False
+
+
 @dataclass
 class HarborTrade:
     merchants: frozenset[int]
@@ -245,6 +253,7 @@ class HarborTrade:
     next_warehouse_id: int = 1
     food_agreements: list[FoodAgreement] = field(default_factory=list)
     purchase_advice: list[PurchaseAdvice] = field(default_factory=list)
+    designations: dict[tuple[int, int], MarketDesignation] = field(default_factory=dict)
     # Older saves recorded only national totals. Never assign those to a present-day venue.
     accounts_since: int | None = None
     # Rebuild resource entitlements on load and before the next economic round.
@@ -259,7 +268,7 @@ class HarborTrade:
 
     def opened(self, owner: int, market: int) -> bool:
         wallet = self.wallets.get((owner, market))
-        return wallet is not None and (wallet.sales > 0 or wallet.loan_gold > 0)
+        return wallet is not None and (wallet.sales > 0 or wallet.loan_gold > 0 or wallet.treasury_gold > 0)
 
     def lend(self, owner: int, market: int, principal: int) -> None:
         if principal < 1:
@@ -379,6 +388,8 @@ class HarborTrade:
                        for (market, owner, turn), amount in self.hosting_income.items())):
             raise ValueError('Invalid standing market orders or hosting ledger')
         if (any(not valid_owner(owner) for owner in self.merchants)
+                or any(owner not in self.merchants or continent < -1 or designation.city < 0
+                       for (owner, continent), designation in self.designations.items())
                 or any(lease.expires <= 0 or lease.cargo.resource is None or lease.cargo.quantity != 1
                        or not valid_cargo(lease.cargo) for lease in self.leases)
                 or any(min(order.price_limit, order.wholesale_limit) < 0 or not valid_owner(order.sponsor)
@@ -389,6 +400,7 @@ class HarborTrade:
                 or any((not o.cargo.brokered and o.wholesale_limit != 0)
                        or o.sponsor not in (o.cargo.buyer, o.cargo.seller, o.cargo.market_owner) for o in self.orders)
                 or any(not valid_owner(owner) or city < 0 or not wallet.valid()
+                       or (wallet.treasury_gold > 0 and owner not in self.merchants)
                        for (owner, city), wallet in self.wallets.items())
                 or any(lease.expires <= 0 or not valid_owner(lease.order.seller)
                        or not valid_owner(lease.order.market_owner) or lease.order.market < 0

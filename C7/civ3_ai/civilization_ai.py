@@ -30,6 +30,7 @@ from .treasure_ai import move_treasure_escorts_state
 from openciv3.trading import (
     TradeDeal, execute_deal_state, proposal_values, propose_resource_trade, propose_technology_trade,
 )
+from openciv3.trade_offer_history import OfferTerms, trade_terms
 from openciv3.turn_phases import end_player_movement_state
 from openciv3.unit_missions import plan_settler
 from openciv3.unit_movement import MoveResult, store_moved_unit
@@ -77,6 +78,9 @@ class AIUnitTurn:
 @dataclass(frozen=True)
 class AITradePause:
     offer: TradeDeal
+
+    def terms(self, game: GameState) -> OfferTerms:
+        return trade_terms(game, self.offer)
 
 
 @dataclass
@@ -156,6 +160,10 @@ class CivilizationAI:
     @property
     def pending_trade(self) -> AITradePause | None:
         return self._trade_session.pending if self._trade_session is not None else None
+
+    @property
+    def pending_trade_agreed(self) -> bool:
+        return self._trade_session is not None and self._trade_session.agreed
 
     def evaluate_strategy(self, game: GameState, player: Player, *, rng: Random,
                           automated_human: bool) -> tuple[GameState, Player, StrategyUpdate | None]:

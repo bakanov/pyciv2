@@ -6,8 +6,8 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from civ3_console.reference_host import ReferenceHost
-from harbor_shop_play import BOARD, accept_row, advisor, select
-from openciv3.harbor_order_book import listing_choices, post_listing
+from harbor_shop_play import BOARD, accept_row, advisor, charter_market, select
+from openciv3.harbor_order_book import cancel_listing, listing_choices, post_listing
 from openciv3.harbor_trade import HarborMarket
 from openciv3.production_eligibility import can_train
 from test_merchant_coast import next_turn
@@ -39,6 +39,7 @@ class StandingOrderDeskTests(unittest.TestCase):
         self.session = self.host.session
         self.game = self.session.game
         self.city = next(c for c in self.game.cities if c.name == 'Ostia')
+        charter_market(self.game, self.city)
         self.venue, self.owner = self.city.id, self.city.owner
         request(self.host, 'advice', mark_read=True)
 
@@ -59,6 +60,7 @@ class StandingOrderDeskTests(unittest.TestCase):
         self.assertIn('credited', request(self.host, 'credit', accept=row['id'])['notice'])
 
     def test_place_cancel_filter_duplicate_and_other_venue_through_player_requests(self):
+        charter_market(self.game, next(c for c in self.game.cities if c.name == 'Luoyang'))
         host, venue = self.host, self.venue
         v = request(host, venue=venue)
         self.assertNotIn('error', v)
@@ -207,13 +209,12 @@ class StandingOrderDeskTests(unittest.TestCase):
         contract = next(c for c in book.leases if c.cargo == filled[0]).commission
         self.assertEqual(contract.paid_turns, 2)
         summary = request(self.host, venue=self.venue)
-        self.assertEqual(float(summary['commission_collected']), contract.bought_rate / 4)
+        paid = book.commission_turns[self.venue, self.owner, self.session.game.turn]
+        self.assertGreaterEqual(paid, contract.bought_rate)
+        self.assertEqual(float(summary['commission_collected']), paid / 4)
 
-    def test_foreign_visitors_post_on_the_unmodified_starter_and_pay_from_their_accounts(self):
+    def test_foreign_visitors_use_the_designated_exchange_and_pay_from_their_accounts(self):
         self.lend('Carthage')
-        for _ in range(5):
-            next_turn(self.session)
-            self.assertFalse(request(self.host, venue=self.venue)['rows'])
         next_turn(self.session)
         board = request(self.host, venue=self.venue)
         visitors = [r for r in board['rows'] if r['kind'] == 'listing' and not r['mine']]
@@ -241,10 +242,18 @@ class StandingOrderDeskTests(unittest.TestCase):
         history = request(self.host, 'advice')['rows']
         self.assertTrue(any(r['kind'] == 'hosting_fee' for r in history))
         self.assertTrue(all(not r['unread'] for r in history if r['kind'] == 'hosting_fee'))
-        foreign_fills = [c for c in book.leases if c.cargo.market == self.venue
-                         and self.owner not in (c.cargo.seller, c.cargo.buyer)]
-        self.assertTrue(foreign_fills)
+        # The automatic buyer's limit falls short of the delivered peer ask.
+        # Raise it enough to exercise settlement of the two visitors' orders.
         iron = next(i for i, good in enumerate(self.game.scenario.rules.resources) if good.name == 'Iron')
+        market = HarborMarket(self.game)
+        carthage = next(city for city in self.game.cities if city.name == 'Carthage')
+        bid = next(row for row in book.listings if row.owner == carthage.owner and row.resource == iron and row.side == 'bid')
+        cancel_listing(market, carthage.owner, bid.id)
+        post_listing(market, carthage.owner, self.venue, 'bid', carthage.id, iron, 1, 41)
+        next_turn(self.session)
+        foreign_fills = [c for c in book.leases if c.cargo.market == self.venue
+                         and c.cargo.seller is not None and self.owner not in (c.cargo.seller, c.cargo.buyer)]
+        self.assertTrue(foreign_fills)
         lease = next(c for c in foreign_fills if c.cargo.resource == iron)
         self.assertEqual(self.game.scenario.civilizations[lease.cargo.seller].name, 'China')
         self.assertEqual(self.game.scenario.civilizations[lease.cargo.buyer].name, 'Carthage')
@@ -260,6 +269,7 @@ class StandingOrderDeskTests(unittest.TestCase):
         china = next(c for c in self.game.cities if c.name == 'Luoyang')
         iron = next(i for i, good in enumerate(self.game.scenario.rules.resources) if good.name == 'Iron')
         # China posts on its own board. Rome is neither host nor counterparty.
+        charter_market(self.game, china)
         order = post_listing(HarborMarket(self.game), china.owner, china.id, 'ask', china.id, iron, 1, 24)
         foreign = request(self.host, venue=china.id)
         public = next(r for r in foreign['rows'] if r['id'] == order.id)
@@ -272,9 +282,11 @@ class StandingOrderDeskTests(unittest.TestCase):
     def test_operator_authorizes_a_wholesale_fill_in_the_order_book_and_resumes_it_after_save(self):
         china = next(c for c in self.game.cities if c.name == 'Luoyang')
         carthage = next(c for c in self.game.cities if c.name == 'Carthage')
+        charter_market(self.game, china)
         foreign = advisor(self.session, city=self.venue, venue=china.id)
         accept_row(self.session, foreign, select(foreign, 'sell_rows', good='Wines', kind='vendor_sale'))
         self.lend('Carthage')
+        self.assertIn('Deposited', request(self.host, 'credit', venue=china.id, deposit_gold=10)['notice'])
         m = HarborMarket(self.game)
         iron = next(i for i, good in enumerate(self.game.scenario.rules.resources) if good.name == 'Iron')
         bid = post_listing(m, carthage.owner, self.venue, 'bid', carthage.id, iron, 1, 50)

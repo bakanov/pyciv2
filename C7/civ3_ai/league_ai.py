@@ -15,6 +15,7 @@ from openciv3.player_economy import loan_payment_due
 from openciv3.players import Player
 from openciv3.recurring_deals import DealKind
 from openciv3.trading import TradeDeal, validate_deal
+from openciv3.trade_offer_history import OfferTerms
 from openciv3.unit_entry import can_defend_on_land, can_escort_settler
 from openciv3.unit_missions import plan_settler
 from openciv3.unit_movement import MoveResult
@@ -145,6 +146,15 @@ class RatedOffer:
 @dataclass(frozen=True)
 class TreatyOffer(AITradePause):
     treaty: ExtendedDeal
+
+    def terms(self, game: GameState) -> OfferTerms:
+        treaty = self.treaty
+        if treaty.kind == 'peace' and not treaty.city:
+            return super().terms(game)
+        if treaty.kind == 'loan':
+            return OfferTerms(treaty.kind, (treaty.duration,), (), (), treaty.gold, treaty.repayment)
+        return OfferTerms(treaty.kind, (treaty.requester, treaty.opponent or -1, treaty.city, treaty.duration),
+                          (), (), max(0, -treaty.gold), max(0, treaty.gold))
 
 
 @dataclass

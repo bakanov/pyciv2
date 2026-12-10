@@ -43,10 +43,7 @@ class Listing:
 
 
 def _venues(m: HarborMarket, trader: int) -> list[City]:
-    home = m.city_lists.get(trader, ())
-    return sorted((v for v in m.markets.values()
-                   if m.routes.can_deal(trader, v.owner) and
-                   (v.owner == trader or any(m.routes.delivery(trader, point(c), point(v)) is not None for c in home))),
+    return sorted((v for v in m.markets.values() if m.market_reachable(trader, v.id)),
                   key=lambda v: (v.owner != trader, v.name.casefold(), v.id))
 
 
@@ -194,16 +191,18 @@ def _render(m: HarborMarket, owner: int, venue: City, listings: list[Listing], e
                 comparison = f'{extra} more than the lowest quote' if extra else 'Lowest delivered price'
                 button = 'Order food' if resource is None else 'Buy lease'
                 if price and not m.book.opened(owner, venue.id):
-                    reason = f'Make your first sale or obtain local credit at {venue.name} to unlock purchases here.'
+                    reason = f'Fund your account at {venue.name} to unlock purchases here.'
+                    if owner in m.book.merchants:
+                        reason += ' You can deposit treasury gold at the Credit desk.'
                     short = price - m.book.balance(owner, venue.id)
                     if short > 0:
                         reason += f' This offer needs {short} more gold.'
                 elif price > available:
                     reason = f'You need {price - available} more available gold at {venue.name}.'
                     if m.book.held(owner, venue.id):
-                        reason += ' Open orders reserve some of your balance. Cancel an order or sell more goods here.'
+                        reason += ' Open orders reserve some of your balance.'
                     else:
-                        reason += ' Sell goods here to fund this purchase.'
+                        reason += ' Visit Credit to check funding options.'
                 elif not m.funded(q):
                     reason = 'The broker needs more local gold to cover the wholesale price.'
                 if resource is None:
@@ -297,9 +296,9 @@ def storefront(m: HarborMarket, owner: int, selected: int, venue_id: int,
         else:
             o = q.cargo
             if q.price.buyer_cost and not m.book.opened(o.buyer, current):
-                raise ValueError(f'Insufficient market balance. Sell or obtain credit at {venue.name} to unlock purchases.')
+                raise ValueError(f'Insufficient market balance. Fund the account at {venue.name} to unlock purchases.')
             if m.book.available(o.buyer, current) < q.price.buyer_cost:
-                raise ValueError(f'Insufficient market balance at {venue.name}. Sell goods here first.')
+                raise ValueError(f'Insufficient market balance at {venue.name}.')
             if o.resource is None:
                 m.schedule_food(q, owner)
                 buyer = 'Your account' if o.buyer == owner else f'{_name(m, o.buyer)}’s account'
@@ -317,12 +316,15 @@ def storefront(m: HarborMarket, owner: int, selected: int, venue_id: int,
     left, right = _render(m, owner, venue, listings, editable) if venue else ([], [])
     rows = [r for r in (*left, *right) if page == 'shop' or r['kind'] in aliases[page]]
     balance, available = m.book.balance(owner, current), m.book.available(owner, current)
+    funding = ('Deposit treasury gold at the Credit desk, sell cargo or arrange local credit.'
+               if owner in m.book.merchants else 'Sell cargo or arrange local credit to fund your account.')
     if venue is None:
-        status = 'Build a Marketplace or connect a city to a peaceful partner’s market by road or harbor.'
+        status = ('Designate a Marketplace in My markets, or connect to a merchant’s exchange by road or harbor.'
+                  if owner in m.book.merchants else 'Connect to a merchant’s exchange by road or harbor.')
     elif not m.book.opened(owner, current):
-        status = f'Make a sale or arrange credit at {venue.name} to unlock local purchases.'
+        status = funding
     elif not available:
-        status = f'Sell cargo at {venue.name} to earn more gold here.'
+        status = funding
     else:
         status = f'Goods are priced in {venue.name} gold. A food order holds its price until harvest.'
     sell_hint = 'Connect a surplus deposit or a city with stored food to this market.'
@@ -334,7 +336,8 @@ def storefront(m: HarborMarket, owner: int, selected: int, venue_id: int,
     elif dest not in m.ports.get(owner, ()):
         buy_hint += ' Food deliveries need a receiving harbor.'
     return dict(sell_hint=sell_hint, buy_hint=buy_hint, venue=current, venue_name=venue.name if venue else '', balance=balance, available=available,
-                first_sale_required=not m.book.opened(owner, current), held=m.book.held(owner, current),
+                first_sale_required=owner not in m.book.merchants and not m.book.opened(owner, current),
+                held=m.book.held(owner, current),
                 city=dest.id if dest else -1, sites=[dict(id=c.id, name=c.name) for c in cities],
                 venues=[dict(id=v.id, name=v.name, balance=m.book.balance(owner, v.id), available=m.book.available(owner, v.id),
                              detail=f'{_name(m, v.owner)} · Size {v.size} · {round(100*m.corruption.get(v.id, 0))}% corruption')

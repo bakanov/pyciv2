@@ -13,6 +13,7 @@ from .city_governor import govern_human_cities_state
 from .diplomacy_actions import WarDeclaration
 from .game_state import GameState
 from .deal_lifecycle import expire_deals_state
+from .trade_offer_history import TradeOfferHistory
 from .trading import TradeDeal
 from .turn_phases import MovementEnd, PlayerRound, advance_economic_round_state, end_player_movement_state
 from .victory import VictoryResult, check_victory_state, launch_spaceship_state
@@ -61,6 +62,7 @@ class TurnController:
     game: GameState
     rng: Random
     ai: CivilizationAI = field(default_factory=CivilizationAI)
+    offer_history: TradeOfferHistory = field(default_factory=TradeOfferHistory)
     _human_turn: HumanTurn | None = field(default=None, init=False)
     _pending_declaration: WarDeclaration | None = field(default=None, init=False, repr=False)
 
@@ -119,7 +121,7 @@ class TurnController:
             declaration = new_declaration(previous, self.ai.strategy_updates.get(owner))
             if isinstance(result, AITradePause):
                 self._pending_declaration = declaration
-                return result
+                return self._screen_trade(result)
             return CivilizationMoved(owner, result, declaration, tuple(self.ai.last_completed_jobs))
         strategies = None
         if game.diplomacy.experimental:
@@ -178,10 +180,30 @@ class TurnController:
         self.game = self.ai.agree_to_trade(self.game, counteroffer=counteroffer)
         return self
 
-    def respond_to_trade(self, *, accept: bool) -> CivilizationMoved | AITradePause:
+    def _screen_trade(self, event: AITradePause) -> CivilizationMoved | AITradePause:
+        while True:
+            terms = event.terms(self.game)
+            if not self.offer_history.suppresses(self.game.turn, terms):
+                return event
+            self.offer_history.note(self.game, event.offer.proposer, terms)
+            result = self._respond_to_trade(event, accept=False)
+            if not isinstance(result, AITradePause):
+                return result
+            event = result
+
+    def respond_to_trade(self, *, accept: bool, remember_decline: bool = True) -> CivilizationMoved | AITradePause:
         pending = self.ai.pending_trade
         if pending is None:
             raise ValueError('No human trade offer is pending in the turn controller')
+        turn = self.game.turn
+        declined = (pending.terms(self.game)
+                    if remember_decline and not accept and not self.ai.pending_trade_agreed else None)
+        result = self._respond_to_trade(pending, accept=accept)
+        if declined is not None:
+            self.offer_history.decline(turn, declined)
+        return self._screen_trade(result) if isinstance(result, AITradePause) else result
+
+    def _respond_to_trade(self, pending: AITradePause, *, accept: bool) -> CivilizationMoved | AITradePause:
         owner = pending.offer.proposer
         result = self.ai.respond_to_trade(self.game, accept=accept)
         if isinstance(result, AITradePause):

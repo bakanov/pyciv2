@@ -26,8 +26,8 @@ class VendorBid:
     commission: int
 
 
-def vendor_route(desk: 'HarborMarket', order: VendorOrder) -> Freight | None:
-    venue = desk.markets.get(order.market)
+def vendor_route(desk: 'HarborMarket', order: VendorOrder, *, existing: bool = False) -> Freight | None:
+    venue = (desk.market_buildings if existing else desk.markets).get(order.market)
     if venue is None or venue.owner != order.market_owner or not desk.routes.can_deal(order.seller, venue.owner):
         return None
     if order.resource is None:
@@ -80,6 +80,7 @@ def sell_to_vendor(desk: 'HarborMarket', bid: VendorBid) -> None:
     o = bid.order
     if bid not in desk.vendor_bids(o.seller, venue=o.market):
         raise ValueError('This merchant bid or its supply has changed.')
+    desk.begin_trading(o.market)
     start = desk.game.turn + int(not desk.during_round)
     if o.resource is not None:
         deposit = next((d for d in desk._deposit_stock(o.seller).get(o.resource, ())

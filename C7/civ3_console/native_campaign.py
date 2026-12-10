@@ -22,7 +22,7 @@ def advance_to_human(controller: TurnController) -> TurnController:
     for _ in range(10):
         event = controller.advance()
         if isinstance(event, AITradePause):
-            event = controller.respond_to_trade(accept=False)
+            event = controller.respond_to_trade(accept=False, remember_decline=False)
         if isinstance(event, HumanTurn):
             print("Human turn " + str(event.turn) + " ready")
             return controller

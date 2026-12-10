@@ -7,7 +7,7 @@ from civ3_console.session import ConsoleSession
 from openciv3.harbor_trade_state import MarketAccount
 from openciv3.savegame import dumps, loads
 
-from test_harbor_exchange_ui import port_session
+from harbor_shop_play import charter_market, port_session
 
 
 def established_session():
@@ -74,7 +74,7 @@ class MarketAccountsTests(unittest.TestCase):
         self.assertEqual(record.foreign_fees, quote.price.market_fee)
         self.assertIn(f'{quote.price.market_fee} local gold', exchange(session, 'markets')['rows'][0]['label'])
 
-    def test_second_market_is_an_independent_venue(self):
+    def test_second_market_on_a_different_landmass_is_an_independent_venue(self):
         session = established_session()
         game, book = session.game, session.game.harbor_trade
         ostia, puteoli = (next(c for c in game.cities if c.name == name) for name in ('Ostia', 'Puteoli'))
@@ -83,6 +83,12 @@ class MarketAccountsTests(unittest.TestCase):
         from openciv3.harbor_trade import HarborMarket
         index = next(i for i, building in enumerate(game.scenario.rules.buildings) if is_market(building))
         puteoli.buildings.append(CityBuilding(index, puteoli.owner))
+        # Give the two ports different landmass IDs for the multi-exchange report.
+        from dataclasses import replace
+        game.world = game.scenario.world = replace(game.world, tiles=tuple(
+            replace(tile, continent=99) if (tile.x, tile.y) == (puteoli.x, puteoli.y) else tile
+            for tile in game.world.tiles))
+        charter_market(game, puteoli)
         market = HarborMarket(game)
         for city, name in ((ostia, 'Iron'), (puteoli, 'Horses')):
             good = next(i for i, r in enumerate(game.scenario.rules.resources) if r.name == name)

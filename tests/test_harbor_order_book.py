@@ -14,7 +14,7 @@ from test_harbor_trade import city_chart
 
 class StandingOrdersTests(unittest.TestCase):
     def setUp(self):
-        self.game = city_chart(funded=False)
+        self.game = city_chart(funded=False, home_market=True)
         self.desk = HarborMarket(self.game)
         self.book = self.desk.book
         self.buyer, self.seller, self.host = self.game.cities
