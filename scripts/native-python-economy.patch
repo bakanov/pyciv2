@@ -20,6 +20,33 @@ index 1460710..6760fcd 100644
                   else max(1, rules[other.overlay_terrain].movement_cost))
                  for neighbor in self.game.world.neighbors(tile) if (other := self.land(point(neighbor))) is not None]
          return self._edges[position]
+diff --git b/C7/civ3_ai/economic_ai.py a/C7/civ3_ai/economic_ai.py
+index 700245c..9df347b 100644
+--- b/C7/civ3_ai/economic_ai.py
++++ a/C7/civ3_ai/economic_ai.py
+@@ -84,7 +84,6 @@ def adjust_sliders(game: GameState, player: Player, *, automated_human: bool = F
+         raise ValueError('Automatic sliders require a nonhuman civilization')
+     owner = player.civilization
+     city_indices = [index for index, city in enumerate(game.cities) if city.owner == owner]
+-    riot_city_indices = [index for index in city_indices if not game.cities[index].is_village]
+     corruption = corruption_levels(game)
+     hydro = Hydrology.from_world(game.world)
+     network = TradeNetwork(game, owner=owner)
+@@ -95,12 +94,12 @@ def adjust_sliders(game: GameState, player: Player, *, automated_human: bool = F
+     while True:
+         game.players[owner] = player
+         unhappy = 0
+-        for index in riot_city_indices:
++        for index in city_indices:
+             city = game.cities[index]
+             city, disorder = recalculate_moods_state(game, city, corruption[city.id], luxuries[city.id], hydro)
+             game.cities[index] = city
+             unhappy += 1 if disorder else 0
+-        if unhappy <= len(riot_city_indices) * 0.1 or player.luxury_rate >= 5:
++        if unhappy <= len(city_indices) * 0.1 or player.luxury_rate >= 5:
+             break
+         player.luxury_rate += 1
+         player.tax_rate -= 1
 diff --git b/C7/civ3_ai/experimental_ai.py a/C7/civ3_ai/experimental_ai.py
 index 3b93a17..8001e50 100644
 --- b/C7/civ3_ai/experimental_ai.py

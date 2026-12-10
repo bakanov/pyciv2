@@ -84,6 +84,7 @@ def adjust_sliders(game: GameState, player: Player, *, automated_human: bool = F
         raise ValueError('Automatic sliders require a nonhuman civilization')
     owner = player.civilization
     city_indices = [index for index, city in enumerate(game.cities) if city.owner == owner]
+    riot_city_indices = [index for index in city_indices if not game.cities[index].is_village]
     corruption = corruption_levels(game)
     hydro = Hydrology.from_world(game.world)
     network = TradeNetwork(game, owner=owner)
@@ -94,12 +95,12 @@ def adjust_sliders(game: GameState, player: Player, *, automated_human: bool = F
     while True:
         game.players[owner] = player
         unhappy = 0
-        for index in city_indices:
+        for index in riot_city_indices:
             city = game.cities[index]
             city, disorder = recalculate_moods_state(game, city, corruption[city.id], luxuries[city.id], hydro)
             game.cities[index] = city
             unhappy += 1 if disorder else 0
-        if unhappy <= len(city_indices) * 0.1 or player.luxury_rate >= 5:
+        if unhappy <= len(riot_city_indices) * 0.1 or player.luxury_rate >= 5:
             break
         player.luxury_rate += 1
         player.tax_rate -= 1

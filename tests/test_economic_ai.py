@@ -4,9 +4,10 @@ import unittest
 
 from civ3_ai.economic_ai import adjust_sliders,budget_is_tolerable
 from civ3_ai.civilization_ai import CivilizationAI
-from openciv3.citizen_moods import recalculate_all_moods
+from openciv3.citizen_moods import laborer_moods, recalculate_all_moods
 from openciv3.city_economy import city_food
 from openciv3.cities import CitizenMood
+from openciv3.inflows import Inflow
 from openciv3.player_economy import player_commerce
 from openciv3.rules import Yield
 from openciv3.world import Overlay
@@ -47,6 +48,26 @@ class EconomicAITests(unittest.TestCase):
         recalculate_all_moods(game,enter_disorder=True)
         self.assertFalse(city.disorder)
         self.assertTrue(any(not game.scenario.rules.citizens[r.citizen_type].default_citizen for r in city.residents))
+
+    def test_only_settlements_that_can_riot_drive_luxury_spending(self):
+        for is_village in (True, False):
+            with self.subTest(is_village=is_village):
+                game, city, player = self.fixture()
+                game.scenario.difficulties = tuple(replace(level, content_citizens=0)
+                                                   for level in game.scenario.difficulties)
+                city.buildings.clear()
+                if is_village:
+                    city.is_village = True
+                    city.select_inflow(Inflow.WEALTH)
+                self.assertEqual(laborer_moods(game, city, 0), [CitizenMood.UNHAPPY] * city.size)
+
+                adjust_sliders(game, player)
+
+                if is_village:
+                    self.assertEqual(player.luxury_rate, 0)
+                    self.assertFalse(city.disorder)
+                else:
+                    self.assertGreater(player.luxury_rate, 0)
 
     def test_assignment_food_target_grows_with_each_citizen(self):
         game, city, player = self.fixture()

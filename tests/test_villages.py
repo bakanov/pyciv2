@@ -124,6 +124,7 @@ class VillageTests(TestCase):
         ui = json.loads(city_interface_data(session, village.id))
         self.assertTrue(ui['is_village'])
         self.assertEqual(ui['production']['name'], 'Wealth')
+        self.assertEqual(ui['production_choices'][0]['details'], 'Wealth · 1 gold per turn')
         self.assertEqual(game.city_foundings[self.owner], CITY_FOUNDING_LIMIT)
         game.validate()
 

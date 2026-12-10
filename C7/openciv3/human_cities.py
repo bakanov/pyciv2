@@ -133,7 +133,10 @@ class HumanCities:
                 cost = city_building_cost(game, city, building)
                 population_cost = building.population_cost
             else:
-                estimate = 'converts production to gold' if rules.global_rules[0].wealth is WealthRule.COMMERCE else ''
+                estimate = ''
+                if rules.global_rules[0].wealth is WealthRule.COMMERCE:
+                    estimate = ('1 gold per turn' if game.uses_village_economy(city)
+                                else 'converts production to gold')
                 details.append(ProductionDetails(name, None, estimate))
                 continue
             turns, population_needed = production_forecast(city, cost, population_cost, useful)
