@@ -5,6 +5,7 @@ import json
 
 from openciv3.cities import City
 from openciv3.harbor_credit import CreditDeal, MarketCredit
+from openciv3.harbor_recruitment import RecruitmentQuote
 from openciv3.harbor_trade import HarborMarket, Shipment
 from openciv3.harbor_trade_state import FoodOrder
 from openciv3.harbor_warehouse import Procurement
@@ -21,7 +22,7 @@ def _editable(session: ConsoleSession) -> bool:
             and not controller.human_turn.defeated and controller.ai.pending_trade is None)
 
 
-def _token(row: CreditDeal | MarketCredit | FoodOrder | Procurement) -> str:
+def _token(row: CreditDeal | MarketCredit | FoodOrder | Procurement | RecruitmentQuote) -> str:
     payload = json.dumps(asdict(row), sort_keys=True, separators=(',', ':'))
     return sha256(payload.encode()).hexdigest()[:24]
 

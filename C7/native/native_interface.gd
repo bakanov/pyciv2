@@ -425,8 +425,10 @@ func show_harbor_exchange(city_id := -1, page := "shop", return_to := "menu", ve
     var query := func(request: String): return shell.game.advisor_interface("harbor-exchange", request)
     var changed := func(): shell.refresh_unit_hud()
     var heading := "Market orders" if page == "orders" else ("Trade advisor" if page == "advice" else "Harbor Exchange")
+    if page == "recruitment":
+        heading = "Recruit units"
     var menu := menu_frame(heading, 820.0 if page in ["orders", "advice"] else 956.0)
-    var auxiliary := page in ["credit", "ledger", "markets", "warehouse"]
+    var auxiliary := page in ["credit", "ledger", "markets", "warehouse", "recruitment"]
     if page in ["orders", "advice"]:
         var board := HARBOR_ORDERS.new()
         menu.body.add_child(board)
@@ -434,7 +436,7 @@ func show_harbor_exchange(city_id := -1, page := "shop", return_to := "menu", ve
     elif auxiliary:
         var books := HARBOR_EXCHANGE.new()
         menu.body.add_child(books)
-        books.build(menu, query, changed, city_id, page, switch_desk, venue_id)
+        books.build(menu, query, changed, city_id, page, switch_desk, venue_id, unit_stack_texture)
     else:
         var panel := HARBOR_MARKETPLACE.new()
         menu.body.add_child(panel)

@@ -65,6 +65,7 @@ class GameState:
     legacy_village_yields: bool = field(default=False, init=False, repr=False, compare=False)
     legacy_village_borders: bool = field(default=False, init=False, repr=False, compare=False)
     legacy_village_planning: bool = field(default=False, init=False, repr=False, compare=False)
+    legacy_human_production: bool = field(default=False, init=False, repr=False, compare=False)
 
     @property
     def automating_player(self) -> bool:

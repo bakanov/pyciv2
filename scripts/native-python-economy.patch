@@ -564,7 +564,7 @@ diff --git b/C7/civ3_console/harbor_exchange.py a/C7/civ3_console/harbor_exchang
 deleted file mode 100644
 --- b/C7/civ3_console/harbor_exchange.py
 +++ /dev/null
-@@ -1,381 +0,0 @@
+@@ -1,439 +0,0 @@
 -"""Player-facing market quotes for the console host and Godot."""
 -
 -
@@ -573,6 +573,9 @@ deleted file mode 100644
 -from openciv3.cities import City
 -from openciv3.corruption import corruption_levels
 -from openciv3.harbor_credit import CreditDeal, MarketCredit, credit_options, draw_market_credit, fund_credit, market_credit_options
+-from openciv3.harbor_recruitment import (
+-    MAX_ADVANCES_AHEAD, MIN_ADVANCES_AHEAD, hire_recruit, recruitment_quotes, recruitment_sites,
+-)
 -from openciv3.harbor_trade import HarborMarket
 -from openciv3.harbor_trade_state import MarketAccount
 -from openciv3.harbor_warehouse import Procurement, buy_stock, procure_options
@@ -583,7 +586,7 @@ deleted file mode 100644
 -from .harbor_shop import _venues, storefront
 -
 -
--PAGES = ('shop', 'credit', 'ledger', 'markets', 'orders', 'advice', 'warehouse')
+-PAGES = ('shop', 'credit', 'ledger', 'markets', 'orders', 'advice', 'warehouse', 'recruitment')
 -_LEGACY = ('resources', 'food', 'sell', 'resell')
 -
 -
@@ -677,6 +680,59 @@ deleted file mode 100644
 -                                  f'+ {p.buyer_commission} wholesale buyer commission.'})
 -    return {'rows': rows, 'notice': notice, 'warehouse_city': home_id,
 -            'sites': [dict(id=city.id, name=city.name) for city in homes]}
+-
+-
+-def _recruitment_desk(market: HarborMarket, owner: int, selected: int, accept: str) -> dict[str, object]:
+-    sites = recruitment_sites(market, owner)
+-    if not sites:
+-        if accept:
+-            raise ValueError('Recruitment requires a merchant charter and an open harbor connected to your designated market.')
+-        guide = ('Recruiting from independent merchants requires a merchant charter.' if owner not in market.book.merchants
+-                 else 'Connect an open harbor to one of your designated markets to receive recruits.')
+-        return {'status': guide}
+-    site = next((site for site in sites if site.port == selected), sites[0])
+-    game = market.game
+-    rules = game.scenario.rules
+-    player = game.players[owner]
+-    port, venue = market.cities[site.port], market.markets[site.venue]
+-    quotes = recruitment_quotes(market, owner, site)
+-    notice = ''
+-    if accept:
+-        quote = next((quote for quote in quotes if selected == site.port and _token(quote) == accept), None)
+-        if quote is None:
+-            raise ValueError('This recruitment quote is no longer available. Select a current offer.')
+-        recruit = hire_recruit(market, quote)
+-        rank_name = rules.experience_levels[recruit.experience].name
+-        notice = f'Recruited {rank_name} {recruit.name} at {port.name} for {quote.price.total} treasury gold.'
+-        quotes = recruitment_quotes(market, owner, site)
+-    rows = []
+-    for quote in quotes:
+-        unit = rules.units[quote.prototype]
+-        rank = rules.experience_levels[quote.experience]
+-        technology = rules.technologies[unit.prerequisite]
+-        price = quote.price
+-        shortfall = max(0, price.total - player.gold)
+-        era = ' in the next era' if technology.era > player.era else ''
+-        home_civilization = unit.unique_civilization
+-        origin = game.scenario.civilizations[home_civilization].name if home_civilization is not None else ''
+-        rows.append({
+-            'id': _token(quote), 'label': f'{rank.name} {unit.name} · {price.total} gold · {quote.advances} advances ahead',
+-            'group': unit.name, 'icon': unit.icon,
+-            'details': (f'{origin}’s unique unit. ' if origin else '')
+-                       + f'Normally unlocked by {technology.name}{era}. '
+-                       f'Attack {unit.attack} · Defense {unit.defense} · Movement {unit.movement} · '
+-                       f'{rank.base_hit_points + unit.hp_bonus} HP'
+-                       + (f' · Bombard {unit.bombard_strength}' if unit.bombard_strength else '')
+-                       + (f'\nRequires {shortfall} more treasury gold.' if shortfall else ''),
+-            'breakdown': f'{price.training} training value + {price.premium} merchant premium + {price.rank} rank fee.',
+-            'action': '' if shortfall else 'Recruit unit',
+-            'prototype': quote.prototype, 'experience': quote.experience, 'price': price.total,
+-            'advances': quote.advances, 'technology': unit.prerequisite, 'origin': origin,
+-        })
+-    guide = (f'Pay treasury gold at {venue.name}. Recruits land at {port.name} and can move next turn.' if rows else
+-             f'No units are available {MIN_ADVANCES_AHEAD}–{MAX_ADVANCES_AHEAD} advances ahead of your research.')
+-    return {'rows': rows, 'sites': [dict(id=site.port, name=market.cities[site.port].name) for site in sites],
+-            'status': guide, 'notice': notice, 'recruitment_city': port.id}
 -
 -
 -def _designation_token(market: HarborMarket, city: City) -> str:
@@ -800,7 +856,7 @@ deleted file mode 100644
 -    notice = ''
 -    pending = [order for order in book.orders if order.sponsor == owner]
 -    shop_data: dict[str, object] = {}
--    warehouse_data: dict[str, object] = {}
+-    desk_data: dict[str, object] = {}
 -    if page == 'shop' or page in _LEGACY:
 -        shop_data = storefront(market, owner, selected, venue, accept, active, page)
 -    elif page == 'markets':
@@ -812,7 +868,9 @@ deleted file mode 100644
 -            notice = f'{city.name} is now your designated trade market on this landmass.'
 -        rows = _market_rows(market, owner)
 -    elif page == 'warehouse':
--        warehouse_data = _warehouse_rows(market, owner, selected, venue, accept)
+-        desk_data = _warehouse_rows(market, owner, selected, venue, accept)
+-    elif page == 'recruitment':
+-        desk_data = _recruitment_desk(market, owner, selected, accept)
 -    elif page == 'ledger':
 -        if accept:
 -            order = next((order for order in pending if _token(order) == accept), None)
@@ -913,7 +971,7 @@ deleted file mode 100644
 -            'sites': [], 'rows': rows,
 -            'pending': len(pending), 'market_receipts': book.receipts.get(owner, 0),
 -            'resale_margin': book.margins.get(owner, 0), 'markets': own_markets, 'harbors': ports,
--            'status': status, 'notice': notice, **shop_data, **warehouse_data}
+-            'status': status, 'notice': notice, **shop_data, **desk_data}
 -
 -
 -def _desk_help(market: HarborMarket, owner: int, page: str, has_rows: bool) -> str:
@@ -948,10 +1006,9 @@ deleted file mode 100644
 -    return 'No loan pair qualifies today. A cash-rich lender and a solvent borrower with good standing must agree to terms.'
 diff --git b/C7/civ3_console/harbor_quotes.py a/C7/civ3_console/harbor_quotes.py
 deleted file mode 100644
-index e04326e..0000000
 --- b/C7/civ3_console/harbor_quotes.py
 +++ /dev/null
-@@ -1,74 +0,0 @@
+@@ -1,75 +0,0 @@
 -"""Reusable labels and forecasts for priced market orders."""
 -from dataclasses import asdict
 -from hashlib import sha256
@@ -959,6 +1016,7 @@ index e04326e..0000000
 -
 -from openciv3.cities import City
 -from openciv3.harbor_credit import CreditDeal, MarketCredit
+-from openciv3.harbor_recruitment import RecruitmentQuote
 -from openciv3.harbor_trade import HarborMarket, Shipment
 -from openciv3.harbor_trade_state import FoodOrder
 -from openciv3.harbor_warehouse import Procurement
@@ -975,7 +1033,7 @@ index e04326e..0000000
 -            and not controller.human_turn.defeated and controller.ai.pending_trade is None)
 -
 -
--def _token(row: CreditDeal | MarketCredit | FoodOrder | Procurement) -> str:
+-def _token(row: CreditDeal | MarketCredit | FoodOrder | Procurement | RecruitmentQuote) -> str:
 -    payload = json.dumps(asdict(row), sort_keys=True, separators=(',', ':'))
 -    return sha256(payload.encode()).hexdigest()[:24]
 -
@@ -1927,7 +1985,7 @@ diff --git b/C7/openciv3/city_production.py a/C7/openciv3/city_production.py
 --- b/C7/openciv3/city_production.py
 +++ a/C7/openciv3/city_production.py
 @@ -3,7 +3,6 @@
- 
+
  from .building_effects import effective_buildings
  from .building_rules import BuildingEffect as E
 -from .building_rules import is_regular_harbor, is_trade_harbor
@@ -1961,7 +2019,25 @@ diff --git b/C7/openciv3/city_production.py a/C7/openciv3/city_production.py
          city.buildings.append(completed)
      if moves_capital:
          city.capital = True
-@@ -232,8 +224,6 @@
+@@ -176,17 +168,6 @@
+         effects = building.unit_production_effects if building.unit_production_effects is not None else building.effects
+         if effects & veteran_flag:
+             experience = min(experience + 1, len(rules.experience_levels) - 1)
+-    return create_ranked_city_unit_state(game, city, prototype, experience)
+-
+-
+-def create_ranked_city_unit_state(game: GameState, city: City, prototype: int, experience: int) -> tuple[GameState, Unit]:
+-    """Place a unit at the requested rank and full health."""
+-    rules = game.scenario.rules
+-    if not 0 <= prototype < len(rules.units):
+-        raise ValueError('Invalid unit prototype')
+-    if not 0 <= experience < len(rules.experience_levels):
+-        raise ValueError('Invalid unit experience')
+-    kind = rules.units[prototype]
+     unit = Unit(game.allocate_unit_id(), prototype,
+                 city.owner, city.owner, kind.name, city.x, city.y, city.x, city.y,
+                 experience, rules.experience_levels[experience].base_hit_points + kind.hp_bonus, 0.0)
+@@ -243,8 +224,6 @@
      if city.producing_unit is None:
          raise ValueError('Unit production requires a unit target')
      prototype = game.scenario.rules.units[city.producing_unit]
@@ -1970,7 +2046,7 @@ diff --git b/C7/openciv3/city_production.py a/C7/openciv3/city_production.py
      if prototype.population_cost < 0:
          raise ValueError('Unit population cost cannot be negative')
      production = city_production(game, city, corruption, hydro)
-@@ -255,21 +245,3 @@
+@@ -266,21 +245,3 @@
                              hydro: Hydrology | None = None) -> Unit | None:
      _, unit = advance_unit_production_state(game, city, corruption, hydro)
      return unit
@@ -3414,7 +3490,7 @@ diff --git b/C7/openciv3/harbor_trade.py a/C7/openciv3/harbor_trade.py
 deleted file mode 100644
 --- b/C7/openciv3/harbor_trade.py
 +++ /dev/null
-@@ -1,1084 +0,0 @@
+@@ -1,1086 +0,0 @@
 -"""Clear cargo at city markets and apply resource leases and fresh food."""
 -
 -from collections import Counter
@@ -4491,6 +4567,7 @@ deleted file mode 100644
 -    if not markets.markets:
 -        return
 -    from .harbor_credit import credit_options, fund_credit
+-    from .harbor_recruitment import recruit_for_ai
 -    owners = [owner for owner in markets.city_lists
 -              if not game.is_human_controlled(game.players[owner]) and not game.players[owner].defeated]
 -    Random(game.seed ^ (game.turn << 11)).shuffle(owners)
@@ -4499,6 +4576,7 @@ deleted file mode 100644
 -            quotes = credit_options(markets, owner)
 -            if quotes:
 -                fund_credit(markets, quotes[0])
+-            recruit_for_ai(markets, owner)
 diff --git b/C7/openciv3/harbor_trade_state.py a/C7/openciv3/harbor_trade_state.py
 deleted file mode 100644
 --- b/C7/openciv3/harbor_trade_state.py
@@ -5687,10 +5765,9 @@ diff --git b/C7/openciv3/tile_info.py a/C7/openciv3/tile_info.py
      (Overlay.RADAR_TOWER, 'Radar tower'), (Overlay.OUTPOST, 'Outpost'),
 diff --git b/C7/openciv3/trade_calculator.py a/C7/openciv3/trade_calculator.py
 deleted file mode 100644
-index 414b469..0000000
 --- b/C7/openciv3/trade_calculator.py
 +++ /dev/null
-@@ -1,164 +0,0 @@
+@@ -1,186 +0,0 @@
 -"""Price a shipment without mutating the map, the treasury, or the ledger."""
 -
 -from dataclasses import dataclass
@@ -5826,6 +5903,28 @@ index 414b469..0000000
 -    return max(0, 3 - population // 3)
 -
 -
+-@dataclass(frozen=True)
+-class UnitImportPrice:
+-    training: int
+-    premium: int
+-    rank: int
+-
+-    @property
+-    def total(self) -> int:
+-        return self.training + self.premium + self.rank
+-
+-
+-def quote_unit_import(shields: int, gold_per_shield: int, *, elite: bool, trade_harbor: bool) -> UnitImportPrice:
+-    """Price a trained unit above the normal cash hurry cost of its shields."""
+-    if shields < 1:
+-        raise ValueError('Unit training needs a positive shield cost.')
+-    training = shields * max(1, gold_per_shield)
+-    premium = TRADE_HARBOR_IMPORT_PREMIUM if trade_harbor else REGULAR_IMPORT_PREMIUM
+-    veteran_fee = (training + 3) // 4
+-    rank_fee = max(veteran_fee + 1, (training + 1) // 2) if elite else veteran_fee
+-    return UnitImportPrice(training, (training * premium + 99) // 100, rank_fee)
+-
+-
 -CUSTOMER_TERM = 12
 -FUNDING_TERM = 18
 -
@@ -5857,16 +5956,16 @@ index 414b469..0000000
 -    return max(0, costs.net(max(1, 85 * benchmark // 100), turns))
 diff --git b/C7/openciv3/trade_infrastructure.py a/C7/openciv3/trade_infrastructure.py
 deleted file mode 100644
-index 3a07c65..0000000
 --- b/C7/openciv3/trade_infrastructure.py
 +++ /dev/null
-@@ -1,47 +0,0 @@
--"""Extend merchant rules without changing existing building or worker-job IDs."""
+@@ -1,49 +0,0 @@
+-"""Install merchant rules while keeping saved catalog IDs."""
 -
 -from dataclasses import replace
 -
 -from .building_rules import TRADE_HARBOR_ENTRY, is_regular_harbor, is_trade_harbor
 -from .game_state import GameState
+-from .merchant_units import install_merchant_units
 -from .rules import RuleCatalog
 -from .unit_animation import worker_animation
 -from .worker_rules import improvement_for
@@ -5908,6 +6007,7 @@ index 3a07c65..0000000
 -            )
 -            rules = replace(rules, buildings=(*rules.buildings, trade_harbor))
 -    game.scenario.rules = rules
+-    install_merchant_units(game.scenario)
 diff --git b/C7/openciv3/trade_network.py a/C7/openciv3/trade_network.py
 index 4a98a92..8aa4771 100644
 --- b/C7/openciv3/trade_network.py
@@ -6133,7 +6233,7 @@ index 6b4f047..6864cdf 100644
      for player in game.players_in_order():
          if not player.included:
              continue
-@@ -183,9 +158,18 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
+@@ -183,10 +158,19 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
              created_units.extend(unit.id for unit in barbarians)
          # C# calculates this once before finance, research, and city production.
          corruption = corruption_levels(game, owner=player.civilization)
@@ -6153,6 +6253,7 @@ index 6b4f047..6864cdf 100644
 +                city, _ = recalculate_moods_state(game, city, fraction, luxuries, hydro, enter_disorder=True)
 +            game.cities[city_index] = city
          recovery = player.civilization in recovery_owners
+         human_production = uses_human_production(game, player.civilization)
          game, player, treasury = settle_treasury_state(game, player, rng=rng, hydro=hydro, recovery=recovery)
          game.players[player.civilization] = player
 diff --git b/C7/openciv3/unit_entry.py a/C7/openciv3/unit_entry.py
@@ -6745,9 +6846,10 @@ deleted file mode 100644
 diff --git b/C7/openciv3/turn_controller.py a/C7/openciv3/turn_controller.py
 --- b/C7/openciv3/turn_controller.py
 +++ a/C7/openciv3/turn_controller.py
-@@ -13,7 +13,6 @@
+@@ -13,8 +13,7 @@
  from .diplomacy_actions import WarDeclaration
  from .game_state import GameState
+ from .human_production import select_starting_human_production, uses_human_production
  from .deal_lifecycle import expire_deals_state
 -from .trade_offer_history import TradeOfferHistory
  from .trading import TradeDeal
@@ -6802,3 +6904,265 @@ diff --git b/C7/openciv3/turn_controller.py a/C7/openciv3/turn_controller.py
          owner = pending.offer.proposer
          result = self.ai.respond_to_trade(self.game, accept=accept)
          if isinstance(result, AITradePause):
+diff --git b/C7/openciv3/harbor_recruitment.py a/C7/openciv3/harbor_recruitment.py
+deleted file mode 100644
+--- b/C7/openciv3/harbor_recruitment.py
++++ /dev/null
+@@ -1,158 +0,0 @@
+-"""Recruit foreign-trained units from independent merchants at an open port."""
+-
+-from dataclasses import dataclass
+-
+-from civ3_ai.war_strategy import at_civilization_war, military_prototype
+-
+-from .city_production import create_ranked_city_unit_state
+-from .game_state import GameState
+-from .harbor_trade import HarborMarket, point
+-from .players import Player
+-from .research import research_path
+-from .rules import TechnologyEffect
+-from .trade_calculator import UnitImportPrice, quote_unit_import
+-from .unit_entry import can_defend_on_land
+-from .unit_rules import UnitAbility, UnitDomain, UnitStrategy
+-from .units import Unit
+-
+-
+-MIN_ADVANCES_AHEAD = 3
+-MAX_ADVANCES_AHEAD = 7
+-
+-
+-@dataclass(frozen=True)
+-class RecruitmentSite:
+-    port: int
+-    venue: int
+-
+-
+-@dataclass(frozen=True)
+-class RecruitmentQuote:
+-    buyer: int
+-    site: RecruitmentSite
+-    prototype: int
+-    experience: int
+-    advances: int
+-    price: UnitImportPrice
+-    turn: int
+-    next_unit_id: int
+-
+-
+-def recruitment_sites(market: HarborMarket, owner: int) -> list[RecruitmentSite]:
+-    if owner not in market.book.merchants:
+-        return []
+-    player = market.game.players[owner]
+-    if not player.included or player.defeated:
+-        return []
+-    venues = [city for city in market.markets.values() if city.owner == owner]
+-    if not venues:
+-        return []
+-    sites: list[RecruitmentSite] = []
+-    for port in sorted(market.ports.get(owner, ()), key=lambda city: (city.name, city.id)):
+-        if not market.routes.open_port(port):
+-            continue
+-        closest = min(((route.weight, venue.id) for venue in venues
+-                       if (route := market.routes.delivery(owner, point(port), point(venue))) is not None),
+-                      default=None)
+-        if closest is not None:
+-            sites.append(RecruitmentSite(port.id, closest[1]))
+-    return sites
+-
+-
+-def _advance_gaps(game: GameState, player: Player, targets: set[int]) -> dict[int, int]:
+-    technologies = game.scenario.rules.technologies
+-    next_era = player.era + 1
+-    eligible = {target for target in targets if technologies[target].era <= next_era}
+-    era_requirements: set[int] = set()
+-    if any(technologies[target].era == next_era for target in eligible):
+-        for index, technology in enumerate(technologies):
+-            if technology.era == player.era and not technology.effects & TechnologyEffect.OPTIONAL_FOR_ERA:
+-                era_requirements.update(research_path(game, player, index))
+-    gaps = {}
+-    for target in eligible - player.known_technologies:
+-        missing = set(research_path(game, player, target))
+-        if technologies[target].era == next_era:
+-            missing.update(era_requirements)
+-        if MIN_ADVANCES_AHEAD <= len(missing) <= MAX_ADVANCES_AHEAD:
+-            gaps[target] = len(missing)
+-    return gaps
+-
+-
+-def recruitment_quotes(market: HarborMarket, owner: int, site: RecruitmentSite) -> list[RecruitmentQuote]:
+-    if site not in recruitment_sites(market, owner):
+-        return []
+-    game = market.game
+-    rules = game.scenario.rules
+-    player = game.players[owner]
+-    ranks = [(index, rank.name.casefold() == 'elite') for index, rank in enumerate(rules.experience_levels)
+-             if rank.name.casefold() in ('veteran', 'elite')]
+-    if not ranks:
+-        return []
+-    candidates = [(index, kind) for index, kind in enumerate(rules.units)
+-                  if (0 <= kind.prerequisite < len(rules.technologies) and kind.shield_cost > 0
+-                      and not kind.unproducible and military_prototype(kind)
+-                      and not kind.abilities & (UnitAbility.KING | UnitAbility.LEADER | UnitAbility.ARMY)
+-                      and not kind.strategies & UnitStrategy.FLAG)]
+-    gaps = _advance_gaps(game, player, {kind.prerequisite for _, kind in candidates})
+-    discounted = point(market.cities[site.port]) in market.routes.trade_ports
+-    quotes: list[RecruitmentQuote] = []
+-    shown: set[tuple[str, int]] = set()
+-    for index, kind in candidates:
+-        advances = gaps.get(kind.prerequisite)
+-        key = (kind.name, kind.prerequisite)
+-        if advances is None or key in shown:
+-            continue
+-        shown.add(key)
+-        for experience, elite in ranks:
+-            if rules.experience_levels[experience].base_hit_points + kind.hp_bonus <= 0:
+-                continue
+-            price = quote_unit_import(kind.shield_cost, rules.global_rules[0].shield_value_in_gold,
+-                                      elite=elite, trade_harbor=discounted)
+-            quotes.append(RecruitmentQuote(owner, site, index, experience, advances, price, game.turn,
+-                                           game.next_unit_id))
+-    return sorted(quotes, key=lambda row: (row.advances, rules.units[row.prototype].name, row.price.total))
+-
+-
+-def hire_recruit(market: HarborMarket, quote: RecruitmentQuote) -> Unit:
+-    game = market.game
+-    if game.game_over or quote not in recruitment_quotes(market, quote.buyer, quote.site):
+-        raise ValueError('This recruitment quote is no longer available.')
+-    player = game.players[quote.buyer]
+-    if player.gold < quote.price.total:
+-        raise ValueError(f'This unit costs {quote.price.total} treasury gold.')
+-    port = market.cities[quote.site.port]
+-    market.begin_trading(quote.site.venue)
+-    _, unit = create_ranked_city_unit_state(game, port, quote.prototype, quote.experience)
+-    # A recruit arrives now and receives its first movement allowance next turn.
+-    unit.movement_remaining = 0.0
+-    player.gold -= quote.price.total
+-    market.invalidate_finance()
+-    rank = game.scenario.rules.experience_levels[unit.experience].name
+-    market.book.record(game.turn, {quote.buyer}, f'{rank} {unit.name} recruited at {port.name} · {quote.price.total} gold')
+-    return unit
+-
+-
+-def recruit_for_ai(market: HarborMarket, owner: int) -> None:
+-    game = market.game
+-    player = game.players[owner]
+-    if player.human or not at_civilization_war(game, owner):
+-        return
+-    # Keep funds available for trade and debt service, even at an exposed port.
+-    budget = min(player.gold // 3, market.cash(owner))
+-    rules = game.scenario.rules
+-    best: tuple[float, int, RecruitmentQuote] | None = None
+-    for site in recruitment_sites(market, owner):
+-        location = point(market.cities[site.port])
+-        garrison = sum(rules.units[unit.prototype].defense for unit in game.units
+-                       if unit.owner == owner and (unit.x, unit.y) == location and can_defend_on_land(game, unit))
+-        for quote in recruitment_quotes(market, owner, site):
+-            kind = rules.units[quote.prototype]
+-            improvement = kind.defense - garrison
+-            if quote.price.total > budget or kind.domain != UnitDomain.LAND or improvement <= 0:
+-                continue
+-            health = rules.experience_levels[quote.experience].base_hit_points + kind.hp_bonus
+-            rating = (improvement * health / quote.price.total, -quote.price.total)
+-            if best is None or rating > best[:2]:
+-                best = (*rating, quote)
+-    if best is not None:
+-        hire_recruit(market, best[2])
+diff --git b/C7/openciv3/merchant_units.py a/C7/openciv3/merchant_units.py
+deleted file mode 100644
+--- b/C7/openciv3/merchant_units.py
++++ /dev/null
+@@ -1,62 +0,0 @@
+-"""Extend the portable merchant roster with civilization-specific units."""
+-
+-from dataclasses import replace
+-from functools import cache
+-from pathlib import Path
+-
+-from .json_rules import decode_standalone_scenario
+-from .scenario_model import ScenarioDefinition
+-from .standalone import MERCHANT_UNIT_SPRITES, load_ruleset
+-from .unit_rules import UnitOrder, UnitPrototype
+-
+-
+-@cache
+-def _stock_scenario() -> ScenarioDefinition:
+-    project = Path(__file__).resolve().parents[1]
+-    definition, _ = decode_standalone_scenario(load_ruleset(project), project / 'GameModes/civ3/ruleset.json')
+-    return definition
+-
+-
+-def install_merchant_units(definition: ScenarioDefinition) -> None:
+-    """Append supported prototypes to a portable campaign, keeping saved IDs valid."""
+-    if definition.scenario.title != 'Standalone' or definition.source.name.casefold() != 'ruleset.json':
+-        return
+-    rules = definition.rules
+-    unit_ids = {unit.name: index for index, unit in enumerate(rules.units)}
+-    missing = [name for name, sprite in MERCHANT_UNIT_SPRITES.items() if name not in unit_ids and sprite in unit_ids]
+-    if not missing:
+-        return
+-    stock = _stock_scenario()
+-    if (tuple(civ.name for civ in definition.civilizations) != tuple(civ.name for civ in stock.civilizations)
+-            or tuple(tech.name for tech in rules.technologies) != tuple(tech.name for tech in stock.rules.technologies)
+-            or tuple(resource.name for resource in rules.resources) != tuple(r.name for r in stock.rules.resources)):
+-        return
+-
+-    size = len(rules.units)
+-    new_ids = {name: size + index for index, name in enumerate(missing)}
+-    combined_ids = unit_ids | new_ids
+-    originals = {unit.name: unit for unit in stock.rules.units}
+-    remap = {index: combined_ids[unit.name] for index, unit in enumerate(stock.rules.units) if unit.name in combined_ids}
+-
+-    units: list[UnitPrototype] = []
+-    for existing in rules.units:
+-        original = originals.get(existing.name)
+-        if original is not None and existing.upgrade_branches is not None:
+-            added_branches = tuple(remap[index] for index in original.upgrade_branches or ()
+-                                   if index in remap and remap[index] >= size)
+-            if added_branches:
+-                existing = replace(existing, upgrade_branches=existing.upgrade_branches + added_branches,
+-                                   upgrade_to=existing.upgrade_to if existing.upgrade_to >= 0 else added_branches[0],
+-                                   orders=existing.orders | UnitOrder.UPGRADE_UNIT)
+-        units.append(existing)
+-
+-    for name in missing:
+-        original = originals[name]
+-        sprite = rules.units[unit_ids[MERCHANT_UNIT_SPRITES[name]]]
+-        branches = tuple(remap[index] for index in original.upgrade_branches or () if index in remap)
+-        successor = remap.get(original.upgrade_to, branches[0] if branches else -1)
+-        orders = original.orders if branches else original.orders & ~UnitOrder.UPGRADE_UNIT
+-        units.append(replace(original, upgrade_to=successor, upgrade_branches=branches, orders=orders,
+-                             icon=sprite.icon, icon_variants=sprite.icon_variants,
+-                             animation_name=sprite.animation_name, animation_variants=sprite.animation_variants))
+-    definition.rules = replace(rules, units=tuple(units))
+diff --git b/C7/openciv3/standalone.py a/C7/openciv3/standalone.py
+--- b/C7/openciv3/standalone.py
++++ a/C7/openciv3/standalone.py
+@@ -5,17 +5,6 @@
+ from pathlib import Path
+
+ from .json_io import Json, read_object
+-
+-
+-# Merchant campaigns reuse bundled sprites for these additional prototypes.
+-MERCHANT_UNIT_SPRITES = {
+-    'Samurai': 'Medieval Infantry',
+-    'Rider': 'Knight',
+-    'Keshik': 'Horseman',
+-    'Swiss Mercenary': 'Pikeman',
+-    'Carrack': 'Galleon',
+-}
+-
+
+ @cache
+ def _load_unit_art() -> Mapping[str, str]:
+@@ -31,9 +20,7 @@
+
+
+ def replacement_art(name: str) -> str:
+-    art = _load_unit_art()
+-    fallback = MERCHANT_UNIT_SPRITES.get(name, name)
+-    replacement = art.get(name, art.get(fallback))
++    replacement = _load_unit_art().get(name)
+     if replacement is None:
+         raise ValueError(f'No standalone art replacement for unit: {name}')
+     return replacement

@@ -6,6 +6,9 @@ from collections.abc import Mapping
 from openciv3.cities import City
 from openciv3.corruption import corruption_levels
 from openciv3.harbor_credit import CreditDeal, MarketCredit, credit_options, draw_market_credit, fund_credit, market_credit_options
+from openciv3.harbor_recruitment import (
+    MAX_ADVANCES_AHEAD, MIN_ADVANCES_AHEAD, hire_recruit, recruitment_quotes, recruitment_sites,
+)
 from openciv3.harbor_trade import HarborMarket
 from openciv3.harbor_trade_state import MarketAccount
 from openciv3.harbor_warehouse import Procurement, buy_stock, procure_options
@@ -16,7 +19,7 @@ from .harbor_quotes import _editable, _name, _token
 from .harbor_shop import _venues, storefront
 
 
-PAGES = ('shop', 'credit', 'ledger', 'markets', 'orders', 'advice', 'warehouse')
+PAGES = ('shop', 'credit', 'ledger', 'markets', 'orders', 'advice', 'warehouse', 'recruitment')
 _LEGACY = ('resources', 'food', 'sell', 'resell')
 
 
@@ -110,6 +113,59 @@ def _warehouse_rows(m: HarborMarket, owner: int, destination: int, venue: int,
                                   f'+ {p.buyer_commission} wholesale buyer commission.'})
     return {'rows': rows, 'notice': notice, 'warehouse_city': home_id,
             'sites': [dict(id=city.id, name=city.name) for city in homes]}
+
+
+def _recruitment_desk(market: HarborMarket, owner: int, selected: int, accept: str) -> dict[str, object]:
+    sites = recruitment_sites(market, owner)
+    if not sites:
+        if accept:
+            raise ValueError('Recruitment requires a merchant charter and an open harbor connected to your designated market.')
+        guide = ('Recruiting from independent merchants requires a merchant charter.' if owner not in market.book.merchants
+                 else 'Connect an open harbor to one of your designated markets to receive recruits.')
+        return {'status': guide}
+    site = next((site for site in sites if site.port == selected), sites[0])
+    game = market.game
+    rules = game.scenario.rules
+    player = game.players[owner]
+    port, venue = market.cities[site.port], market.markets[site.venue]
+    quotes = recruitment_quotes(market, owner, site)
+    notice = ''
+    if accept:
+        quote = next((quote for quote in quotes if selected == site.port and _token(quote) == accept), None)
+        if quote is None:
+            raise ValueError('This recruitment quote is no longer available. Select a current offer.')
+        recruit = hire_recruit(market, quote)
+        rank_name = rules.experience_levels[recruit.experience].name
+        notice = f'Recruited {rank_name} {recruit.name} at {port.name} for {quote.price.total} treasury gold.'
+        quotes = recruitment_quotes(market, owner, site)
+    rows = []
+    for quote in quotes:
+        unit = rules.units[quote.prototype]
+        rank = rules.experience_levels[quote.experience]
+        technology = rules.technologies[unit.prerequisite]
+        price = quote.price
+        shortfall = max(0, price.total - player.gold)
+        era = ' in the next era' if technology.era > player.era else ''
+        home_civilization = unit.unique_civilization
+        origin = game.scenario.civilizations[home_civilization].name if home_civilization is not None else ''
+        rows.append({
+            'id': _token(quote), 'label': f'{rank.name} {unit.name} · {price.total} gold · {quote.advances} advances ahead',
+            'group': unit.name, 'icon': unit.icon,
+            'details': (f'{origin}’s unique unit. ' if origin else '')
+                       + f'Normally unlocked by {technology.name}{era}. '
+                       f'Attack {unit.attack} · Defense {unit.defense} · Movement {unit.movement} · '
+                       f'{rank.base_hit_points + unit.hp_bonus} HP'
+                       + (f' · Bombard {unit.bombard_strength}' if unit.bombard_strength else '')
+                       + (f'\nRequires {shortfall} more treasury gold.' if shortfall else ''),
+            'breakdown': f'{price.training} training value + {price.premium} merchant premium + {price.rank} rank fee.',
+            'action': '' if shortfall else 'Recruit unit',
+            'prototype': quote.prototype, 'experience': quote.experience, 'price': price.total,
+            'advances': quote.advances, 'technology': unit.prerequisite, 'origin': origin,
+        })
+    guide = (f'Pay treasury gold at {venue.name}. Recruits land at {port.name} and can move next turn.' if rows else
+             f'No units are available {MIN_ADVANCES_AHEAD}–{MAX_ADVANCES_AHEAD} advances ahead of your research.')
+    return {'rows': rows, 'sites': [dict(id=site.port, name=market.cities[site.port].name) for site in sites],
+            'status': guide, 'notice': notice, 'recruitment_city': port.id}
 
 
 def _designation_token(market: HarborMarket, city: City) -> str:
@@ -233,7 +289,7 @@ def exchange(session: ConsoleSession, page: str, selected: int = -1, accept: str
     notice = ''
     pending = [order for order in book.orders if order.sponsor == owner]
     shop_data: dict[str, object] = {}
-    warehouse_data: dict[str, object] = {}
+    desk_data: dict[str, object] = {}
     if page == 'shop' or page in _LEGACY:
         shop_data = storefront(market, owner, selected, venue, accept, active, page)
     elif page == 'markets':
@@ -245,7 +301,9 @@ def exchange(session: ConsoleSession, page: str, selected: int = -1, accept: str
             notice = f'{city.name} is now your designated trade market on this landmass.'
         rows = _market_rows(market, owner)
     elif page == 'warehouse':
-        warehouse_data = _warehouse_rows(market, owner, selected, venue, accept)
+        desk_data = _warehouse_rows(market, owner, selected, venue, accept)
+    elif page == 'recruitment':
+        desk_data = _recruitment_desk(market, owner, selected, accept)
     elif page == 'ledger':
         if accept:
             order = next((order for order in pending if _token(order) == accept), None)
@@ -346,7 +404,7 @@ def exchange(session: ConsoleSession, page: str, selected: int = -1, accept: str
             'sites': [], 'rows': rows,
             'pending': len(pending), 'market_receipts': book.receipts.get(owner, 0),
             'resale_margin': book.margins.get(owner, 0), 'markets': own_markets, 'harbors': ports,
-            'status': status, 'notice': notice, **shop_data, **warehouse_data}
+            'status': status, 'notice': notice, **shop_data, **desk_data}
 
 
 def _desk_help(market: HarborMarket, owner: int, page: str, has_rows: bool) -> str:

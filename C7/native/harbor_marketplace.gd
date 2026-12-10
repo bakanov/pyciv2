@@ -2,7 +2,7 @@ extends VBoxContainer
 ## Human market UI. The host owns the wallet, inventories, selection tokens and pricing.
 
 const ART = preload("res://native/harbor_market_art.gd")
-const AUX := ["shop", "credit", "ledger", "markets", "orders", "advice", "warehouse"]
+const AUX := ["shop", "credit", "ledger", "markets", "orders", "advice", "warehouse", "recruitment"]
 const BUY := false
 const SELL := true
 const CREAM := Color("#f9eacf")
@@ -153,8 +153,9 @@ func build(menu: CenterContainer, interface: Control, query: Callable, changed: 
         _category.add_item(group)
     _category.select(2 if food_first else 0)
     _category.item_selected.connect(func(_i: int): populate_trays())
-    _desk = picker(_filters, "ShopDesk", "Switch desks to post standing orders, check trade advice or review accounts")
-    for desk in ["Marketplace", "Credit", "Ledger", "My markets", "Market orders", "Trade advisor", "Warehouse"]:
+    _desk = picker(_filters, "ShopDesk", "Switch Harbor Exchange desks")
+    for desk in ["Marketplace", "Credit", "Ledger", "My markets", "Market orders", "Trade advisor", "Warehouse",
+            "Recruit units"]:
         _desk.add_item(desk)
     _desk.item_selected.connect(func(index: int):
         if index > 0: _aux.call(AUX[index], _city, _venue))

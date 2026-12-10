@@ -1,0 +1,217 @@
+diff --git a/native/game_node.rs b/native/game_node.rs
+--- a/native/game_node.rs
++++ b/native/game_node.rs
+@@ -52,6 +52,8 @@
+ const VILLAGE_ECONOMY_MARKER: &str = "@settlements:2";
+ const VILLAGE_BORDERS_MARKER: &str = "@settlements:3";
+ const VILLAGE_PLANNING_MARKER: &str = "@settlements:4";
++const LEGACY_HUMAN_PRODUCTION_MARKER: &str = "@human-production:0";
++const HUMAN_PRODUCTION_MARKER: &str = "@human-production:1";
+
+ #[derive(Clone)]
+ struct AuthoredCampaign {
+@@ -1132,7 +1134,7 @@
+         }
+         let result: Result<String, String> = (|| {
+             let start =
+-                Self::prepare_quick_start(&civilization.to_string(), &difficulty.to_string())?;
++                Self::prepare_quick_start(&civilization.to_string(), &difficulty.to_string(), false)?;
+             self.display_native_start(start, String::new(), None)
+         })();
+         match result {
+@@ -1144,9 +1146,11 @@
+     fn prepare_quick_start(
+         civilization: &str,
+         difficulty: &str,
++        legacy_human_production: bool,
+     ) -> Result<NativeCampaignStart, String> {
+         let mut session = py__civ3_console__native_api__create_session(civilization, difficulty)
+             .map_err(|error| error.to_string())?;
++        session.controller.game.legacy_human_production = legacy_human_production;
+         let (session, _) = py__civ3_console__native_api__advance(&mut session)
+             .map_err(|error| error.to_string())?;
+         let (session, _) = execute(session, "select 0")?;
+@@ -2294,7 +2298,7 @@
+         difficulty: &str,
+     ) -> Result<String, String> {
+         let path = campaign.path.clone();
+-        let start = Self::prepare_authored_start(campaign, civilization, difficulty)?;
++        let start = Self::prepare_authored_start(campaign, civilization, difficulty, false)?;
+         self.display_native_start(start, path, None)
+     }
+
+@@ -2302,6 +2306,7 @@
+         campaign: AuthoredCampaign,
+         civilization: &str,
+         difficulty: &str,
++        legacy_human_production: bool,
+     ) -> Result<NativeCampaignStart, String> {
+         let AuthoredCampaign {
+             definition,
+@@ -2315,7 +2320,7 @@
+             difficulty,
+         )
+         .map_err(|error| error.to_string())?;
+-        Self::prepare_classic_start(session, media)
++        Self::prepare_classic_start(session, media, legacy_human_production)
+     }
+
+     fn display_native_start(
+@@ -2345,7 +2350,9 @@
+     fn prepare_classic_start(
+         mut session: ConsoleSession,
+         media: ScenarioMedia,
++        legacy_human_production: bool,
+     ) -> Result<NativeCampaignStart, String> {
++        session.controller.game.legacy_human_production = legacy_human_production;
+         let (mut session, message) = py__civ3_console__native_api__advance(&mut session)
+             .map_err(|error| error.to_string())?;
+         let status = py__civ3_console__native_api__status(&mut session)
+@@ -2474,17 +2481,18 @@
+             }
+             GeneratedWorldStart::Native { game, media, plan } => (game, media, plan),
+         };
+-        let start = Self::prepare_world_start(&game, media)?;
++        let start = Self::prepare_world_start(&game, media, false)?;
+         self.display_native_start(start, String::new(), Some(plan))
+     }
+
+     fn prepare_world_start(
+         game: &GameState,
+         media: ScenarioMedia,
++        legacy_human_production: bool,
+     ) -> Result<NativeCampaignStart, String> {
+         let session = openciv3_engine::py__civ3_console__native_api__session_from_world(game.clone())
+             .map_err(|error| error.to_string())?;
+-        Self::prepare_classic_start(session, media)
++        Self::prepare_classic_start(session, media, legacy_human_production)
+     }
+
+     #[func]
+@@ -2556,7 +2564,7 @@
+             let path = ProjectSettings::singleton()
+                 .globalize_path(&path)
+                 .to_string();
+-            let start = Self::prepare_native_biq(&path, &self.civilization, &self.difficulty)?;
++            let start = Self::prepare_native_biq(&path, &self.civilization, &self.difficulty, false)?;
+             self.display_native_start(start, path, None)
+         })();
+         match result {
+@@ -2569,6 +2577,7 @@
+         path: &str,
+         civilization: &str,
+         difficulty: &str,
++        legacy_human_production: bool,
+     ) -> Result<NativeCampaignStart, String> {
+         if let Some(campaign) = Self::read_authored_campaign(path)? {
+             let definition = &campaign.definition;
+@@ -2588,12 +2597,12 @@
+                 .ok_or("No available difficulty")?
+                 .name
+                 .clone();
+-            return Self::prepare_authored_start(campaign, &civilization, &difficulty);
++            return Self::prepare_authored_start(campaign, &civilization, &difficulty, legacy_human_production);
+         }
+         let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+         let document = load_biq_bytes(&bytes).map_err(|error| error.to_string())?;
+         let map = decode_biq_map(&document).map_err(|error| error.to_string())?;
+-        let session = py__civ3_console__native_api__create_biq_session(
++        let mut session = py__civ3_console__native_api__create_biq_session(
+             civilization,
+             difficulty,
+             map.width,
+@@ -2638,7 +2647,8 @@
+             &map.options,
+         )
+         .map_err(|error| error.to_string())?;
+-        let (session, _) = py__civ3_console__native_api__advance(&mut session.clone())
++        session.controller.game.legacy_human_production = legacy_human_production;
++        let (session, _) = py__civ3_console__native_api__advance(&mut session)
+             .map_err(|error| error.to_string())?;
+         let (session, research) = execute(session, "research Pottery")?;
+         let (session, status) = execute(session, "status")?;
+@@ -2705,10 +2715,14 @@
+             let command_count = self.history.iter()
+                 .filter(|command| !matches!(command.as_str(),
+                     VILLAGE_RULES_MARKER | VILLAGE_ECONOMY_MARKER | VILLAGE_BORDERS_MARKER
+-                    | VILLAGE_PLANNING_MARKER))
++                    | VILLAGE_PLANNING_MARKER | LEGACY_HUMAN_PRODUCTION_MARKER
++                    | HUMAN_PRODUCTION_MARKER))
+                 .count();
+             if command_count == self.history.len() {
+                 commands = format!("{VILLAGE_PLANNING_MARKER}\n{commands}");
++            }
++            if !self.history.iter().any(|command| command == HUMAN_PRODUCTION_MARKER) {
++                commands = format!("{HUMAN_PRODUCTION_MARKER}\n{commands}");
+             }
+             if self
+                 .session
+@@ -2754,7 +2768,12 @@
+         session.controller.game.legacy_village_yields = true;
+         session.controller.game.legacy_village_borders = true;
+         session.controller.game.legacy_village_planning = true;
++        session.controller.game.legacy_human_production = true;
+         for command in commands {
++            if matches!(command.as_str(), LEGACY_HUMAN_PRODUCTION_MARKER | HUMAN_PRODUCTION_MARKER) {
++                session.controller.game.legacy_human_production = command == LEGACY_HUMAN_PRODUCTION_MARKER;
++                continue;
++            }
+             if matches!(command.as_str(),
+                 VILLAGE_RULES_MARKER | VILLAGE_ECONOMY_MARKER | VILLAGE_BORDERS_MARKER | VILLAGE_PLANNING_MARKER)
+             {
+@@ -2776,6 +2795,7 @@
+         session.controller.game.legacy_village_yields = false;
+         session.controller.game.legacy_village_borders = false;
+         session.controller.game.legacy_village_planning = false;
++        session.controller.game.legacy_human_production = false;
+         Ok(session)
+     }
+
+@@ -2783,6 +2803,10 @@
+         self.history = commands;
+         if !self.history.iter().any(|command| command == VILLAGE_PLANNING_MARKER) {
+             self.history.push(VILLAGE_PLANNING_MARKER.into());
++        }
++        if !self.history.iter().any(|command| command == HUMAN_PRODUCTION_MARKER) {
++            self.history.insert(0, LEGACY_HUMAN_PRODUCTION_MARKER.into());
++            self.history.push(HUMAN_PRODUCTION_MARKER.into());
+         }
+     }
+
+@@ -2912,13 +2936,14 @@
+                     .globalize_path(&GString::from(path.as_str()))
+                     .to_string()
+             });
++            let legacy_human_production = commands.first().map(String::as_str) != Some(HUMAN_PRODUCTION_MARKER);
+             let mut start = if let Some(plan) = &world_plan {
+                 let install = crate::config_native::classic_media_root()
+                     .ok_or("Select a Civilization III installation")?;
+                 let (game, media) = Self::prepare_native_world(plan, install)?;
+-                Self::prepare_world_start(&game, media)?
++                Self::prepare_world_start(&game, media, legacy_human_production)?
+             } else if let Some(path) = &scenario_path {
+-                let start = Self::prepare_native_biq(path, civilization, difficulty)?;
++                let start = Self::prepare_native_biq(path, civilization, difficulty, legacy_human_production)?;
+                 let definition = &start.session.controller.game.scenario;
+                 if definition.selected_civilization != civilization
+                     || definition.selected_difficulty != difficulty
+@@ -2929,7 +2954,7 @@
+                 }
+                 start
+             } else {
+-                Self::prepare_quick_start(civilization, difficulty)?
++                Self::prepare_quick_start(civilization, difficulty, legacy_human_production)?
+             };
+             let session = Self::replay_checkpoint(start.session, &commands)?;
+             let (session, status) = execute(session, "status")?;
+diff --git a/native/savegame.rs b/native/savegame.rs
+--- a/native/savegame.rs
++++ b/native/savegame.rs
+@@ -2103,6 +2103,7 @@
+             legacy_village_yields: false,
+             legacy_village_borders: false,
+             legacy_village_planning: false,
++            legacy_human_production: false,
+             cleared_forests: python_points(python_field(game_fields, "cleared_forests")?)?,
+             barbarian_activity: python_int(game_fields, "barbarian_activity")?,
+             history,

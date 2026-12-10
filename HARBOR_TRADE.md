@@ -50,6 +50,34 @@ merchants quote a 25% premium when goods enter at a Trade Harbor. The usual
 premium is 50%. At the same market, a strategic import costs at least one
 gold more than the cheapest delivery from another civilization.
 
+## Recruiting advanced units
+
+Open **Recruit units** in the Harbor Exchange and choose an open harbor
+connected to one of your designated markets. Merchant civilizations can pay
+treasury gold to hire Veteran and Elite units from independent merchants.
+The recruit arrives at full health and can move the following turn. Foreign
+unit types are available, and the seller provides the equipment. The purchase
+leaves the city's production queue and population intact.
+
+The Exchange identifies unique units by civilization. In Merchant Coast, Rome
+can recruit Japan's Samurai even when Japan is absent from the map. Japan
+retains the right to train Samurai through ordinary city production. The
+portable roster also includes the Rider, Keshik, Swiss Mercenary, and Carrack
+with bundled sprites.
+
+The catalogue counts the missing advances needed to unlock each unit,
+including the unit's own advance. Units three to seven advances away qualify.
+For units in the next era, the count includes every missing advance required
+to enter that era. Offers are recalculated as you research. A unit that
+normally requires Monarchy can appear while Monarchy is still three to seven
+advances away.
+
+The base price uses the unit's shield cost at the ruleset's cash hurry rate.
+Independent merchants add a 50% premium at a regular harbor or 25% at a Trade
+Harbor. The Veteran and Elite fees add about 25% and 50% of the base price,
+respectively, rounded up to whole gold. The Exchange shows the full price
+before you buy.
+
 ## Starting positions and opponents
 
 New campaigns assign one merchant charter per eight active civilizations,

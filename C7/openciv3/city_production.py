@@ -7,6 +7,7 @@ from .building_rules import is_regular_harbor, is_trade_harbor
 from .cities import City, CityBuilding
 from .city_economy import city_production
 from .game_state import GameState
+from .human_production import select_human_production, uses_human_production
 from .hydrology import Hydrology
 from .naval_risk import movement_allowance
 from .units import Unit
@@ -37,9 +38,11 @@ def select_most_expensive(game: GameState, city: City) -> str | None:
 
 
 def select_most_expensive_state(game: GameState, city: City) -> tuple[City, str | None]:
+    """Replace a lost project while retaining its stored shields."""
     if city.is_village:
         return city.select_inflow(Inflow.WEALTH), Inflow.WEALTH.value
-    """Legacy wonder-race fallback; retain stored shields when switching."""
+    if uses_human_production(game, city.owner):
+        return select_human_production(game, city)
     rules = game.scenario.rules
     network = TradeNetwork(game, owner=city.owner)
     hydro = Hydrology.from_world(game.world)
@@ -176,6 +179,17 @@ def create_city_unit_state(game: GameState, city: City, prototype: int) -> tuple
         effects = building.unit_production_effects if building.unit_production_effects is not None else building.effects
         if effects & veteran_flag:
             experience = min(experience + 1, len(rules.experience_levels) - 1)
+    return create_ranked_city_unit_state(game, city, prototype, experience)
+
+
+def create_ranked_city_unit_state(game: GameState, city: City, prototype: int, experience: int) -> tuple[GameState, Unit]:
+    """Place a unit at the requested rank and full health."""
+    rules = game.scenario.rules
+    if not 0 <= prototype < len(rules.units):
+        raise ValueError('Invalid unit prototype')
+    if not 0 <= experience < len(rules.experience_levels):
+        raise ValueError('Invalid unit experience')
+    kind = rules.units[prototype]
     unit = Unit(game.allocate_unit_id(), prototype,
                 city.owner, city.owner, kind.name, city.x, city.y, city.x, city.y,
                 experience, rules.experience_levels[experience].base_hit_points + kind.hp_bonus, 0.0)

@@ -172,7 +172,7 @@ def main() -> None:
     copy_shell(source, stage)
     generate_native_engine(compiler, source, stage)
     for patch in ("native-map-controls.patch", "native-world-pacing.patch", "native-worker-save.patch",
-                  "native-villages-save.patch"):
+                  "native-villages-save.patch", "native-human-production.patch"):
         subprocess.run(["git", "apply", "--no-index", str(root / "scripts" / patch)],
                        cwd=stage, env={**os.environ, "GIT_CEILING_DIRECTORIES": str(stage.parent)}, check=True)
     initialize_unsaved_engine_fields(stage)

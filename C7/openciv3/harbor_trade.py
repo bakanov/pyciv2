@@ -1074,6 +1074,7 @@ def clear_harbor_markets(game: GameState, markets: HarborMarket | None = None) -
     if not markets.markets:
         return
     from .harbor_credit import credit_options, fund_credit
+    from .harbor_recruitment import recruit_for_ai
     owners = [owner for owner in markets.city_lists
               if not game.is_human_controlled(game.players[owner]) and not game.players[owner].defeated]
     Random(game.seed ^ (game.turn << 11)).shuffle(owners)
@@ -1082,3 +1083,4 @@ def clear_harbor_markets(game: GameState, markets: HarborMarket | None = None) -
             quotes = credit_options(markets, owner)
             if quotes:
                 fund_credit(markets, quotes[0])
+            recruit_for_ai(markets, owner)

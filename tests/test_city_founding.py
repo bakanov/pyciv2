@@ -5,6 +5,7 @@ import unittest
 from openciv3.city_founding import can_found_city, found_city
 from openciv3.city_lifecycle import destroy_city
 from openciv3.city_production import create_city_unit
+from openciv3.inflows import Inflow
 from openciv3.rules import FoliageAction
 from openciv3.unit_rules import UnitOrder
 from openciv3.world import Overlay
@@ -32,7 +33,9 @@ class CityFoundingTests(unittest.TestCase):
         self.assertEqual(city.residents[0].nationality,city.owner)
         self.assertNotIn(settler,game.units)
         self.assertEqual(game.ownership[(city.x,city.y)],city.id)
-        self.assertTrue(any(x is not None for x in (city.producing_unit,city.producing_building,city.producing_inflow)))
+        # The fixture's only unit is a Settler, so the city falls back to Wealth.
+        self.assertEqual((city.producing_unit, city.producing_building, city.producing_inflow),
+                         (None, None, Inflow.WEALTH))
         game.validate()
 
     def test_adjacent_city_and_camp_reject_founding_without_consuming_unit(self):

@@ -1,9 +1,10 @@
-"""Extend merchant rules without changing existing building or worker-job IDs."""
+"""Install merchant rules while keeping saved catalog IDs."""
 
 from dataclasses import replace
 
 from .building_rules import TRADE_HARBOR_ENTRY, is_regular_harbor, is_trade_harbor
 from .game_state import GameState
+from .merchant_units import install_merchant_units
 from .rules import RuleCatalog
 from .unit_animation import worker_animation
 from .worker_rules import improvement_for
@@ -45,3 +46,4 @@ def install_trade_infrastructure(game: GameState) -> None:
             )
             rules = replace(rules, buildings=(*rules.buildings, trade_harbor))
     game.scenario.rules = rules
+    install_merchant_units(game.scenario)

@@ -6,6 +6,17 @@ from pathlib import Path
 
 from .json_io import Json, read_object
 
+
+# Merchant campaigns reuse bundled sprites for these additional prototypes.
+MERCHANT_UNIT_SPRITES = {
+    'Samurai': 'Medieval Infantry',
+    'Rider': 'Knight',
+    'Keshik': 'Horseman',
+    'Swiss Mercenary': 'Pikeman',
+    'Carrack': 'Galleon',
+}
+
+
 @cache
 def _load_unit_art() -> Mapping[str, str]:
     path = Path('GameModes/standalone/unit-art.json')
@@ -20,7 +31,9 @@ def _load_unit_art() -> Mapping[str, str]:
 
 
 def replacement_art(name: str) -> str:
-    replacement = _load_unit_art().get(name)
+    art = _load_unit_art()
+    fallback = MERCHANT_UNIT_SPRITES.get(name, name)
+    replacement = art.get(name, art.get(fallback))
     if replacement is None:
         raise ValueError(f'No standalone art replacement for unit: {name}')
     return replacement

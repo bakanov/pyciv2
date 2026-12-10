@@ -88,6 +88,16 @@ The native launcher runs without Python. The reference launcher starts a Python
 3.13 gameplay subprocess. Set `OPENCIV3_REFERENCE_PYTHON` to choose its interpreter.
 Set `GODOT_BIN` to use a Godot executable outside `.tools/godot`.
 
+### Automatic city production
+
+When one of your cities needs a new project, it prefers science buildings,
+then culture, food and growth, trade and commerce, happiness, and other
+buildings. It trains a worker only when all your current workers are working
+and your workers plus queued workers are below 1.5 per city or village. When
+it chooses a military unit, it takes the eligible unit with the highest shield
+cost. Settlers and capital relocations are manual orders. A city falls back to
+Wealth when no project qualifies and the rules allow it.
+
 ### Harbor Exchange
 
 New Python campaigns include city markets, venue accounts, merchant charters,

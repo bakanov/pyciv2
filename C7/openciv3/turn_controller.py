@@ -12,6 +12,7 @@ from civ3_ai.strategic_ai import StrategyUpdate
 from .city_governor import govern_human_cities_state
 from .diplomacy_actions import WarDeclaration
 from .game_state import GameState
+from .human_production import select_starting_human_production, uses_human_production
 from .deal_lifecycle import expire_deals_state
 from .trade_offer_history import TradeOfferHistory
 from .trading import TradeDeal
@@ -105,6 +106,8 @@ class TurnController:
             if player.civilization == game.human_player:
                 if game.is_human_controlled(player) and not player.defeated:
                     game = govern_human_cities_state(game, player.civilization)
+                    if game.turn == 0 and uses_human_production(game, player.civilization):
+                        game = select_starting_human_production(game, player.civilization)
                 self.game = game
                 self._human_turn = HumanTurn(player.civilization, game.turn, player.defeated)
                 return self._human_turn
@@ -129,6 +132,9 @@ class TurnController:
                           if (strategy := self.ai.war_strategy_for(game, player.civilization)) is not None}
         commitments = self.ai.production_commitments() if game.diplomacy.experimental else None
         recovery = self.ai.robust_owners(game) if game.diplomacy.experimental else frozenset()
+        if (game.turn == 0 and human.sits_out_first_turn and not human.defeated
+                and uses_human_production(game, human.civilization)):
+            game = select_starting_human_production(game, human.civilization)
         game, reports = advance_economic_round_state(game, rng=self.rng, war_strategies=strategies,
                                                      production_commitments=commitments, recovery_owners=recovery)
         if game.diplomacy.experimental:

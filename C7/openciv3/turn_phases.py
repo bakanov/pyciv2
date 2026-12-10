@@ -16,6 +16,7 @@ from .citizen_moods import recalculate_moods_state
 from .corruption import corruption_levels
 from .game_state import GameState
 from .golden_age import start_wonder_golden_age_state
+from .human_production import select_human_production, uses_human_production
 from .hydrology import Hydrology
 from .history import record_player_history_state
 from .naval_risk import hazardous_waters, safe_sea_travel
@@ -187,6 +188,7 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
             _prepare_city_moods(game, player.civilization, hydro, corruption,
                                 TradeNetwork(game, owner=player.civilization))
         recovery = player.civilization in recovery_owners
+        human_production = uses_human_production(game, player.civilization)
         game, player, treasury = settle_treasury_state(game, player, rng=rng, hydro=hydro, recovery=recovery)
         game.players[player.civilization] = player
         strategy = war_strategies.get(player.civilization) if war_strategies is not None else None
@@ -235,7 +237,7 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
                           and (game.turn + city.id) % PRODUCTION_REVIEW_INTERVAL == 0
                           and (military_share is None or city.shields_stored > 0)
                           and (city.producing_unit is not None or city.producing_building is not None))
-            if not committed and military_share is not None and city.shields_stored == 0:
+            if not human_production and not committed and military_share is not None and city.shields_stored == 0:
                 city = choose_production(game, city, corruption[city.id], rng=rng, worker_types=workers,
                                          hydro=hydro, military_share=military_share, recovery=recovery).apply(city)
                 game.cities[city_index] = city
@@ -280,9 +282,12 @@ def advance_economic_round_state(game: GameState, *, rng: Random, year: int | No
                                              recovery=recovery).apply(city)
             game.cities[city_index] = city
             if finished or (city.producing_unit is None and city.producing_building is None and city.producing_inflow is None):
-                city = choose_production(game, city, corruption[city.id], rng=rng,
-                                         worker_types=workers, hydro=hydro, military_share=military_share,
-                                         recovery=recovery).apply(city)
+                if human_production:
+                    city, _ = select_human_production(game, city, hydro)
+                else:
+                    city = choose_production(game, city, corruption[city.id], rng=rng,
+                                             worker_types=workers, hydro=hydro, military_share=military_share,
+                                             recovery=recovery).apply(city)
                 game.cities[city_index] = city
             elif review_due and city.producing_inflow is None:
                 city = choose_production(game, city, corruption[city.id], rng=rng, worker_types=workers,

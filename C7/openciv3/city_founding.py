@@ -9,6 +9,7 @@ from .city_culture import refresh_ownership_state
 from .city_roads import connect_city_roads
 from .corruption import corruption_levels
 from .game_state import GameState
+from .human_production import select_human_production, uses_human_production
 from .inflows import Inflow
 from civ3_ai.production_ai import choose_production, worker_production_types
 from .rules import FoliageAction
@@ -74,11 +75,13 @@ def found_city_state(game: GameState, settler: Unit, name: str, *, rng: Random, 
     game.scenario.world = game.world
     game = refresh_ownership_state(game, allocate_unassigned=True)
     city = next(candidate for candidate in game.cities if candidate.id == city.id)
-    workers = worker_production_types(game)
     corruption = corruption_levels(game)[city.id]
     city, _ = recalculate_moods_state(game, city, corruption)
-    city = choose_production(game, city, corruption, rng=rng,
-                             worker_types=workers, founding_settler=settler.id, recovery=recovery).apply(city)
+    if uses_human_production(game, city.owner):
+        city, _ = select_human_production(game, city)
+    else:
+        city = choose_production(game, city, corruption, rng=rng, worker_types=worker_production_types(game),
+                                 founding_settler=settler.id, recovery=recovery).apply(city)
     city_index = next(index for index, candidate in enumerate(game.cities) if candidate.id == city.id)
     game.cities[city_index] = city
     game, removal = remove_unit_state(game, settler)

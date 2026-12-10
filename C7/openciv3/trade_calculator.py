@@ -133,6 +133,28 @@ def market_handling(population: int) -> int:
     return max(0, 3 - population // 3)
 
 
+@dataclass(frozen=True)
+class UnitImportPrice:
+    training: int
+    premium: int
+    rank: int
+
+    @property
+    def total(self) -> int:
+        return self.training + self.premium + self.rank
+
+
+def quote_unit_import(shields: int, gold_per_shield: int, *, elite: bool, trade_harbor: bool) -> UnitImportPrice:
+    """Price a trained unit above the normal cash hurry cost of its shields."""
+    if shields < 1:
+        raise ValueError('Unit training needs a positive shield cost.')
+    training = shields * max(1, gold_per_shield)
+    premium = TRADE_HARBOR_IMPORT_PREMIUM if trade_harbor else REGULAR_IMPORT_PREMIUM
+    veteran_fee = (training + 3) // 4
+    rank_fee = max(veteran_fee + 1, (training + 1) // 2) if elite else veteran_fee
+    return UnitImportPrice(training, (training * premium + 99) // 100, rank_fee)
+
+
 CUSTOMER_TERM = 12
 FUNDING_TERM = 18
 

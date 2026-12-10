@@ -103,6 +103,13 @@ class City:
         return len(self.residents)
 
 
+def starting_city_unit(rules: RuleCatalog) -> int:
+    # Authored cities start on Worker production in the original BIQ importer.
+    return next((index for index, kind in enumerate(rules.units)
+                 if kind.name.casefold() == "worker" or kind.civilopedia_entry.casefold() == "prto_worker"),
+                rules.global_rules[0].start_unit_type2)
+
+
 def initialize_cities(definition: ScenarioDefinition) -> list[City]:
     world = definition.world
     if world is None:
@@ -115,10 +122,7 @@ def initialize_cities(definition: ScenarioDefinition) -> list[City]:
     default_citizen = next((i for i, citizen in enumerate(rules.citizens) if citizen.default_citizen), None)
     if default_citizen is None:
         raise ValueError("City initialization needs a default citizen type")
-    # Authored cities start on Worker production in the original BIQ importer.
-    production = next((index for index, unit in enumerate(rules.units)
-                       if unit.name.casefold() == "worker" or unit.civilopedia_entry.casefold() == "prto_worker"),
-                      rules.global_rules[0].start_unit_type2)
+    production = starting_city_unit(rules)
     if production >= len(rules.units):
         raise ValueError(f"Invalid initial city production unit: {production}")
     cities: list[City] = []

@@ -58,7 +58,9 @@ class BuildingCompletionTests(unittest.TestCase):
 
     def test_fallback_to_wealth_and_duplicate_completion_prevented(self):
         game, city = self.fixture()
-        game.scenario.rules = replace(game.scenario.rules, units=())
+        rules = game.scenario.rules
+        settings = replace(rules.global_rules[0], shields_cost_per_gold=4)
+        game.scenario.rules = replace(rules, units=(), global_rules=(settings,))
         city.shields_stored = 999
         advance_building_production(game, city, 0)
         city.select_building(0)

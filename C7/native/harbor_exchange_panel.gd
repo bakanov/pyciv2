@@ -1,7 +1,7 @@
 extends VBoxContainer
 
-const PAGES := ["credit", "ledger", "markets", "warehouse"]
-const CAPTIONS := ["Credit desk", "Ledger", "My markets", "Warehouse"]
+const PAGES := ["credit", "ledger", "markets", "warehouse", "recruitment"]
+const CAPTIONS := ["Credit desk", "Ledger", "My markets", "Warehouse", "Recruit units"]
 const SEA_INK := Color("#21434a")
 const PALE_INK := Color("#f6e8c8")
 const INK := Color("#392919")
@@ -40,6 +40,7 @@ var _notice: Label
 var _commit: Button
 var _ledger_button: Button
 var _switch_desk: Callable
+var _unit_icon: Callable
 var _venue := -1
 var _rows: Array = []
 var _editable := false
@@ -48,12 +49,14 @@ var _status := ""
 var _last_city := -1
 
 
-func build(menu: CenterContainer, query: Callable, state_changed: Callable, initial_city: int, initial_page: String, switch_desk: Callable, venue: int) -> void:
+func build(menu: CenterContainer, query: Callable, state_changed: Callable, initial_city: int,
+        initial_page: String, switch_desk: Callable, venue: int, unit_icon: Callable) -> void:
     name = "HarborExchange"
     _menu = menu
     _query = query
     _state_changed = state_changed
     _switch_desk = switch_desk
+    _unit_icon = unit_icon
     _venue = venue
     _last_city = initial_city
     add_theme_constant_override("separation", 7)
@@ -101,7 +104,7 @@ func build(menu: CenterContainer, query: Callable, state_changed: Callable, init
     _goods.name = "TradeGoods"
     _goods.fit_to_longest_item = false
     _goods.custom_minimum_size.x = 130
-    _goods.tooltip_text = "Compare quotations for a single good or food quantity"
+    _goods.tooltip_text = "Compare quotes for the same item"
     controls.add_child(_goods)
     _tab.select(maxi(0, PAGES.find(initial_page)))
     for picker: OptionButton in [_tab, _destination, _goods]:
@@ -112,7 +115,7 @@ func build(menu: CenterContainer, query: Callable, state_changed: Callable, init
     add_child(_hint)
     _tab.item_selected.connect(func(_index: int):
         _goods.clear()
-        load_quotes(_last_city if PAGES[_tab.selected] in ["resources", "food"] else -1))
+        load_quotes(_last_city if PAGES[_tab.selected] in ["warehouse", "recruitment"] else -1))
     _goods.item_selected.connect(func(_index: int): filter_rows())
     _destination.item_selected.connect(func(_index: int): load_quotes(selected_city()))
 
@@ -168,8 +171,9 @@ func build(menu: CenterContainer, query: Callable, state_changed: Callable, init
 
 
 func load_quotes(city_id: int, token := "") -> void:
+    var page: String = PAGES[_tab.selected]
     var response: Variant = JSON.parse_string(_query.call(JSON.stringify({
-        "page": PAGES[_tab.selected], "city": city_id, "accept": token,
+        "page": page, "city": city_id, "accept": token,
     })))
     if not response is Dictionary or response.has("error"):
         var message := "The Harbor Exchange is unavailable."
@@ -195,18 +199,17 @@ func load_quotes(city_id: int, token := "") -> void:
     _caption.text = "%s  ·  %d gold in treasury" % [title, int(response.treasury)]
     _balance.text = "Markets %d  ·  Harbors %d  ·  Fees earned %d gold  ·  Resales earned %d gold" % [
         int(response.markets), int(response.harbors), int(response.market_receipts), int(response.resale_margin)]
-    var warehouse_view: bool = PAGES[_tab.selected] == "warehouse"
     _destination.clear()
-    if not warehouse_view: _destination.add_item("All receiving cities", 0)
-    _destination.tooltip_text = "Warehouse receiving the goods" if warehouse_view else "Receiving city"
+    if page not in ["warehouse", "recruitment"]: _destination.add_item("All receiving cities", 0)
+    _destination.tooltip_text = "Choose the arrival harbor" if page == "recruitment" else "Receiving city"
     var sites: Array = response.get("sites", [])
     _destination.visible = sites.size() > 1
-    var active_city := int(response.get("warehouse_city", -1)) if warehouse_view else city_id
+    var active_city := int(response.get(page + "_city", city_id))
     for city: Dictionary in sites:
         _destination.add_item(str(city.name), int(city.id) + 1)
         if int(city.id) == active_city:
             _destination.select(_destination.item_count - 1)
-    if PAGES[_tab.selected] in ["resources", "food"]:
+    if page in ["warehouse", "recruitment"] and selected_city() >= 0:
         _last_city = selected_city()
     var old_group := _goods.get_item_text(_goods.selected) if _goods.selected > 0 else ""
     _all_rows = response.get("rows", [])
@@ -217,7 +220,7 @@ func load_quotes(city_id: int, token := "") -> void:
             groups.append(group)
     groups.sort()
     _goods.clear()
-    _goods.add_item("All quantities" if PAGES[_tab.selected] == "food" else "All goods")
+    _goods.add_item("All units" if page == "recruitment" else "All goods")
     for group in groups:
         _goods.add_item(group)
         if group == old_group:
@@ -259,7 +262,11 @@ func filter_rows() -> void:
     for row: Dictionary in _all_rows:
         if group.is_empty() or str(row.get("group", "")) == group:
             _rows.append(row)
-            _quotes.add_item(str(row.label))
+            var icon: Texture2D = null
+            if PAGES[_tab.selected] == "recruitment" and int(row.get("icon", -1)) >= 0:
+                icon = _unit_icon.call(int(row.icon))
+            _quotes.add_item(str(row.label), icon)
+            _quotes.set_item_metadata(_quotes.item_count - 1, row)
             _quotes.set_item_tooltip(_quotes.item_count - 1, str(row.label))
     _quotes.visible = not _rows.is_empty()
     _hint.text = _status
@@ -275,7 +282,11 @@ func filter_rows() -> void:
 
 
 func show_breakdown(on: bool) -> void:
-    _more.text = ("Hide" if on else "Show") + (" payment schedule" if PAGES[_tab.selected] == "credit" else " price and route")
+    var page: String = PAGES[_tab.selected]
+    var details := " payment schedule" if page == "credit" else " price and route"
+    if page == "recruitment":
+        details = " price breakdown"
+    _more.text = ("Hide" if on else "Show") + details
     _breakdown.visible = on and _more.visible
 
 

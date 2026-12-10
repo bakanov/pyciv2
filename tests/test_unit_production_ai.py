@@ -142,6 +142,11 @@ class UnitProductionAITests(unittest.TestCase):
         for sites, next_unit in ((1, None), (2, 0)):
             with self.subTest(sites=sites):
                 game, city, unit = self.fixture()
+                human = next(player for player in game.players
+                             if player.included and not player.barbarian and player.civilization != city.owner)
+                game.human_player = human.civilization
+                game.players[city.owner].human = False
+                human.human = True
                 rules = game.scenario.rules
                 settler = replace(unit, name='Settler', orders=UnitOrder.BUILD_CITY,
                                   abilities=UnitAbility(0), defense=0, population_cost=1,
