@@ -60,21 +60,48 @@ def recruitment_sites(market: HarborMarket, owner: int) -> list[RecruitmentSite]
 
 
 def _advance_gaps(game: GameState, player: Player, targets: set[int]) -> dict[int, int]:
+    """Find the shortest qualifying research path for each unknown unlock."""
     technologies = game.scenario.rules.technologies
     next_era = player.era + 1
-    eligible = {target for target in targets if technologies[target].era <= next_era}
+    eligible = {target for target in targets - player.known_technologies if technologies[target].era <= next_era}
+
+    def branch_lengths(order: list[int], era_entry: set[int]) -> dict[int, set[int]]:
+        lengths: dict[int, set[int]] = {}
+        for index in order:
+            technology = technologies[index]
+            if technology.prerequisites:
+                # research_path orders every unknown prerequisite before its dependents.
+                previous = {length for prerequisite in technology.prerequisites
+                            for length in lengths.get(prerequisite, {0})}
+            else:
+                previous = era_entry if technology.era == next_era else {0}
+            lengths[index] = {length + 1 for length in previous if length < MAX_ADVANCES_AHEAD}
+        return lengths
+
     era_requirements: set[int] = set()
+    era_entry = {0}
     if any(technologies[target].era == next_era for target in eligible):
-        for index, technology in enumerate(technologies):
-            if technology.era == player.era and not technology.effects & TechnologyEffect.OPTIONAL_FOR_ERA:
-                era_requirements.update(research_path(game, player, index))
+        required = {index: research_path(game, player, index) for index, technology in enumerate(technologies)
+                    if technology.era == player.era and index not in player.known_technologies
+                    and not technology.effects & TechnologyEffect.OPTIONAL_FOR_ERA}
+        if required:
+            dependencies = {index for path in required.values() for index in path[:-1]}
+            order = list(dict.fromkeys(index for path in required.values() for index in path))
+            era_requirements.update(order)
+            lengths = branch_lengths(order, {0})
+            # The next era's root advances can follow any branch that could finish the current era.
+            era_entry = {length for index in required.keys() - dependencies for length in lengths[index]}
+
     gaps = {}
-    for target in eligible - player.known_technologies:
-        missing = set(research_path(game, player, target))
-        if technologies[target].era == next_era:
-            missing.update(era_requirements)
-        if MIN_ADVANCES_AHEAD <= len(missing) <= MAX_ADVANCES_AHEAD:
-            gaps[target] = len(missing)
+    for target in eligible:
+        path = research_path(game, player, target)
+        distances = branch_lengths(path, era_entry)[target]
+        # A complete research plan can also qualify when several short branches converge.
+        plan = len(era_requirements.union(path)) if technologies[target].era == next_era else len(path)
+        distances.add(plan)
+        gap = min((length for length in distances if MIN_ADVANCES_AHEAD <= length <= MAX_ADVANCES_AHEAD), default=None)
+        if gap is not None:
+            gaps[target] = gap
     return gaps
 
 
@@ -84,8 +111,13 @@ def recruitment_quotes(market: HarborMarket, owner: int, site: RecruitmentSite) 
     game = market.game
     rules = game.scenario.rules
     player = game.players[owner]
-    ranks = [(index, rank.name.casefold() == 'elite') for index, rank in enumerate(rules.experience_levels)
-             if rank.name.casefold() in ('veteran', 'elite')]
+    ranks = {index: rank.name.casefold() == 'elite' for index, rank in enumerate(rules.experience_levels)
+             if rank.name.casefold() in ('veteran', 'elite')}
+    first_promotion = rules.global_rules[0].default_unit_experience + 1
+    # Localized ranks use the same promotion order as city training.
+    for index, elite in enumerate((False, True), start=first_promotion):
+        if index < len(rules.experience_levels) and index not in ranks and elite not in ranks.values():
+            ranks[index] = elite
     if not ranks:
         return []
     candidates = [(index, kind) for index, kind in enumerate(rules.units)
@@ -103,7 +135,7 @@ def recruitment_quotes(market: HarborMarket, owner: int, site: RecruitmentSite) 
         if advances is None or key in shown:
             continue
         shown.add(key)
-        for experience, elite in ranks:
+        for experience, elite in ranks.items():
             if rules.experience_levels[experience].base_hit_points + kind.hp_bonus <= 0:
                 continue
             price = quote_unit_import(kind.shield_cost, rules.global_rules[0].shield_value_in_gold,

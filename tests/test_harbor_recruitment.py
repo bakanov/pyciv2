@@ -7,10 +7,11 @@ from civ3_console.reference_host import ReferenceHost
 from civ3_console.session import ConsoleSession
 from openciv3.city_lifecycle import transfer_city_state
 from openciv3.diplomacy import Relationship
+from openciv3.harbor_recruitment import _advance_gaps
 from openciv3.harbor_routes import is_harbor
 from openciv3.harbor_trade import HarborMarket, clear_harbor_markets
 from openciv3.production_eligibility import can_train, unit_upgrade_candidates
-from openciv3.research import acquire_technology
+from openciv3.research import acquire_technology, research_path
 from openciv3.savegame import dumps, loads
 from openciv3.trade_infrastructure import install_trade_infrastructure
 from openciv3.trade_calculator import quote_unit_import
@@ -37,25 +38,70 @@ class RecruitmentTests(TestCase):
         return next(row for row in rows if row['prototype'] == self.prototypes[unit]
                     and row['experience'] == self.ranks[rank])
 
-    def test_live_catalogue_uses_inclusive_window_and_next_era_requirements(self):
+    def test_live_catalogue_uses_inclusive_window_and_next_era_branches(self):
         rows = self.view()['rows']
         self.assertEqual(self.offer(rows, 'Pikeman')['advances'], 3)
         musket = self.offer(rows, 'Musketman')
-        self.assertEqual(musket['advances'], 6)
+        self.assertEqual(musket['advances'], 5)
         self.assertIn('Gunpowder in the next era', musket['details'])
-        self.assertNotIn(self.prototypes['Cannon'], {row['prototype'] for row in rows})
+        self.assertEqual(self.offer(rows, 'Cannon')['advances'], 7)
+        self.assertNotIn(self.prototypes['Cavalry'], {row['prototype'] for row in rows})
 
         acquire_technology(self.game, self.player, self.technologies['Mysticism'])
         rows = self.view()['rows']
-        self.assertEqual(self.offer(rows, 'Cannon')['advances'], 7)
+        self.assertEqual(self.offer(rows, 'Cavalry')['advances'], 7)
         self.assertNotIn(self.prototypes['Pikeman'], {row['prototype'] for row in rows})
         self.assertTrue(all(3 <= row['advances'] <= 7 for row in rows))
+
+        acquire_technology(self.game, self.player, self.technologies['Polytheism'])
+        self.assertEqual(self.player.era, 1)
+        # Chivalry takes three advances in a complete plan even though its branches each take two.
+        self.assertEqual(self.offer(self.view()['rows'], 'Samurai')['advances'], 3)
 
         metallurgy = self.technologies['Metallurgy']
         techs = tuple(replace(tech, era=self.player.era + 2) if i == metallurgy else tech
                       for i, tech in enumerate(self.rules.technologies))
         self.game.scenario.rules = replace(self.rules, technologies=techs)
         self.assertNotIn(self.prototypes['Cannon'], {row['prototype'] for row in self.view()['rows']})
+
+    def test_a_qualifying_branch_can_lie_between_shorter_and_longer_ones(self):
+        template = self.rules.technologies[0]
+        prerequisites = [(), *((index - 1,) for index in range(1, 10)), (1, 4, 8)]
+        technologies = tuple(replace(template, name=f'Advance {index}', prerequisites=parents)
+                             for index, parents in enumerate(prerequisites))
+        self.game.scenario.rules = replace(self.rules, technologies=technologies)
+        self.player.known_technologies = {0}
+
+        self.assertEqual(_advance_gaps(self.game, self.player, {0, 2, 3, 7, 8, 10}), {3: 3, 7: 7, 10: 5})
+
+    def test_first_harbor_and_market_have_offers_in_the_ancient_era(self):
+        self.player.known_technologies = set(self.game.scenario.civilizations[self.owner].starting_techs)
+        for name in ('Map Making', 'Currency'):
+            self.player.known_technologies.update(research_path(self.game, self.player, self.technologies[name]))
+        self.player.gold = 800
+        rows = self.view()['rows']
+
+        self.assertEqual(self.player.era, 0)
+        self.assertNotIn(self.prototypes['Galley'], {row['prototype'] for row in rows})
+        self.assertEqual(self.offer(rows, 'Pikeman')['advances'], 3)
+        offer = self.offer(rows, 'Samurai', 'Elite')
+        self.assertTrue(3 <= offer['advances'] <= 7)
+        self.assertIn('Elite Samurai at Ostia', self.view(accept=offer['id'])['notice'])
+        self.assertEqual(self.player.gold, 800 - offer['price'])
+
+    def test_recruitment_ranks_use_the_ruleset_names(self):
+        self.player.gold = 800
+        ranks = tuple(replace(rank, name=name) for rank, name in
+                      zip(self.rules.experience_levels, ('Рекрут', 'Солдат', 'Ветеран', 'Элита'), strict=True))
+        self.game.scenario.rules = replace(self.rules, experience_levels=ranks)
+        rows = self.view()['rows']
+        veteran = self.offer(rows, 'Samurai')
+        elite = self.offer(rows, 'Samurai', 'Elite')
+
+        self.assertTrue(veteran['label'].startswith('Ветеран Samurai'))
+        self.assertTrue(elite['label'].startswith('Элита Samurai'))
+        self.assertGreater(elite['price'], veteran['price'])
+        self.assertIn('Элита Samurai at Ostia', self.view(accept=elite['id'])['notice'])
 
     def test_purchase_ignores_foreign_unit_requirements_and_keeps_rank_in_save(self):
         self.player.gold = 1500
@@ -130,7 +176,7 @@ class RecruitmentTests(TestCase):
         offers = self.view()['rows']
         veteran = self.offer(offers, 'Samurai')
         elite = self.offer(offers, 'Samurai', 'Elite')
-        self.assertEqual((veteran['origin'], veteran['advances']), ('Japan', 5))
+        self.assertEqual((veteran['origin'], veteran['advances']), ('Japan', 4))
         self.assertGreater(elite['price'], veteran['price'])
         recruit_id = self.game.next_unit_id
         self.assertIn('Elite Samurai', self.view(accept=elite['id'])['notice'])

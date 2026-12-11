@@ -163,7 +163,7 @@ def _recruitment_desk(market: HarborMarket, owner: int, selected: int, accept: s
             'advances': quote.advances, 'technology': unit.prerequisite, 'origin': origin,
         })
     guide = (f'Pay treasury gold at {venue.name}. Recruits land at {port.name} and can move next turn.' if rows else
-             f'No units are available {MIN_ADVANCES_AHEAD}–{MAX_ADVANCES_AHEAD} advances ahead of your research.')
+             f'No units have an unlock on a research path {MIN_ADVANCES_AHEAD}–{MAX_ADVANCES_AHEAD} advances long.')
     return {'rows': rows, 'sites': [dict(id=site.port, name=market.cities[site.port].name) for site in sites],
             'status': guide, 'notice': notice, 'recruitment_city': port.id}
 

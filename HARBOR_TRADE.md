@@ -55,6 +55,8 @@ gold more than the cheapest delivery from another civilization.
 Open **Recruit units** in the Harbor Exchange and choose an open harbor
 connected to one of your designated markets. Merchant civilizations can pay
 treasury gold to hire Veteran and Elite units from independent merchants.
+Rulesets with renamed ranks use the first two promotions above ordinary
+city training.
 The recruit arrives at full health and can move the following turn. Foreign
 unit types are available, and the seller provides the equipment. The purchase
 leaves the city's production queue and population intact.
@@ -65,12 +67,12 @@ retains the right to train Samurai through ordinary city production. The
 portable roster also includes the Rider, Keshik, Swiss Mercenary, and Carrack
 with bundled sprites.
 
-The catalogue counts the missing advances needed to unlock each unit,
-including the unit's own advance. Units three to seven advances away qualify.
-For units in the next era, the count includes every missing advance required
-to enter that era. Offers are recalculated as you research. A unit that
-normally requires Monarchy can appear while Monarchy is still three to seven
-advances away.
+An unknown unit unlock in the current or next era qualifies when any branch
+of the technology tree or complete research plan reaches it in three to seven
+unlearned advances, including the unlock itself. Branches can cross into the
+next era through a required advance that could finish the current era. The
+Exchange displays the shortest qualifying distance and recalculates offers as
+you research.
 
 The base price uses the unit's shield cost at the ruleset's cash hurry rate.
 Independent merchants add a 50% premium at a regular harbor or 25% at a Trade
